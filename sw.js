@@ -21,7 +21,7 @@
 "use strict";
 
 /* ==== GENERATED (tools/sync-asset-versions.mjs) ==== */
-const CACHE_NAME = "lbt-7b082a5f";
+const CACHE_NAME = "lbt-7c827b6a";
 const PRECACHE_URLS = [
   "index.html",
   "share.html",
@@ -76,8 +76,8 @@ const PRECACHE_URLS = [
   "js/ego-slot-forms.js?v=85aa4887",
   "js/gacha-identity.js?v=25e8fdfa",
   "js/gacha-proof.js?v=516f754a",
-  "js/gacha-tickets.js?v=26ef42c2",
-  "js/gacha.js?v=17e9af0f",
+  "js/gacha-tickets.js?v=4d34cb1f",
+  "js/gacha.js?v=913ad146",
   "js/garasumado-export-import.js?v=66700d44",
   "js/garasumado-import-ui.js?v=79fcb6db",
   "js/garasumado-memo-parse.js?v=ca90da72",

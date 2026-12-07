@@ -284,6 +284,7 @@
       paidBy: pay,
       ticketKind,
       ticketPack,
+      originScope: options.originScope || null,
       cost: { ...(out.totalCost || { lp: 0, shards: 0 }), label: formatBatchCost(out.totalCost) },
       drawn: out.drawn,
       requested: want,
@@ -373,6 +374,7 @@
     return g.finalizeBatch(out.engineOut, out.session, {
       ruleset: out.paidBy === "ticket" ? "core-ticket" : "core",
       rulesetHash: g.rulesetHash,
+      originScope: out.originScope ?? null,
       beacon: (options && options.beacon) || null
     });
   }

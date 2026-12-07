@@ -289,11 +289,13 @@
     return { lp, shards: 0 };
   }
 
-  /* 人格抽出: 1d(人格総数)。plusOne 指定時は d 値を+1し、最大値=特異人格抽出へ。 */
+  /* 人格抽出: 1d(人格総数)。plusOne 指定時は d 値を+1し、最大値=特異人格抽出へ。
+     価格段階は通常＋特異の総所持人数で進める（drawBatch と同じ式。単体APIと
+     バッチで請求が割れると、同一状態・同一抽選で価格が変わる）。 */
   function drawPersona(input) {
     const { session, pool, owned, plusOne } = input;
     const own = ownedSets(owned);
-    const cost = personaDrawCost(own.personas.size);
+    const cost = personaDrawCost(own.personas.size + own.specialPersonas.size);
     if (!pool.personas.length) throw new Error("gacha: 人格プールが空");
     const max = pool.personas.length + (plusOne && RULES.personaDraw.plusOneTriggersSpecial ? 1 : 0);
     for (let attempt = 0; attempt < MAX_DRAW_ATTEMPTS; attempt++) {
@@ -362,7 +364,10 @@
     const entry = pool.personas.find((p) => p.no === Number(no));
     if (!entry) throw new Error(`gacha: 人格 No.${no} が見つからない`);
     if (own.personas.has(entry.no)) throw new Error(`gacha: 人格 No.${entry.no} を既に所有している`);
-    const lp = own.personas.size === 0 ? RULES.personaPurchase.costNoOwnedLP : RULES.personaPurchase.costOwnedLP;
+    /* 価格段階は通常＋特異の総所持人数（drawPersona/drawBatch と同じ式）。 */
+    const lp = own.personas.size + own.specialPersonas.size === 0
+      ? RULES.personaPurchase.costNoOwnedLP
+      : RULES.personaPurchase.costOwnedLP;
     return { kind: "persona", item: { kind: "persona", ...entry }, cost: { lp, shards: 0 }, method: "purchase" };
   }
 
@@ -568,6 +573,7 @@
       schemaVersion: 2,
       ruleset: (options && options.ruleset) || null,
       rulesetHash: (options && options.rulesetHash) || null,
+      originScope: (options && options.originScope) || null,
       kind: (drawOut && drawOut.kind) || (records[0] ? records[0].kind : null),
       count: records.length,
       commit: reveal.commit,
@@ -589,7 +595,7 @@
      This manifest detects accidental/partial edits; it is not a substitute for
      a secret-key signature against a deliberate editor who recomputes the hash. */
   function batchIntegrityBody(batch) {
-    return {
+    const body = {
       schemaVersion: batch.schemaVersion,
       ruleset: batch.ruleset ?? null,
       rulesetHash: batch.rulesetHash ?? null,
@@ -602,6 +608,12 @@
       beacon: batch.beacon ?? null,
       batchHash: batch.batchHash
     };
+    /* 出典フィルタ（originScope）は既存バッチとのハッシュ互換を保つため、
+       フィールドが存在する場合だけ整合性対象に含める（pack と同じ条件付き方式）。
+       これで「core-only と宣言しながら全プールから引いた」改変が integrityHash
+       の不一致として検出される。 */
+    if (batch.originScope != null) body.originScope = String(batch.originScope);
+    return body;
   }
 
   function verifyBatch(batch, options) {
