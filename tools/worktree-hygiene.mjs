@@ -42,9 +42,14 @@ const mainBranch = (() => { try { return git("rev-parse --abbrev-ref origin/HEAD
 const mainTip = git(`rev-parse origin/${mainBranch}`);
 
 const rows = [];
+// 実行中のスクリプトが属する worktree は削除候補から除外する（--clean で
+// 自分自身を消すと以後の操作が壊れる。実測 2026-12-07: 候補列挙に出現した）。
+const selfReal = fs.realpathSync(process.cwd()).toLowerCase();
 for (const e of entries) {
-  const isMain = e.dir.toLowerCase() === path.resolve(REPO).toLowerCase();
+  const selfSame = (() => { try { return fs.realpathSync(e.dir).toLowerCase() === selfReal; } catch { return false; } })();
+  const isMain = selfSame || e.dir.toLowerCase() === path.resolve(REPO).toLowerCase();
   let ahead = 0, behind = 0, wip = 0, note = "";
+  if (selfSame) { note = "self"; }
   if (e.branch) {
     try { behind = Number(git(`rev-list --count ${e.branch}..origin/${mainBranch}`)); } catch { note = "no-upstream"; }
     try { ahead = Number(git(`rev-list --count origin/${mainBranch}..${e.branch}`)); } catch {}
