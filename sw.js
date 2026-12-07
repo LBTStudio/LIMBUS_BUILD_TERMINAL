@@ -21,7 +21,7 @@
 "use strict";
 
 /* ==== GENERATED (tools/sync-asset-versions.mjs) ==== */
-const CACHE_NAME = "lbt-dbc0e9ed";
+const CACHE_NAME = "lbt-7a5a1dae";
 const PRECACHE_URLS = [
   "index.html",
   "share.html",
@@ -40,7 +40,7 @@ const PRECACHE_URLS = [
   "assets/sections.css?v=6b30af0e",
   "assets/v52-overlay.css?v=bb012c34",
   "assets/v53-overlay.css?v=21724706",
-  "assets/v56-refinements.css?v=9d866f35",
+  "assets/v56-refinements.css?v=8ebda77d",
   "assets/v65r29-draft-import.css?v=ab5c4fe7",
   "assets/v65r43-ego-readability.css?v=563284f8",
   "assets/v65r44-ego-quick-detail.css?v=1bb6dfa1",

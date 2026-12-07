@@ -1312,7 +1312,11 @@ details > summary {
 .status-order-number .input { min-width: 0; padding-inline: 6px; text-align: right; }
 .status-order-linked-value,
 .status-order-read-values { color: var(--tx-2); font: var(--fs-11) var(--f-mono); white-space: nowrap; }
-.status-order-linked-value { display: inline-flex; min-height: var(--control-h-compact); align-items: center; padding: 0 8px; border: 1px dashed var(--gold-line); border-radius: var(--r-sm); color: var(--gold); }
+/* HP/SAN の連動行は 初/上 の2欄に置けず linked-value 1個だけが並ぶ。
+   grid の1カラム目だけに置くと右半分（「上」の位置）に背景が無い空白ができ、
+   行間で背景がズレて見える（2026-12-07 実測: edit-values は repeat(2,68px)）。
+   両カラムを占有させ、背景と枠は他行の number input と同じ体系に揃える。 */
+.status-order-linked-value { grid-column: 1 / -1; display: inline-flex; min-height: var(--control-h-compact); align-items: center; padding: 0 8px; border: 1px solid var(--line-dim); border-radius: var(--r-sm); background: var(--surface-inset); color: var(--gold); }
 .status-order-row > .btn-icon { width: var(--control-h-compact); height: var(--control-h-compact); border-color: color-mix(in oklab, var(--err) 42%, var(--line)); color: color-mix(in oklab, var(--err) 82%, white); }
 .status-order-row-spacer { width: var(--control-h-compact); height: var(--control-h-compact); }
 .settings-label-workspace { gap: var(--s-2); }
