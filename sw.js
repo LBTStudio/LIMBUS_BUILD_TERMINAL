@@ -21,7 +21,7 @@
 "use strict";
 
 /* ==== GENERATED (tools/sync-asset-versions.mjs) ==== */
-const CACHE_NAME = "lbt-cd6e118d";
+const CACHE_NAME = "lbt-80e0d250";
 const PRECACHE_URLS = [
   "index.html",
   "share.html",
@@ -77,7 +77,7 @@ const PRECACHE_URLS = [
   "js/gacha-identity.js?v=25e8fdfa",
   "js/gacha-proof.js?v=516f754a",
   "js/gacha-tickets.js?v=4d34cb1f",
-  "js/gacha.js?v=913ad146",
+  "js/gacha.js?v=2ad5856f",
   "js/garasumado-export-import.js?v=66700d44",
   "js/garasumado-import-ui.js?v=79fcb6db",
   "js/garasumado-memo-parse.js?v=ca90da72",
@@ -94,7 +94,7 @@ const PRECACHE_URLS = [
   "js/roster-resolver.js?v=bb84f9f2",
   "js/share-link.js?v=02313bf8",
   "js/share-viewer.js?v=dd2eec38",
-  "js/state.js?v=b71af5f9",
+  "js/state.js?v=6c529fca",
   "js/ui.js?v=cec73d70",
   "vendor/react-dom.min.js?v=35f4f974",
   "vendor/react.min.js?v=d949f1c3",

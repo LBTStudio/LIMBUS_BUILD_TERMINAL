@@ -2605,9 +2605,19 @@ function repairGachaResultAttribution(state, options = {}) {
   const hasRecordForEgo = (batch, ego) => (batch.records || []).some((record) => {
     if (!record || record.duplicate) return false;
     const item = record.item || {};
-    return String(record.kind || item.kind || batch.kind || "") === "ego"
-      && String(ego.rank || "") === String(item.rank || "")
-      && String(ego.no) === String(item.no);
+    const kind = String(record.kind || item.kind || batch.kind || "");
+    if (kind === "ego") {
+      return String(ego.rank || "") === String(item.rank || "")
+        && String(ego.no) === String(item.no);
+    }
+    /* ヘルズチキン等のパックは E.G.O ページを項目に持つ。名前から db.egos に
+       引き直して照合する（rosterAddsFromDrawBatch と同じ解決）。 */
+    if (kind === "themePack") {
+      const found = egoNoByPackEntryName(item.name);
+      return !!found && String(ego.no) === String(found.no)
+        && String(ego.rank || "") === String(found.rank);
+    }
+    return false;
   });
   const matchesTransaction = (entry, batch, logAt, sourceResultId) => {
     if (String(entry?.resultId || "") !== sourceResultId) return false;
@@ -2688,15 +2698,28 @@ function repairGachaResultAttribution(state, options = {}) {
       refKind = "rosterEgo";
     } else if (kind === "themePack") {
       const found = personaNoByName(item.name);
-      if (!found) return null;
-      identity = { mode: found.mode, no: String(found.no) };
-      row = personas.find((candidate) => candidate.mode === found.mode && String(candidate.no) === identity.no) || null;
-      const sourceList = found.mode === "t" ? (window.DB?.tokui_personas || []) : (window.DB?.normal_personas || []);
-      const source = sourceList.find((candidate) => String(candidate.no) === identity.no);
-      ledgerName = String(source?.name || row?.name || row?.displayName || item.name || "");
-      aliases.push(ledgerName);
-      entryKind = "persona";
-      refKind = "rosterPersona";
+      if (found) {
+        identity = { mode: found.mode, no: String(found.no) };
+        row = personas.find((candidate) => candidate.mode === found.mode && String(candidate.no) === identity.no) || null;
+        const sourceList = found.mode === "t" ? (window.DB?.tokui_personas || []) : (window.DB?.normal_personas || []);
+        const source = sourceList.find((candidate) => String(candidate.no) === identity.no);
+        ledgerName = String(source?.name || row?.name || row?.displayName || item.name || "");
+        aliases.push(ledgerName);
+        entryKind = "persona";
+        refKind = "rosterPersona";
+      } else {
+        /* ヘルズチキン等のパックは E.G.O ページを項目に持つ。rosterAddsFromDrawBatch
+           と同じ解決で E.G.O 所持行に帰属させる。 */
+        const ego = egoNoByPackEntryName(item.name);
+        if (!ego) return null;
+        identity = { rank: ego.rank, no: String(ego.no) };
+        row = egos.find((candidate) => String(candidate.rank || "") === identity.rank && String(candidate.no) === identity.no) || null;
+        const source = (window.DB?.egos || []).find((candidate) => String(candidate?.no) === identity.no && String(candidate?.rank || "") === identity.rank);
+        ledgerName = String(source?.name || row?.name || row?.displayName || item.name || "");
+        aliases.push(ledgerName);
+        entryKind = "ego";
+        refKind = "rosterEgo";
+      }
     } else {
       return null;
     }
@@ -4120,6 +4143,20 @@ function applyRosterAdds(state, adds, options) {
 /* パックの項目は pack 内の通し番号しか持ってない。所持へ写すには
    DB の人格へ名前に引き直す。特定抽出パックには DB に無い専用人格が
    混ざっているので、引けないものは所持にも通帳の明細にもしない。 */
+
+/* パック側と DB 側の表記ゆれを吸収する照合キー。
+   パックは「ロボトミーE.G.O::狐雨」「ぽんぽん派 構成員」と原典の体裁を
+   想定して作られている一方、DB は「ロボトミーE.G.O:狐雨」「ぽんぽん派構成員」。
+   空白の有無とコロン（::、:、：）の違いを潰して比較する。
+   2026-12-08 攻撃的レビュー P20: この表記ゆれのままだとパック抽選で
+   支払いだけが記録され所持が入らなかった（29件実測）。 */
+function looseEntryNameKey(name) {
+  return String(name || "")
+    .replace(/^E\.G\.O\s*/u, "")
+    .replace(/[::\uFF1A]+/gu, ":")
+    .replace(/[\s\u3000]+/gu, "");
+}
+
 function personaNoByName(name) {
   const hit = String(name || "").trim();
   if (!hit) return null;
@@ -4127,6 +4164,28 @@ function personaNoByName(name) {
   if (normal) return { no: Number(normal.no), mode: "n" };
   const special = (window.DB?.tokui_personas || []).find((p) => p.name === hit);
   if (special) return { no: Number(special.no), mode: "t" };
+  /* 完全一致しないときだけ表記ゆれ照合に落ちる。正規化して同名になる
+     候補が複数ある場合は曖昧なので引けないものとして扱う。 */
+  const key = looseEntryNameKey(hit);
+  if (!key) return null;
+  const normalHits = (window.DB?.normal_personas || []).filter((p) => looseEntryNameKey(p.name) === key);
+  const specialHits = (window.DB?.tokui_personas || []).filter((p) => looseEntryNameKey(p.name) === key);
+  if (normalHits.length + specialHits.length !== 1) return null;
+  return normalHits.length
+    ? { no: Number(normalHits[0].no), mode: "n" }
+    : { no: Number(specialHits[0].no), mode: "t" };
+}
+
+/* パックの E.G.O ページ（「E.G.O 一生シチュー：バジリスープク」）を db.egos に
+   引く。ヘルズチキン等のパックには E.G.O ページがそのまま掲載されており、
+   引けないと支払いだけが残る（2026-12-08 攻撃的レビュー P20 実測）。 */
+function egoNoByPackEntryName(name) {
+  const hit = String(name || "").trim();
+  if (!hit) return null;
+  const egos = window.DB?.egos || [];
+  const key = looseEntryNameKey(hit);
+  const direct = egos.filter((e) => looseEntryNameKey(e.name) === key);
+  if (direct.length === 1) return { no: Number(direct[0].no), rank: String(direct[0].rank) };
   return null;
 }
 
@@ -4153,9 +4212,12 @@ function rosterAddsFromDrawBatch(batch) {
     if (kind === "persona") { adds.push({ type: "persona", no: item.no, mode: "n", cost }); continue; }
     if (kind === "themePack") {
       /* パック内の通し番号ではなく、DB の人格番号で所持へ入れる。
-         金額は記録のものをそのまま渡す：通帳の1行を、この1件で作る。 */
+         金額は記録のものをそのまま渡す：通帳の1行を、この1件で作る。
+         E.G.O ページ（ヘルズチキン等）は db.egos に引いて E.G.O 所持へ入れる。 */
       const found = personaNoByName(item.name);
-      if (found) adds.push({ type: "persona", no: found.no, mode: found.mode, cost });
+      if (found) { adds.push({ type: "persona", no: found.no, mode: found.mode, cost }); continue; }
+      const ego = egoNoByPackEntryName(item.name);
+      if (ego) adds.push({ type: "ego", no: ego.no, rank: ego.rank, cost });
     }
   }
   return adds;
@@ -4196,7 +4258,7 @@ function applyDrawBatchEffects(state, batch, resultId, options = {}) {
       next = addShardIncome(next, Number(record.grantedShards) || 0, resultId);
       continue;
     }
-    if (personaNoByName(record.item?.name)) continue;
+    if (personaNoByName(record.item?.name) || egoNoByPackEntryName(record.item?.name)) continue;
     const lp = Number(record.cost?.lp) || 0;
     if (!lp) continue;
     next = appendLedgerEntry(next, {
@@ -4232,7 +4294,7 @@ function drawOwnershipSnapshot(state) {
     const pool = mode === "t" ? (window.DB?.tokui_personas || []) : (window.DB?.normal_personas || []);
     const source = pool.find((persona) => String(persona?.no) === String(entry.no));
     const name = String(entry.name || entry.displayName || entry.build?.personaSrc?.name || source?.name || "").trim();
-    if (name) names.add(name);
+    if (name) names.add(looseEntryNameKey(name));
   }
   for (const entry of egos) {
     if (!entry) continue;
@@ -4241,7 +4303,7 @@ function drawOwnershipSnapshot(state) {
       String(ego?.no) === String(entry.no) && String(ego?.rank || "") === String(entry.rank || "")
     );
     const name = String(entry.name || entry.displayName || entry.build?.name || source?.name || "").trim();
-    if (name) names.add(name);
+    if (name) names.add(looseEntryNameKey(name));
   }
   return { personaKeys, egoKeys, names };
 }
@@ -4262,11 +4324,16 @@ function validateDrawTargetsCurrent(state, batch) {
     if (kind === "themePack" || item.kind === "themePack") {
       const name = String(item.name || "").trim();
       if (!name) return { ok: false, reason: "invalid-theme-pack-item", index };
-      const expectedDuplicate = owned.names.has(name);
+      /* 所持名との照合は表記ゆれ（空白・コロン・E.G.O接頭辞）を潰して行う。
+         パック側の「ロボトミーE.G.O::狐雨」と DB 側の「ロボトミーE.G.O:狐雨」を
+         別人として扱うと、重複補償（欠片50）が欠けたり stale-duplicate-state で
+         確定自体が拒否される（2026-12-08 攻撃的レビュー P20）。 */
+      const nameKey = looseEntryNameKey(name);
+      const expectedDuplicate = owned.names.has(nameKey);
       if (!!record.duplicate !== expectedDuplicate) {
         return { ok: false, reason: "stale-duplicate-state", index, name, expectedDuplicate, recordedDuplicate: !!record.duplicate };
       }
-      owned.names.add(name);
+      owned.names.add(nameKey);
       continue;
     }
     if (kind === "persona" || kind === "specialPersona" || item.kind === "persona" || item.kind === "specialPersona") {
@@ -4276,7 +4343,7 @@ function validateDrawTargetsCurrent(state, batch) {
       if (owned.personaKeys.has(key)) return { ok: false, reason: "draw-target-already-owned", index, key };
       owned.personaKeys.add(key);
       const name = String(item.name || "").trim();
-      if (name) owned.names.add(name);
+      if (name) owned.names.add(looseEntryNameKey(name));
       continue;
     }
     if (kind === "ego" || item.kind === "ego") {

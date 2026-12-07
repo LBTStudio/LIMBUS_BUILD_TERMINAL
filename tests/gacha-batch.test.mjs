@@ -866,17 +866,17 @@ test("ADD_DRAW_BATCH は同じ内容を二重に入れない", () => {
   assert.equal(twice.roster.personas.length, once.roster.personas.length, "所持は増えない");
   assert.equal(twice.entries.length, once.entries.length, "明細も増えない");
 });
-test("テーマパック: DBに人格がある項目は所持へ入り、無いものは通帳だけ", () => {
+test("テーマパック: DBに人格がある項目は所持へ入り、表記ゆれ項目もDB人格として所持へ入る", () => {
   const w = loadState(db);
   const pack = gacha.findPack("属せない＆愛することのできない");
   const dbNames = new Set(db.normal_personas.map((p) => p.name));
   const inDb = pack.entries.find((e) => dbNames.has(e.name));
-  const notInDb = pack.entries.find((e) => !dbNames.has(e.name));
+  const variant = pack.entries.find((e) => !dbNames.has(e.name));
   assert.ok(inDb, "DBに人物が混ざっている（1件だけの検証にならない）");
-  assert.ok(notInDb, "専用人物（DBに無い）も混ざっている");
+  assert.ok(variant, "表記ゆれ項目（DBには表記違いで収録）も混ざっている");
 
-  /* 出目を決めない座谈: 1回目をDB有、2回目をDB無に固定する。 */
-  const session = scripted([pack.entries.indexOf(inDb) + 1, pack.entries.indexOf(notInDb) + 1]);
+  /* 出目を決めない座谈: 1回目をDB有、2回目を表記ゆれ項目に固定する。 */
+  const session = scripted([pack.entries.indexOf(inDb) + 1, pack.entries.indexOf(variant) + 1]);
   const out = gacha.drawBatch({ session, kind: "themePack", pack, heldNames: new Set(), lp: pack.lp * 2, count: 2 });
   const batch = G.finalizeBatch(out, session, { rulesetHash: gacha.rulesetHash });
   /* scripted() は実際のseed/rollsを再現しないテストダブルのため、
@@ -885,22 +885,46 @@ test("テーマパック: DBに人格がある項目は所持へ入り、無い�
   delete batch.integrityHash;
   const next = w.appReducer(base(), { type: "ADD_DRAW_BATCH", batch });
 
-  assert.equal(next.roster.personas.length, 1, "DBにある1件だけ所持へ入る");
+  /* P20修正（2026-12-08 攻撃的レビュー）: 「ぽんぽん派 構成員」のような
+     表記ゆれ項目も DB 人格（ぽんぽん派構成員）として所持へ入る。
+     旧実装は完全一致照合のため支払いだけが残っていた。 */
+  assert.equal(next.roster.personas.length, 2, "DB項目と表記ゆれ項目の2件が所持へ入る");
   assert.equal(next.roster.personas[0].no, Number(db.normal_personas.find((p) => p.name === inDb.name).no));
-  /* DBに無い項目は記録と支払いが残る（破棄しない）。 */
+  const variantRow = db.normal_personas.find((p) => p.name.replace(/[\s\u3000]+/g, "") === variant.name.replace(/[\s\u3000]+/g, ""));
+  assert.ok(variantRow, "表記ゆれ項目の解決先がDBに存在する");
+  assert.ok(next.roster.personas.some((p) => String(p.no) === String(variantRow.no)), "表記ゆれ項目が DB 番号で所持へ入る");
+  /* 記録1件につき通帳1行。所持に入った項目は persona 行になる。 */
   assert.equal(next.draws.length, 1);
   assert.equal(batch.records.length, 2);
-  /* 記録1件につき通帳1行。所持に入った方は persona 行、
-     入らなかった方は 特定抽出パック の消費行。 */
-  assert.equal(next.entries.length, 2, "記録2件＝通帳2行");
-  const entryForPackOnly = next.entries.find((e) => e.name.includes("特定抽出パック"));
-  assert.ok(entryForPackOnly, "所持へ入らなかった分が消費として残る");
-  assert.ok(entryForPackOnly.name.includes(notInDb.name), "どの項目だったかが名前に残る");
-  assert.equal(entryForPackOnly.cost.lp, pack.lp);
+  assert.equal(next.entries.length, 2, "記録2件＝通帳2行（ともに persona 行）");
+  assert.equal(next.entries.filter((e) => e.name.includes("特定抽出パック")).length, 0, "支払いだけの消費行は立たない");
   const entryForOwned = next.entries.find((e) => e.name === inDb.name);
   assert.ok(entryForOwned, "所持へ入った人格が人格行で残る");
   assert.equal(entryForOwned.cost.lp, pack.lp);
   assert.equal(next.entries.reduce((n, e) => n + (Number(e.cost?.lp) || 0), 0), pack.lp * 2, "合計は記録と一致");
+});
+
+test("テーマパック: DBに引き当てられない専用項目は所持に入らず通帳だけ残る", () => {
+  const w = loadState(db);
+  const pack = gacha.findPack("属せない＆愛することのできない");
+  const session = scripted([1]);
+  const out = gacha.drawBatch({ session, kind: "themePack", pack, heldNames: new Set(), lp: pack.lp, count: 1 });
+  const batch = G.finalizeBatch(out, session, { rulesetHash: gacha.rulesetHash });
+  batch.schemaVersion = 1;
+  delete batch.integrityHash;
+  /* 実パックデータには存在しない専用項目（DB引き当て不能）を想定する。 */
+  batch.records[0].item = { kind: "themePack", name: "専用の誰か（DB未収録）", book: "core", page: 999, no: 1 };
+  batch.records[0].duplicate = false;
+  batch.records[0].grantedShards = 0;
+  const next = w.appReducer(base(), { type: "ADD_DRAW_BATCH", batch });
+
+  assert.equal(next.roster.personas.length, 0, "解決不能な項目は所持へ入らない");
+  assert.equal(next.roster.egos.length, 0, "E.G.O にも入らない");
+  assert.equal(next.draws.length, 1, "記録は破棄しない");
+  assert.equal(next.entries.length, 1, "支出だけが通帳に残る");
+  assert.ok(next.entries[0].name.includes("特定抽出パック"), "どの項目だったかが名前に残る");
+  assert.ok(next.entries[0].name.includes("専用の誰か"));
+  assert.equal(next.entries[0].cost.lp, pack.lp);
 });
 
 test("テーマパック: 重複でも1回ぶんを請求し、欠片50は収入に積む", () => {

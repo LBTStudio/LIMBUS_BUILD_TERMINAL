@@ -344,10 +344,18 @@
   function drawThemePack(input) {
     const { session, pack, heldNames } = input;
     if (!pack || !Array.isArray(pack.entries) || !pack.entries.length) throw new Error("gacha: テーマパック定義が不正");
-    const held = heldNames instanceof Set ? heldNames : new Set(heldNames || []);
+    /* 重複判定は表記ゆれ（空白の有無・::と:・E.G.O接頭辞）を潰して行う。
+       パック側の「ぽんぽん派 構成員」と DB 側の「ぽんぽん派構成員」が
+       同一人物として扱われないと、既所持なのに重複扱いされず
+       欠片50の補償が欠ける（2026-12-08 攻撃的レビュー P20）。 */
+    const nameKey = (name) => String(name || "")
+      .replace(/^E\.G\.O\s*/u, "")
+      .replace(/[::\uFF1A]+/gu, ":")
+      .replace(/[\s\u3000]+/gu, "");
+    const held = new Set([...(heldNames instanceof Set ? heldNames : (heldNames || []))].map(nameKey));
     const value = session.roll(pack.entries.length);
     const entry = pack.entries[value - 1];
-    const duplicate = held.has(entry.name);
+    const duplicate = held.has(nameKey(entry.name));
     return {
       kind: "themePack",
       pack: pack.name,
