@@ -208,6 +208,7 @@
   /* ---- Z ---- */
   --z-toast:  9999;
   --z-modal:  1000;
+  --z-tip:     600;
   --z-popover: 500;
   --z-drawer: 200;
   --z-topbar: 100;
@@ -811,6 +812,33 @@ kbd {
   font-size: 10px;
   color: var(--tx-dim);
   line-height: 1.4;
+}
+
+/* data-tip カスタムtooltip（js/ui.js の委任ハンドラが表示を管理）。
+   title 属性のネイティブtooltipはスクロール中に消え点きして長文の確認に
+   向かないため、こちらは wheel/touchmove/scroll で即座に隠れる。 */
+.lbt-tip {
+  position: fixed;
+  z-index: var(--z-tip);
+  max-width: 360px;
+  padding: 8px 10px;
+  background: var(--surface-3);
+  border: 1px solid var(--gold-line);
+  border-radius: var(--r-sm);
+  color: var(--tx-2);
+  font-size: var(--fs-11);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  box-shadow: var(--shadow-2);
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lbt-tip { animation: lbt-tip-in var(--t-fast) var(--e-out); }
+  @keyframes lbt-tip-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
 }
 }
 /* end @layer design-system */

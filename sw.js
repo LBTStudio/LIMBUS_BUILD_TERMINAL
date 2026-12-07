@@ -21,7 +21,7 @@
 "use strict";
 
 /* ==== GENERATED (tools/sync-asset-versions.mjs) ==== */
-const CACHE_NAME = "lbt-7a5a1dae";
+const CACHE_NAME = "lbt-2ab7dc87";
 const PRECACHE_URLS = [
   "index.html",
   "share.html",
@@ -29,7 +29,7 @@ const PRECACHE_URLS = [
   "assets/b-type-ui-parity.css?v=eafe7886",
   "assets/b-type-workbench.css?v=e376f9b4",
   "assets/cloud-backup.css?v=e566fbbd",
-  "assets/design-system.css?v=910f9485",
+  "assets/design-system.css?v=7d1a6658",
   "assets/fonts/corporate-logo-bold-subset.woff2?v=b56fa468",
   "assets/fonts/corporate-logo-medium-subset.woff2?v=dbbdb67e",
   "assets/inline-effect-glossary.css?v=f14d3776",
@@ -65,8 +65,8 @@ const PRECACHE_URLS = [
   "js/InlineEffectGlossary.js?v=b6e306c8",
   "js/ItemCodex.js?v=3c394422",
   "js/LivePreview.js?v=69b4d6d2",
-  "js/OtherSections.js?v=7957e1b4",
-  "js/PersonaCodex.js?v=47dc601a",
+  "js/OtherSections.js?v=52ecba4c",
+  "js/PersonaCodex.js?v=285aa34c",
   "js/SkillDeck.js?v=f01e2426",
   "js/accounts-ui.js?v=e5adf26e",
   "js/cloud-backup.js?v=32acbafe",
@@ -94,7 +94,7 @@ const PRECACHE_URLS = [
   "js/share-link.js?v=02313bf8",
   "js/share-viewer.js?v=dd2eec38",
   "js/state.js?v=65457c47",
-  "js/ui.js?v=e66a7ae3",
+  "js/ui.js?v=d09fc095",
   "vendor/react-dom.min.js?v=35f4f974",
   "vendor/react.min.js?v=d949f1c3",
 ];

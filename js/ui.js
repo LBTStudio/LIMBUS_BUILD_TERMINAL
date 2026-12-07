@@ -109,6 +109,65 @@ function toast(msg, tone = "polite") {
   clearTimeout(_toastT);
   _toastT = setTimeout(() => _toastEl.classList.remove("is-show"), 1800);
 }
+
+/* ---- data-tip カスタムtooltip ----
+   title 属性のネイティブtooltipは、表示中にスクロールすると対象がカーソル下を
+   移動するたびに消え点きを繰り返し、長文（固有バフ・キーワード定義）の確認が
+   できない（2026-12-07 実測）。data-tip 属性を持つ要素だけを固定位置の
+   カスタム表示に置き換え、スクロールが始まったら即座に隠す。
+   イベントは document 委任なので、React の再描画で対象が作り直されても効く。
+   ポインタとフォーカスの両方に対応（keyboard ユーザーは focus で読める）。 */
+let _lbtTipEl = null;
+let _lbtTipTarget = null;
+function lbtTipHide() {
+  if (_lbtTipEl) { _lbtTipEl.hidden = true; _lbtTipEl.textContent = ""; }
+  _lbtTipTarget = null;
+}
+function lbtTipShow(target) {
+  const text = target.getAttribute("data-tip");
+  if (!text) return;
+  if (_lbtTipTarget === target && _lbtTipEl && !_lbtTipEl.hidden) return;
+  _lbtTipTarget = target;
+  if (!_lbtTipEl) {
+    _lbtTipEl = document.createElement("div");
+    _lbtTipEl.className = "lbt-tip";
+    _lbtTipEl.setAttribute("role", "tooltip");
+    document.body.appendChild(_lbtTipEl);
+  }
+  _lbtTipEl.textContent = text;
+  _lbtTipEl.hidden = false;
+  const b = target.getBoundingClientRect();
+  const maxW = Math.min(360, window.innerWidth - 24);
+  _lbtTipEl.style.maxWidth = maxW + "px";
+  _lbtTipEl.style.left = "0px";
+  _lbtTipEl.style.top = "0px";
+  const tb = _lbtTipEl.getBoundingClientRect();
+  let x = Math.min(Math.max(8, b.left + b.width / 2 - tb.width / 2), window.innerWidth - tb.width - 8);
+  let y = b.top - tb.height - 8;
+  if (y < 8) y = b.bottom + 8;
+  _lbtTipEl.style.left = Math.round(x) + "px";
+  _lbtTipEl.style.top = Math.round(y) + "px";
+}
+if (typeof document !== "undefined" && !window.__lbtTipWired) {
+  window.__lbtTipWired = true;
+  document.addEventListener("mouseover", (e) => {
+    const t = e.target.closest ? e.target.closest("[data-tip]") : null;
+    if (t) lbtTipShow(t); else lbtTipHide();
+  });
+  document.addEventListener("mouseout", (e) => {
+    if (e.target.closest && e.target.closest("[data-tip]")) lbtTipHide();
+  });
+  document.addEventListener("focusin", (e) => {
+    const t = e.target.closest ? e.target.closest("[data-tip]") : null;
+    if (t) lbtTipShow(t);
+  });
+  document.addEventListener("focusout", lbtTipHide);
+  /* スクロールが始まったら即座に隠す——表示を維持してカーソル下の再評価で
+     消え点きする（ちらつき）より、切替時の意図的な非表示の方が読める。 */
+  for (const ev of ["wheel", "touchmove", "scroll"]) {
+    document.addEventListener(ev, lbtTipHide, { passive: true, capture: true });
+  }
+}
 const Chip = ({ children, active, sin, onClick, size, count, ariaPressed, title }) => /* @__PURE__ */ React.createElement(
   "button",
   {

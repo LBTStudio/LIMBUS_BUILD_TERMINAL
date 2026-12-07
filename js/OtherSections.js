@@ -780,12 +780,12 @@ const UniqueBuffsBlock = ({ state, dispatch }) => {
                     h("textarea", { className: "textarea", rows: 3, value: b.desc || "", onChange: (e) => dispatch({ type: "PATCH_UB", id: b.id, patch: { desc: e.target.value } }) })))
               : h(React.Fragment, null,
                   h("div", { className: "ubc-card-top" },
-                    h("div", { className: "ubc-name", title: b.desc || b.name || "" }, b.name || "\u672a\u547d\u540d"),
+                    h("div", { className: "ubc-name", "data-tip": b.desc || b.name || "" }, b.name || "\u672a\u547d\u540d"),
                     b.type && h("span", { className: "ubc-type", "data-type": b.type, "data-kind": b.type }, b.type),
                     b.place && b.place !== "none" && h("span", { className: "ubc-place" }, b.place === "params" ? "\u30d1\u30e9\u30e1\u30fc\u30bf\u5074" : "\u30b9\u30c6\u30fc\u30bf\u30b9\u5074")
                   ),
                   h("div", { className: "ubc-count" }, "\u521d\u671f ", h("b", null, String(b.initial ?? 0)), " / \u6700\u5927 ", String(b.max || 0)),
-                  b.desc && h("div", { className: "ubc-desc", title: b.desc }, b.desc)),
+                  b.desc && h("div", { className: "ubc-desc", "data-tip": b.desc }, b.desc)),
             editable && h("div", { className: "ubc-tools" },
               h("button", { className: "reorder-btn", onClick: () => dispatch({ type: "REORDER_LIST", field: "uniqueBuffs", key: b.id, dir: -1 }), disabled: i === 0, title: "\u4e0a\u3078" }, h(Icon, { name: "arrowU", size: 10 })),
               h("button", { className: "reorder-btn", onClick: () => dispatch({ type: "REORDER_LIST", field: "uniqueBuffs", key: b.id, dir: 1 }), disabled: i === state.uniqueBuffs.length - 1, title: "\u4e0b\u3078" }, h(Icon, { name: "arrowD", size: 10 })),
@@ -7776,7 +7776,7 @@ const StatusOrderRow = ({ item, i, total, dnd, onMove, onPatchDefault, onPatchUn
     h("span", { className: "status-order-index" }, String(i + 1).padStart(2, "0")),
     /* 既定ステータスの名称は各行の input が独立したコントロールで、可視ラベルは
        行の他の場所でしか示されないため、aria-label で明示的に名付ける。 */
-    h("div", { className: "status-order-name" }, isDefault ? h("input", { className: "input", "aria-label": `${item.label}のステータス名`, value: status.label, disabled: linked, title: linked ? "HP/SANは人格と連動します" : "ステータス名", onChange: (event) => onPatchDefault(item.defaultIndex, { label: event.target.value }) }) : h("span", null, item.label)),
+    h("div", { className: "status-order-name" }, isDefault ? h("input", { className: "input", "aria-label": `${item.label}のステータス名`, value: status.label, disabled: linked, title: linked ? "HP/SANは人格と連動します" : "ステータス名", onChange: (event) => onPatchDefault(item.defaultIndex, { label: event.target.value }) }) : h("span", item.uniqueBuff?.desc ? { "data-tip": item.uniqueBuff.desc } : null, item.label)),
     h("span", { className: "status-order-source", style: { color: srcColor } }, sourceName),
     valueFields,
     h("div", { className: "reorder-btns" },
