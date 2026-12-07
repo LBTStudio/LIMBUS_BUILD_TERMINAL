@@ -148,7 +148,9 @@ function lbtTipShow(target) {
   _lbtTipEl.style.left = Math.round(x) + "px";
   _lbtTipEl.style.top = Math.round(y) + "px";
 }
-if (typeof document !== "undefined" && !window.__lbtTipWired) {
+/* document.addEventListener の存在も見る: vm 評価するテスト（reduced-motion 等）は
+   最小の document モックを渡すため、ハンドラが無い環境では何もせず静かに抜ける。 */
+if (typeof document !== "undefined" && typeof document.addEventListener === "function" && !window.__lbtTipWired) {
   window.__lbtTipWired = true;
   document.addEventListener("mouseover", (e) => {
     const t = e.target.closest ? e.target.closest("[data-tip]") : null;
