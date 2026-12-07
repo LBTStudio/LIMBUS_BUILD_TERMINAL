@@ -1,4 +1,4 @@
-/* ---------------------------------------------------------------------------
+﻿/* ---------------------------------------------------------------------------
    v56-refinements.css  →  @layer v56-refinements
    層の優先順位は index.html の @layer 宣言で一度だけ決める。
    ここでは層順がリンク順と一致しているので、同優先度・同特異度の
@@ -2640,6 +2640,12 @@ details > summary {
   .guide-flow-caption { padding: 2px 3px; }
   .guide-flow-note { padding: 9px 10px; }
 }
+
+/* 抽選確認ダイアログが開いている間はアカウント切替を無効化する。
+   確認中にアカウントを切り替えて確定すると、別アカウントのチケットを消費して
+   しまう（2026-12-08 攻撃的レビュー P5 で立証）。:has() で宣言的に閉じるため、
+   panel ローカル state を App に露出させる必要がない。 */
+body:has(.gacha-confirm) .acct-chip { pointer-events: none; opacity: .5; }
 
 /* end @layer v56-refinements */
 
