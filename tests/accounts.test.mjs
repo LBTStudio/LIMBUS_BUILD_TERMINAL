@@ -572,7 +572,9 @@ test("切替直後の旧画面保存は起動時束縛IDへ書き、新アカウ
 
   /* 切替後も旧画面の保存効果が発火した状況: 束縛ID（first）を渡して書く。 */
   assert.equal(accounts.saveActive({ charName: "旧画面の追い書き" }, first.activeId), true);
-  assert.equal(JSON.parse(storage.getItem(ACCOUNT_PREFIX + second.id)).charName, undefined, "切替先へは書かれない");
+  /* 新アカウントは作成名を charName に持つ（アカウント＝キャラクター）。
+     束縛IDの書込が second に入らないことは「作成名のまま」で見る。 */
+  assert.equal(JSON.parse(storage.getItem(ACCOUNT_PREFIX + second.id)).charName, "急いで作った2", "切替先へは書かれない（作成名のまま）");
   assert.equal(JSON.parse(storage.getItem(ACCOUNT_PREFIX + first.activeId)).charName, "旧画面の追い書き");
 
   /* 束縛IDを渡さない呼び出しは現在のアクティブ（second）へ書く。 */

@@ -780,7 +780,7 @@ const UniqueBuffsBlock = ({ state, dispatch }) => {
                     h("textarea", { className: "textarea", rows: 3, value: b.desc || "", onChange: (e) => dispatch({ type: "PATCH_UB", id: b.id, patch: { desc: e.target.value } }) })))
               : h(React.Fragment, null,
                   h("div", { className: "ubc-card-top" },
-                    h("div", { className: "ubc-name", title: b.name || "" }, b.name || "\u672a\u547d\u540d"),
+                    h("div", { className: "ubc-name", title: b.desc || b.name || "" }, b.name || "\u672a\u547d\u540d"),
                     b.type && h("span", { className: "ubc-type", "data-type": b.type, "data-kind": b.type }, b.type),
                     b.place && b.place !== "none" && h("span", { className: "ubc-place" }, b.place === "params" ? "\u30d1\u30e9\u30e1\u30fc\u30bf\u5074" : "\u30b9\u30c6\u30fc\u30bf\u30b9\u5074")
                   ),

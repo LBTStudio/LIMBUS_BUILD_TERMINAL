@@ -1237,12 +1237,24 @@ function importStateFromFile(file, dispatch) {
 
 const UtilitySheet = ({ open, onClose, actions, sections, currentSection, onNavigate }) => {
   const utilitySheetRef = React.useRef(null);
+  /* 閉じるモーションは accounts-ui の acct-overlay と同じ規約（is-closing +
+     140ms + reduced-motion で即時）。CSS は v56-refinements.css の
+     utility-sheet-out / acct-fade-out。accounts-ui.js が先に読まれるため
+     prefersReducedMotion はこのスコープから見える。 */
+  const [closing, setClosing] = React.useState(false);
+  const closeTimer = React.useRef(null);
+  const requestClose = React.useCallback(() => {
+    if (prefersReducedMotion()) { onClose(); return; }
+    setClosing(true);
+    closeTimer.current = window.setTimeout(() => { setClosing(false); onClose(); }, 140);
+  }, [onClose]);
+  React.useEffect(() => () => window.clearTimeout(closeTimer.current), []);
   React.useEffect(() => {
-    if (!open) return void 0;
+    if (!open) { setClosing(false); return void 0; }
     const getFocusable = () => Array.from(utilitySheetRef.current?.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])') || []).filter((node) => node.getClientRects().length > 0);
     const focusInitialControl = () => getFocusable()[0]?.focus();
     const onKeyDown = (event) => {
-      if (event.key === "Escape") { event.preventDefault(); onClose(); }
+      if (event.key === "Escape") { event.preventDefault(); requestClose(); }
       if (event.key !== "Tab") return;
       const focusable = getFocusable();
       if (!focusable.length) return;
@@ -1262,15 +1274,15 @@ const UtilitySheet = ({ open, onClose, actions, sections, currentSection, onNavi
       cancelAnimationFrame(focusFrame);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [open, onClose]);
+  }, [open, onClose, requestClose]);
   if (!open) return null;
   const h = React.createElement;
   const activate = (fn) => { fn(); onClose(); };
-  return h("div", { className: "utility-sheet-backdrop", onClick: (e) => e.target === e.currentTarget && onClose() },
-    h("section", { ref: utilitySheetRef, className: "utility-sheet", role: "dialog", "aria-modal": "true", "aria-label": "操作と保存" },
+  return h("div", { className: `utility-sheet-backdrop${closing ? " is-closing" : ""}`, onClick: (e) => e.target === e.currentTarget && requestClose() },
+    h("section", { ref: utilitySheetRef, className: `utility-sheet${closing ? " is-closing" : ""}`, role: "dialog", "aria-modal": "true", "aria-label": "操作と保存" },
       h("div", { className: "utility-sheet-head" },
         h("div", null, h("span", { className: "utility-sheet-kicker" }, "ACTIONS"), h("h2", null, "操作・保存"), h("p", null, "保存対象と表示操作を、用途の説明とともに選べます。")),
-        h("button", { type: "button", className: "utility-sheet-close", onClick: onClose, "aria-label": "操作メニューを閉じる" }, h(Icon, { name: "x", size: 18 }))
+        h("button", { type: "button", className: "utility-sheet-close", onClick: requestClose, "aria-label": "操作メニューを閉じる" }, h(Icon, { name: "x", size: 18 }))
       ),
       h("div", { className: "utility-sheet-grid" }, actions.map((action) => h("button", {
         type: "button", key: action.key, className: `utility-sheet-action${action.tone ? ` ${action.tone}` : ""}`,

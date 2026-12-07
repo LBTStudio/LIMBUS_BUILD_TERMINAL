@@ -608,6 +608,19 @@ details > summary {
   border-radius: calc(var(--r) + 2px);
   background: linear-gradient(180deg, color-mix(in oklab, var(--gold) 8%, var(--surface-2)), var(--surface-1));
   box-shadow: var(--shadow-3);
+  /* ボトムシートとして下から立ち上がる。出る側は App.js の is-closing（140ms）。 */
+  animation: utility-sheet-in var(--t) var(--e-out);
+}
+@keyframes utility-sheet-in {
+  from { opacity: 0; transform: translateY(14px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.utility-sheet-backdrop { animation: acct-fade var(--t) var(--e-out); }
+.utility-sheet-backdrop.is-closing { animation: acct-fade-out 140ms var(--e-out) forwards; }
+.utility-sheet.is-closing { animation: utility-sheet-out 140ms var(--e-out) forwards; }
+@keyframes utility-sheet-out {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(10px) scale(0.98); }
 }
 .utility-sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-3); padding-bottom: var(--s-3); border-bottom: 1px solid var(--line-dim); }
 .utility-sheet-kicker { display: block; color: var(--gold); font: 700 var(--fs-10)/1 var(--f-mono); letter-spacing: .14em; }
@@ -1232,7 +1245,7 @@ details > summary {
 .settings-linear-card { max-width: none; }
 .settings-linear-stack { display: grid; gap: var(--s-3); }
 .settings-header-copy { margin-top: 3px; font-size: var(--fs-11); color: var(--tx-mute); }
-.settings-major { border: 1px solid var(--line); border-radius: var(--r); background: var(--surface-0); overflow: clip; }
+.settings-major { border: 1px solid var(--line); border-radius: var(--r); background: var(--surface-0); overflow: clip; content-visibility: auto; contain-intrinsic-size: auto 320px; }
 .settings-major > summary { min-height: 54px; display: grid; grid-template-columns: minmax(110px, .55fr) minmax(0, 1.4fr) auto; align-items: center; gap: var(--s-3); padding: 0 14px; cursor: pointer; list-style: none; }
 .settings-major > summary::-webkit-details-marker, .settings-disclosure > summary::-webkit-details-marker { display: none; }
 .settings-major > summary::before { content: '›'; color: var(--gold); font: 700 20px/1 var(--f-display); transform: rotate(0deg); transition: transform .16s ease; }

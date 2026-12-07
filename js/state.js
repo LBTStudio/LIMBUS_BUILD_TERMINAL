@@ -3657,7 +3657,11 @@ function createAccount(name, purpose) {
     updatedAt: now
   }, index.accounts.length);
   /* 新規アカウントは高級な精神が既に。そこに明细は立てない。 */
-  const seed = { schemaVersion: SAVE_SCHEMA_VERSION, roster: { spirits: initialFreeSpirits() } };
+  /* 作成フォームの名前はキャラ名でもある（アカウント＝キャラクター）。
+     seed に入れないとメモ・JSON 出力が「キャラクター」のままになり、
+     作成時に入力した名前がどこにも出ない。作成後の改名はラベル操作なので
+     charName は追従しない（駒整形で変える）。 */
+  const seed = { schemaVersion: SAVE_SCHEMA_VERSION, charName: String(name || "").trim(), roster: { spirits: initialFreeSpirits() } };
   if (!writeStorageRaw(ACCOUNT_PREFIX + account.id, JSON.stringify(seed))) return null;
   /* アカウント本体を書いている間に別タブが作成を完了している可能性がある。
      作成開始時に読んだ index をそのまま書くと、後から完了したタブが先に作られた

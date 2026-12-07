@@ -13,10 +13,6 @@
      単一ドキュメントの公開読み出しにしか使えない。 */
   const PUBLIC_API_KEY = "AIzaSyCzpUWr3EBQMLLEBXAixCMSl0abxSZCgY4";
 
-  function publicApiKey() {
-    return PUBLIC_API_KEY;
-  }
-
   /* Remove Japanese particles and full-width punctuation pasted around a URL.
      Hostname and path validation still runs after trimming. ASCII ID characters
      are never removed because they may be part of the share ID. */
@@ -2260,7 +2256,6 @@ const api = {
     toIdentityChoices,
     SOURCES,
     unwrapFirestore,
-    publicApiKey,
     GROUPS,
     buildResultDraft,
     overlapCandidates,
