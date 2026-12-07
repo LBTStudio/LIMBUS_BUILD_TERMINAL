@@ -4164,14 +4164,20 @@ function rosterAddsFromDrawBatch(batch) {
 /* 抽選バッチの経済的な副作用。証明の保存は ADD_DRAW_RECORD と分ける。
    通常履歴にこの副作用だけを1回積み、Undo後には証明だけを再生できるようにする。 */
 function applyDrawBatchEffects(state, batch, resultId, options = {}) {
+  /* 抽選バッチでは、チケット（人格・選択・パックのいずれか）で払った場合は
+     初期チケットを重ねて消費しない。以前は「ticketSpend.kind が persona」か
+     「通貨>0」だけを見ていたため、choice/pack チケットでの初回取得に
+     初期チケットまで重ねて消えていた（2026-12-08 実測 blocker:
+     選択チケット1枚での初回取得で2枚消える）。
+     通貨払い（cost 0 の無料初回を含む）は初期チケットを消費する
+     （tests/tickets.test.mjs「人格チケット以外で初回人格を取得した場合は
+     初期チケットを消費する」が担保する仕様）。 */
   const spendsCurrency = (Array.isArray(batch?.records) ? batch.records : []).some((record) =>
     (Number(record?.cost?.lp) || 0) > 0 || (Number(record?.cost?.shards) || 0) > 0
   );
   let next = applyRosterAdds(state, rosterAddsFromDrawBatch(batch), {
     resultId,
-    /* 人格チケット抽選は直前に消費済み。LP/欠片払いも別通貨なので、
-       初回人格の自動補填で人格チケットまで重ねて消費しない。 */
-    skipInitialTicketConsumption: options.ticketSpend?.kind === "persona" || spendsCurrency
+    skipInitialTicketConsumption: options.ticketSpend != null || spendsCurrency
   });
   for (const record of batch.records) {
     if (record?.kind !== "themePack") continue;
