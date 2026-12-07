@@ -21,7 +21,7 @@
 "use strict";
 
 /* ==== GENERATED (tools/sync-asset-versions.mjs) ==== */
-const CACHE_NAME = "lbt-6f737487";
+const CACHE_NAME = "lbt-c13daac8";
 const PRECACHE_URLS = [
   "index.html",
   "share.html",
@@ -59,13 +59,14 @@ const PRECACHE_URLS = [
   "data/db.json?v=9172c714",
   "data/gacha-theme-packs.json?v=8d4dced2",
   "data/items.json?v=b185394a",
+  "data/provenance/persona-origins.json?v=29d99df2",
   "data/special-items.json?v=aaa21cfb",
   "js/App.js?v=f0b40f9c",
   "js/DataQuality.js?v=a8365c72",
   "js/InlineEffectGlossary.js?v=b6e306c8",
   "js/ItemCodex.js?v=3c394422",
   "js/LivePreview.js?v=69b4d6d2",
-  "js/OtherSections.js?v=52ecba4c",
+  "js/OtherSections.js?v=00ca238d",
   "js/PersonaCodex.js?v=285aa34c",
   "js/SkillDeck.js?v=f01e2426",
   "js/accounts-ui.js?v=e5adf26e",
@@ -75,7 +76,7 @@ const PRECACHE_URLS = [
   "js/ego-slot-forms.js?v=85aa4887",
   "js/gacha-identity.js?v=25e8fdfa",
   "js/gacha-proof.js?v=516f754a",
-  "js/gacha-tickets.js?v=cdc5df56",
+  "js/gacha-tickets.js?v=26ef42c2",
   "js/gacha.js?v=17e9af0f",
   "js/garasumado-export-import.js?v=66700d44",
   "js/garasumado-import-ui.js?v=79fcb6db",

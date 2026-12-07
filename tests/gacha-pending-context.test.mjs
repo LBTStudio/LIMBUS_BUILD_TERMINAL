@@ -11,8 +11,8 @@ test("抽選確認は確定時の画面状態ではなく、申込時の条件�
   const requestBlock = source.slice(requestStart, cancelStart);
   assert.match(
     requestBlock,
-    /setPending\(\{\s*seed,\s*out,\s*request:\s*\{\s*route,\s*pay,\s*pack:\s*activePack,\s*ticketKind,\s*times\s*\}\s*\}\)/,
-    "抽選ルート・支払い・パック・チケット種別・回数を申込時に保存する"
+    /setPending\(\{\s*seed,\s*out,\s*request:\s*\{\s*route,\s*pay,\s*pack:\s*activePack,\s*ticketKind,\s*times,\s*originScope\s*\}\s*\}\)/,
+    "抽選ルート・支払い・パック・チケット種別・回数・対象出典を申込時に保存する"
   );
 
   const commitStart = source.indexOf("const commitDrawAsync = async () =>");
@@ -20,7 +20,7 @@ test("抽選確認は確定時の画面状態ではなく、申込時の条件�
   const transactionStart = source.indexOf("const transaction =", logStart);
   assert.ok(commitStart >= 0 && logStart > commitStart && transactionStart > logStart);
   const commitBlock = source.slice(commitStart, transactionStart);
-  assert.match(commitBlock, /const request = pending\.request \|\| \{ route, pay, pack: activePack, ticketKind, times \}/);
+  assert.match(commitBlock, /const request = pending\.request \|\| \{ route, pay, pack: activePack, ticketKind, times, originScope \}/);
   assert.match(commitBlock, /route:\s*request\.route/);
   assert.match(commitBlock, /times:\s*request\.times/);
   assert.doesNotMatch(commitBlock, /\n\s*route,\s*\n\s*times,/,

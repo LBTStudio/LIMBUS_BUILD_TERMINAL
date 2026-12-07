@@ -38,22 +38,46 @@
     };
   }
 
+  /* --- 出典（origin）フィルタ -------------------------------------------
+     ガチャ抽出の対象を「基本ルールブック（core）のみ」か「サプリメント
+     （特定抽出パック第一弾 = pack1）も含める」かで絞る。
+     出典は data/provenance/persona-origins.json（tools/persona-origin-map.mjs
+     が原文照合から生成）。マップが無い・載っていない場合は core として扱う
+     （core-only の対象が消えない、安全側）。 */
+  function personaOrigins() {
+    return window.LBT_PERSONA_ORIGINS || null;
+  }
+  function originOf(key) {
+    const map = personaOrigins();
+    if (!map) return "core";
+    const entry = map[key];
+    return (entry && entry.origin) || "core";
+  }
+  function inOriginScope(scope, key) {
+    if (scope !== "core-only") return true;
+    return originOf(key) === "core";
+  }
+
   function buildPool(kind, state, opts) {
     const owned = ownedSets(state);
+    const scope = (opts && opts.originScope) || null;
     const db = window.DB || {};
     if (kind === "ego") {
       return (db.egos || [])
         .filter((e) => !owned.ego.has(`${e.rank}:${e.no}`))
+        .filter((e) => inOriginScope(scope, `ego:${e.rank}:${e.no}`))
         .map((e) => ({ type: "ego", rank: e.rank, no: e.no, name: e.name }));
     }
     if (kind === "special") {
       return (db.tokui_personas || [])
         .filter((p) => !owned.special.has(String(p.no)))
+        .filter((p) => inOriginScope(scope, `t:${p.no}`))
         .map((p) => ({ type: "persona", mode: "t", no: p.no, name: p.name }));
     }
     /* 通常人格の抽出は special を含めない。該当番号が無くた时应移る（core:348）。 */
     return (db.normal_personas || [])
       .filter((p) => !owned.normal.has(String(p.no)))
+      .filter((p) => inOriginScope(scope, `n:${p.no}`))
       .map((p) => ({ type: "persona", mode: "n", no: p.no, name: p.name }));
   }
 
@@ -205,8 +229,18 @@
     };
     // 人格抽選の最大出目は「人格番号に対応しない +1」の枠。
     // ここを渡さないと drawPersona の特異人格分岐がUI経由では永久に到達しない。
-    if (route === "persona") return g.drawBatch({ ...input, kind: "persona", plusOne: true, personaCountForCost: (state.roster?.personas || []).length });
-    if (route === "ego") return g.drawBatch({ ...input, kind: "ego" });
+    // 出典フィルタ（originScope）は engine の既定プール（全人格）を絞るため、
+    // poolOverride で渡す。engine の pool は { personas, specialPersonas, egos }
+    // の形を期待するので、絞り込み済みの3集合を同じ形で組み直す
+    //（配列をそのまま渡すと pool.personas 参照で崩れて poolExhausted になる）。 */
+    const originScope = options.originScope || null;
+    const poolOverride = originScope ? {
+      personas: buildPool("persona", state, { originScope }).map((p) => ({ no: Number(p.no), name: p.name })),
+      specialPersonas: buildPool("special", state, { originScope }).map((p) => ({ no: Number(p.no), name: p.name })),
+      egos: buildPool("ego", state, { originScope }).map((e) => ({ no: Number(e.no), rank: e.rank, name: e.name, shards: Number((window.DB.egos || []).find((src) => String(src.no) === String(e.no) && src.rank === e.rank)?.shards) || 0 }))
+    } : null;
+    if (route === "persona") return g.drawBatch({ ...input, kind: "persona", plusOne: true, personaCountForCost: (state.roster?.personas || []).length, poolOverride });
+    if (route === "ego") return g.drawBatch({ ...input, kind: "ego", poolOverride });
     return g.drawBatch({ ...input, kind: "themePack", pack: options.pack || null });
   }
 
@@ -236,7 +270,7 @@
     const g = gachaEngine();
     if (!g) return { hits: [], reason: "empty", paidBy: pay, ticketKind, ticketPack, remaining: held, commit };
 
-    const out = engineBatchN(route, state, { want, session: fixed, pack: options.pack, method: pay, capped: pay === "ticket" ? held : null });
+    const out = engineBatchN(route, state, { want, session: fixed, pack: options.pack, method: pay, capped: pay === "ticket" ? held : null, originScope: options.originScope || null });
     const hits = (out.results || []).map((r) => ({ ...hitOf(r), branch: r.kind === "specialPersona" ? "special" : null }));
     /* チケットの枚数が余ったら、engine は「全部引けた」と返す。
        利用者に「残り何枚」と伝わるよう、ここで区別する。 */

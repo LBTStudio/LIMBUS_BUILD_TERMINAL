@@ -1,0 +1,1272 @@
+{
+  "generatedAt": "2026-12-07T17:06:04.074Z",
+  "rule": "origin = 最初に人格/E.G.Oデータブロックが見つかった出典。core > supplement > pack1 の順で照合。",
+  "books": [
+    "core",
+    "supplement",
+    "pack1"
+  ],
+  "counts": {
+    "core": 230,
+    "pack1": 84,
+    "unknown": 0
+  },
+  "map": {
+    "n:1": {
+      "origin": "core",
+      "name": "黒雲会組員"
+    },
+    "n:2": {
+      "origin": "core",
+      "name": "黒雲会若衆"
+    },
+    "n:3": {
+      "origin": "core",
+      "name": "剣契殺手A"
+    },
+    "n:4": {
+      "origin": "core",
+      "name": "剣契殺手B"
+    },
+    "n:5": {
+      "origin": "core",
+      "name": "南部親指ソルダートII"
+    },
+    "n:6": {
+      "origin": "core",
+      "name": "東部親指ソルダートII"
+    },
+    "n:7": {
+      "origin": "core",
+      "name": "人差し指遂行者：【紙片】"
+    },
+    "n:8": {
+      "origin": "core",
+      "name": "中指末弟・末妹"
+    },
+    "n:9": {
+      "origin": "core",
+      "name": "薬指点描派スチューデント"
+    },
+    "n:10": {
+      "origin": "core",
+      "name": "カジノ警備員"
+    },
+    "n:11": {
+      "origin": "core",
+      "name": "ぽんぽん派構成員"
+    },
+    "n:12": {
+      "origin": "core",
+      "name": "マリアッチ構成員"
+    },
+    "n:13": {
+      "origin": "core",
+      "name": "鉄工会組織員"
+    },
+    "n:14": {
+      "origin": "core",
+      "name": "双鉤海賊団組員"
+    },
+    "n:15": {
+      "origin": "core",
+      "name": "ピークォド号航海士"
+    },
+    "n:16": {
+      "origin": "core",
+      "name": "デッドラビッツ構成員"
+    },
+    "n:17": {
+      "origin": "core",
+      "name": "20区ユロージヴィ団員"
+    },
+    "n:18": {
+      "origin": "core",
+      "name": "笑う顔たち"
+    },
+    "n:19": {
+      "origin": "core",
+      "name": "南部ツヴァイ協会6課フィクサー"
+    },
+    "n:20": {
+      "origin": "core",
+      "name": "南部ツヴァイ協会5課フィクサー"
+    },
+    "n:21": {
+      "origin": "core",
+      "name": "南部ツヴァイ協会4課フィクサー"
+    },
+    "n:22": {
+      "origin": "core",
+      "name": "西部ツヴァイ協会3課フィクサー"
+    },
+    "n:23": {
+      "origin": "core",
+      "name": "南部シ協会6課フィクサー"
+    },
+    "n:24": {
+      "origin": "core",
+      "name": "南部シ協会5課フィクサー"
+    },
+    "n:25": {
+      "origin": "core",
+      "name": "南部センク協会5課フィクサー"
+    },
+    "n:26": {
+      "origin": "core",
+      "name": "西部センク協会3課フィクサー"
+    },
+    "n:27": {
+      "origin": "core",
+      "name": "東部センク協会3課フィクサー"
+    },
+    "n:28": {
+      "origin": "core",
+      "name": "南部リウ協会6課フィクサー"
+    },
+    "n:29": {
+      "origin": "core",
+      "name": "南部リウ協会5課フィクサー"
+    },
+    "n:30": {
+      "origin": "core",
+      "name": "南部リウ協会4課フィクサー"
+    },
+    "n:31": {
+      "origin": "core",
+      "name": "南部セブン協会6課フィクサー"
+    },
+    "n:32": {
+      "origin": "core",
+      "name": "南部セブン協会5課フィクサー"
+    },
+    "n:33": {
+      "origin": "core",
+      "name": "南部セブン協会4課フィクサー"
+    },
+    "n:34": {
+      "origin": "core",
+      "name": "北部ヂェーヴィチ協会4課フィクサー"
+    },
+    "n:35": {
+      "origin": "core",
+      "name": "南部ディエーチ協会4課フィクサー"
+    },
+    "n:36": {
+      "origin": "core",
+      "name": "南部ウーフィ協会4課フィクサー"
+    },
+    "n:37": {
+      "origin": "core",
+      "name": "バラのスパナ工房A"
+    },
+    "n:38": {
+      "origin": "core",
+      "name": "バラのスパナ工房B"
+    },
+    "n:39": {
+      "origin": "core",
+      "name": "ロジック・アトリエ所属フィクサー"
+    },
+    "n:40": {
+      "origin": "core",
+      "name": "ワザリングハイツバトラー"
+    },
+    "n:41": {
+      "origin": "core",
+      "name": "エドガー家バトラー"
+    },
+    "n:42": {
+      "origin": "core",
+      "name": "マルチクラック事務所フィクサー"
+    },
+    "n:43": {
+      "origin": "core",
+      "name": "牙狩事務所フィクサー"
+    },
+    "n:44": {
+      "origin": "core",
+      "name": "炎拳事務所フィクサー"
+    },
+    "n:45": {
+      "origin": "core",
+      "name": "鈎事務所フィクサー"
+    },
+    "n:46": {
+      "origin": "core",
+      "name": "旧G社兵士"
+    },
+    "n:47": {
+      "origin": "core",
+      "name": "旧G社部長"
+    },
+    "n:48": {
+      "origin": "core",
+      "name": "黒獣-卯"
+    },
+    "n:49": {
+      "origin": "core",
+      "name": "黒獣-巳"
+    },
+    "n:50": {
+      "origin": "core",
+      "name": "黒獣-午"
+    },
+    "n:51": {
+      "origin": "core",
+      "name": "黒獣-酉"
+    },
+    "n:52": {
+      "origin": "core",
+      "name": "シー家私兵"
+    },
+    "n:53": {
+      "origin": "core",
+      "name": "シュエ家私兵"
+    },
+    "n:54": {
+      "origin": "core",
+      "name": "ワン家呪殺僧"
+    },
+    "n:55": {
+      "origin": "core",
+      "name": "K社3級職員"
+    },
+    "n:56": {
+      "origin": "core",
+      "name": "LCCB係長A"
+    },
+    "n:57": {
+      "origin": "core",
+      "name": "LCCB係長B"
+    },
+    "n:58": {
+      "origin": "core",
+      "name": "LCCB係長C"
+    },
+    "n:59": {
+      "origin": "core",
+      "name": "N社大鎚"
+    },
+    "n:60": {
+      "origin": "core",
+      "name": "N社中鎚"
+    },
+    "n:61": {
+      "origin": "core",
+      "name": "N社小鎚"
+    },
+    "n:62": {
+      "origin": "core",
+      "name": "R社第四群ウサギチーム"
+    },
+    "n:63": {
+      "origin": "core",
+      "name": "R社第四群トナカイチーム"
+    },
+    "n:64": {
+      "origin": "core",
+      "name": "R社第四群サイチーム"
+    },
+    "n:65": {
+      "origin": "core",
+      "name": "T社3級徴収職職員"
+    },
+    "n:66": {
+      "origin": "core",
+      "name": "T社2級徴収職職員"
+    },
+    "n:67": {
+      "origin": "core",
+      "name": "W社2級整理要員"
+    },
+    "n:68": {
+      "origin": "core",
+      "name": "W社3級整理要員"
+    },
+    "n:69": {
+      "origin": "core",
+      "name": "ロボトミーE.G.O:狐雨"
+    },
+    "n:70": {
+      "origin": "core",
+      "name": "ロボトミーE.G.O:紅籍"
+    },
+    "n:71": {
+      "origin": "core",
+      "name": "ロボトミーE.G.O:たぷつき"
+    },
+    "n:72": {
+      "origin": "core",
+      "name": "ロボトミーE.G.O:提灯"
+    },
+    "n:73": {
+      "origin": "core",
+      "name": "ロボトミーE.G.O:後悔"
+    },
+    "n:74": {
+      "origin": "core",
+      "name": "ロボトミーE.G.O:魔弾"
+    },
+    "n:75": {
+      "origin": "core",
+      "name": "ロボトミーE.G.O:厳粛な哀悼"
+    },
+    "n:76": {
+      "origin": "core",
+      "name": "ロボトミーE.G.O:涙で研ぎ澄まされた剣"
+    },
+    "n:77": {
+      "origin": "core",
+      "name": "ロボトミーE.G.O:愛と憎悪の名の下に"
+    },
+    "n:78": {
+      "origin": "core",
+      "name": "LCEE.G.O:提灯"
+    },
+    "n:79": {
+      "origin": "core",
+      "name": "LCEE.G.O:紅炎殺"
+    },
+    "n:80": {
+      "origin": "core",
+      "name": "N社E.G.O:ねばつき"
+    },
+    "n:81": {
+      "origin": "core",
+      "name": "N社E.G.O:凶弾"
+    },
+    "n:82": {
+      "origin": "core",
+      "name": "N社E.G.O:軽蔑、畏敬"
+    },
+    "n:83": {
+      "origin": "core",
+      "name": "群れたハイエナ"
+    },
+    "n:84": {
+      "origin": "core",
+      "name": "ニトロ研究所研究員"
+    },
+    "n:85": {
+      "origin": "core",
+      "name": "白蓮3流清掃員"
+    },
+    "n:86": {
+      "origin": "core",
+      "name": "白蓮2流清掃員"
+    },
+    "n:87": {
+      "origin": "core",
+      "name": "鉄腕兄弟構成員"
+    },
+    "n:88": {
+      "origin": "core",
+      "name": "湯の花運送会社員"
+    },
+    "n:89": {
+      "origin": "core",
+      "name": "ストレングス処刑者"
+    },
+    "n:90": {
+      "origin": "core",
+      "name": "棒派構成員"
+    },
+    "n:91": {
+      "origin": "core",
+      "name": "ガラスの靴団団員"
+    },
+    "n:92": {
+      "origin": "core",
+      "name": "ヴィリーブ工房フィクサーA"
+    },
+    "n:93": {
+      "origin": "core",
+      "name": "ヴィリーブ工房フィクサーB"
+    },
+    "n:94": {
+      "origin": "core",
+      "name": "ジャーマ工房フィクサー"
+    },
+    "n:95": {
+      "origin": "core",
+      "name": "第四銀工房銃鎚派フィクサー"
+    },
+    "n:96": {
+      "origin": "core",
+      "name": "第四銀工房太刀派フィクサー"
+    },
+    "n:97": {
+      "origin": "core",
+      "name": "第四銀工房弓派フィクサー"
+    },
+    "n:98": {
+      "origin": "core",
+      "name": "第四銀工房輪刃派フィクサー"
+    },
+    "n:99": {
+      "origin": "core",
+      "name": "メリアニア工房フィクサー"
+    },
+    "n:100": {
+      "origin": "core",
+      "name": "メメメメメ工房フィクサー"
+    },
+    "n:101": {
+      "origin": "core",
+      "name": "ダンダダダダ工房所属フィクサー"
+    },
+    "n:102": {
+      "origin": "core",
+      "name": "針金工房フィクサー"
+    },
+    "n:103": {
+      "origin": "core",
+      "name": "ボルトット工房フィクサー"
+    },
+    "n:104": {
+      "origin": "core",
+      "name": "マッチロック工房フィクサー"
+    },
+    "n:105": {
+      "origin": "core",
+      "name": "美味しいですねカルボナーラ工房フィクサー"
+    },
+    "n:106": {
+      "origin": "core",
+      "name": "笛吹きの音楽隊"
+    },
+    "n:107": {
+      "origin": "core",
+      "name": "ディアマン・ノワール構成員"
+    },
+    "n:108": {
+      "origin": "core",
+      "name": "ク事務所フィクサー"
+    },
+    "n:109": {
+      "origin": "core",
+      "name": "鬼門事務所フィクサー"
+    },
+    "n:110": {
+      "origin": "core",
+      "name": "触腕事務所フィクサー"
+    },
+    "n:111": {
+      "origin": "pack1",
+      "name": "黒雲会若衆B"
+    },
+    "n:112": {
+      "origin": "pack1",
+      "name": "黒雲会若衆C"
+    },
+    "n:113": {
+      "origin": "pack1",
+      "name": "双鉤海賊団 組員B"
+    },
+    "n:114": {
+      "origin": "pack1",
+      "name": "双鉤海賊団 組員C"
+    },
+    "n:115": {
+      "origin": "pack1",
+      "name": "仕立屋 謝肉祭"
+    },
+    "n:116": {
+      "origin": "pack1",
+      "name": "鉄の兄弟"
+    },
+    "n:117": {
+      "origin": "pack1",
+      "name": "歯車の教団信者"
+    },
+    "n:118": {
+      "origin": "pack1",
+      "name": "中指末弟・末妹B"
+    },
+    "n:119": {
+      "origin": "pack1",
+      "name": "中指長弟・長妹"
+    },
+    "n:120": {
+      "origin": "pack1",
+      "name": "薬指点描派 スチューデントB"
+    },
+    "n:121": {
+      "origin": "pack1",
+      "name": "薬指野獣派 スチューデントA"
+    },
+    "n:122": {
+      "origin": "pack1",
+      "name": "薬指野獣派 スチューデントB"
+    },
+    "n:123": {
+      "origin": "pack1",
+      "name": "東部シ協会3課フィクサー"
+    },
+    "n:124": {
+      "origin": "pack1",
+      "name": "南部センク協会4課フィクサー"
+    },
+    "n:125": {
+      "origin": "pack1",
+      "name": "東部センク協会3課フィクサーB"
+    },
+    "n:126": {
+      "origin": "pack1",
+      "name": "南部リウ協会3課フィクサー"
+    },
+    "n:127": {
+      "origin": "pack1",
+      "name": "南部ディエーチ協会4課フィクサーB"
+    },
+    "n:128": {
+      "origin": "pack1",
+      "name": "ホイールズ・インダストリー所属フィクサー"
+    },
+    "n:129": {
+      "origin": "pack1",
+      "name": "定事務所フィクサー"
+    },
+    "n:130": {
+      "origin": "pack1",
+      "name": "黒獣-未"
+    },
+    "n:131": {
+      "origin": "pack1",
+      "name": "ロボトミーE.G.O::懺悔"
+    },
+    "n:132": {
+      "origin": "pack1",
+      "name": "ロボトミーE.G.O::赤眼"
+    },
+    "n:133": {
+      "origin": "pack1",
+      "name": "ロボトミーE.G.O::寂しさ"
+    },
+    "n:134": {
+      "origin": "pack1",
+      "name": "ロボトミーE.G.O::残香"
+    },
+    "n:135": {
+      "origin": "pack1",
+      "name": "ロボトミーE.G.O::ホーネット【変調】"
+    },
+    "n:136": {
+      "origin": "pack1",
+      "name": "LCE E.G.O::AEDD"
+    },
+    "n:137": {
+      "origin": "pack1",
+      "name": "LCE E.G.O::次元裂き"
+    },
+    "n:138": {
+      "origin": "pack1",
+      "name": "S社チュノックンA"
+    },
+    "n:139": {
+      "origin": "pack1",
+      "name": "S社チュノックンB"
+    },
+    "n:140": {
+      "origin": "pack1",
+      "name": "W社3級整理要員B"
+    },
+    "n:141": {
+      "origin": "pack1",
+      "name": "W社3級整理要員C"
+    },
+    "n:142": {
+      "origin": "pack1",
+      "name": "W社2級整理要員B"
+    },
+    "n:143": {
+      "origin": "pack1",
+      "name": "送刃事務所フィクサー二対"
+    },
+    "n:144": {
+      "origin": "pack1",
+      "name": "スプラッタールーム B級殺人鬼"
+    },
+    "n:145": {
+      "origin": "pack1",
+      "name": "命脈相談窓口 受話器"
+    },
+    "t:1": {
+      "origin": "core",
+      "name": "N社握る者"
+    },
+    "t:2": {
+      "origin": "core",
+      "name": "N社握らんとする者"
+    },
+    "t:3": {
+      "origin": "core",
+      "name": "開花E.G.O:壇香梅"
+    },
+    "t:4": {
+      "origin": "core",
+      "name": "双鉤海賊団副船長"
+    },
+    "t:5": {
+      "origin": "core",
+      "name": "ピークォド号船長"
+    },
+    "t:6": {
+      "origin": "core",
+      "name": "エドガー家継承者"
+    },
+    "t:7": {
+      "origin": "core",
+      "name": "エドガー家チーフバトラー"
+    },
+    "t:8": {
+      "origin": "core",
+      "name": "ワザリング・ハイツチーフバトラー"
+    },
+    "t:9": {
+      "origin": "core",
+      "name": "ワザリングハイツ・ワイルドハント"
+    },
+    "t:10": {
+      "origin": "core",
+      "name": "ラ・マンチャランド理髪師"
+    },
+    "t:11": {
+      "origin": "core",
+      "name": "ラ・マンチャランド神父"
+    },
+    "t:12": {
+      "origin": "core",
+      "name": "ラ・マンチャランド姫"
+    },
+    "t:13": {
+      "origin": "core",
+      "name": "ジア家家主候補"
+    },
+    "t:14": {
+      "origin": "core",
+      "name": "東部親指カポIIII"
+    },
+    "t:15": {
+      "origin": "core",
+      "name": "黒雲会副組長"
+    },
+    "t:16": {
+      "origin": "core",
+      "name": "剣契頭目"
+    },
+    "t:17": {
+      "origin": "core",
+      "name": "○○のミートパイ厨房長"
+    },
+    "t:18": {
+      "origin": "core",
+      "name": "奥歯事務所代表"
+    },
+    "t:19": {
+      "origin": "core",
+      "name": "終止符事務所代表"
+    },
+    "t:20": {
+      "origin": "core",
+      "name": "夜明事務所代表"
+    },
+    "t:21": {
+      "origin": "pack1",
+      "name": "ピークォド号一等航海士"
+    },
+    "t:22": {
+      "origin": "pack1",
+      "name": "ピークォド号銛使い"
+    },
+    "t:23": {
+      "origin": "pack1",
+      "name": "デッドラビッツ ボス"
+    },
+    "t:24": {
+      "origin": "pack1",
+      "name": "落ちぶれたワザリング・ハイツ後継者"
+    },
+    "t:25": {
+      "origin": "pack1",
+      "name": "剣契殺手C"
+    },
+    "t:26": {
+      "origin": "pack1",
+      "name": "W社4級整理要員-CCA"
+    },
+    "t:27": {
+      "origin": "pack1",
+      "name": "ラ・マンチャランド 王子"
+    },
+    "t:28": {
+      "origin": "pack1",
+      "name": "夜の錐カピターノ"
+    },
+    "t:29": {
+      "origin": "pack1",
+      "name": "鴻園 家主"
+    },
+    "t:30": {
+      "origin": "pack1",
+      "name": "LCAウアジェト 先鋒三隊隊長"
+    },
+    "t:31": {
+      "origin": "pack1",
+      "name": "LCD現場推理チーム"
+    },
+    "t:32": {
+      "origin": "pack1",
+      "name": "LCE主席研究員 ロボトミーE.G.O::ランプ"
+    },
+    "t:33": {
+      "origin": "pack1",
+      "name": "黒獣-卯 筆頭"
+    },
+    "t:34": {
+      "origin": "pack1",
+      "name": "黒獣-酉 筆頭"
+    },
+    "t:35": {
+      "origin": "pack1",
+      "name": "黒獣-午 筆頭"
+    },
+    "t:36": {
+      "origin": "pack1",
+      "name": "R社第四群 司令官"
+    },
+    "t:37": {
+      "origin": "pack1",
+      "name": "バラのスパナ工房 代表"
+    },
+    "t:38": {
+      "origin": "pack1",
+      "name": "20区ユロージヴィ 隊長"
+    },
+    "t:39": {
+      "origin": "pack1",
+      "name": "中指末兄・末姉"
+    },
+    "t:40": {
+      "origin": "pack1",
+      "name": "薬指野獣派 ドーセント"
+    },
+    "t:41": {
+      "origin": "pack1",
+      "name": "蜘蛛の巣 親指の子方"
+    },
+    "t:42": {
+      "origin": "pack1",
+      "name": "蜘蛛の巣 人差し指の子方：端末機"
+    },
+    "t:43": {
+      "origin": "pack1",
+      "name": "蜘蛛の巣 中指の子方"
+    },
+    "t:44": {
+      "origin": "pack1",
+      "name": "蜘蛛の巣 薬指の子方"
+    },
+    "t:45": {
+      "origin": "pack1",
+      "name": "蜘蛛の巣 小指の子方"
+    },
+    "t:46": {
+      "origin": "pack1",
+      "name": "蜘蛛の巣 親指の親方"
+    },
+    "t:47": {
+      "origin": "pack1",
+      "name": "蜘蛛の巣 人差し指の親方"
+    },
+    "t:48": {
+      "origin": "pack1",
+      "name": "蜘蛛の巣 中指の親方"
+    },
+    "t:49": {
+      "origin": "pack1",
+      "name": "蜘蛛の巣 薬指の親方"
+    },
+    "t:50": {
+      "origin": "pack1",
+      "name": "奥歯ボートセンターフィクサー"
+    },
+    "t:51": {
+      "origin": "pack1",
+      "name": "奥歯事務所フィクサーA"
+    },
+    "t:52": {
+      "origin": "pack1",
+      "name": "奥歯事務所フィクサーB"
+    },
+    "t:53": {
+      "origin": "pack1",
+      "name": "夜明事務所フィクサーA"
+    },
+    "t:54": {
+      "origin": "pack1",
+      "name": "夜明事務所フィクサーB"
+    },
+    "ego:ZAYIN:1": {
+      "origin": "core",
+      "name": "魑魅魍魎：舌切り雀"
+    },
+    "ego:ZAYIN:2": {
+      "origin": "core",
+      "name": "黄金の卵：ガチョウ"
+    },
+    "ego:ZAYIN:3": {
+      "origin": "core",
+      "name": "懺悔：たった一つの罪と何百もの善"
+    },
+    "ego:ZAYIN:4": {
+      "origin": "core",
+      "name": "低いなきごえ：泣きヒキガエル"
+    },
+    "ego:ZAYIN:5": {
+      "origin": "core",
+      "name": "Changer MK3：なんでも変えて差し上げます"
+    },
+    "ego:ZAYIN:6": {
+      "origin": "core",
+      "name": "喪失：欲張りなきこり"
+    },
+    "ego:ZAYIN:7": {
+      "origin": "core",
+      "name": "まやかし：黄金色の林檎"
+    },
+    "ego:ZAYIN:8": {
+      "origin": "core",
+      "name": "蝍蛆殺：百足の使徒"
+    },
+    "ego:ZAYIN:9": {
+      "origin": "core",
+      "name": "響き：マンドレイクの棺"
+    },
+    "ego:ZAYIN:10": {
+      "origin": "core",
+      "name": "ソーダ：蓋の空いたウェルチアース"
+    },
+    "ego:ZAYIN:11": {
+      "origin": "core",
+      "name": "赤く染まった羽：鶴の恩返し"
+    },
+    "ego:ZAYIN:12": {
+      "origin": "core",
+      "name": "幸福：あなたは幸せでなければならない"
+    },
+    "ego:TETH:13": {
+      "origin": "core",
+      "name": "鬼退治：血迷った鬼殺し"
+    },
+    "ego:TETH:14": {
+      "origin": "core",
+      "name": "殺害救済：首吊り風船"
+    },
+    "ego:TETH:15": {
+      "origin": "core",
+      "name": "後悔：捨てられた殺人鬼"
+    },
+    "ego:TETH:16": {
+      "origin": "core",
+      "name": "迫りくる日：終末カレンダー"
+    },
+    "ego:TETH:17": {
+      "origin": "core",
+      "name": "火柱：無数の生贄"
+    },
+    "ego:TETH:18": {
+      "origin": "core",
+      "name": "一生シチュー：バジリスープク"
+    },
+    "ego:TETH:19": {
+      "origin": "core",
+      "name": "超美味！：タッキーマン"
+    },
+    "ego:TETH:20": {
+      "origin": "core",
+      "name": "赤眼：母なる蜘蛛"
+    },
+    "ego:TETH:21": {
+      "origin": "core",
+      "name": "ねばつき：足長妖精"
+    },
+    "ego:TETH:22": {
+      "origin": "core",
+      "name": "桃色の欲望：桃色の靴"
+    },
+    "ego:TETH:23": {
+      "origin": "core",
+      "name": "にやつき：笑うチェシャ猫"
+    },
+    "ego:TETH:24": {
+      "origin": "core",
+      "name": "願いの石：塔右饒"
+    },
+    "ego:TETH:25": {
+      "origin": "core",
+      "name": "まさかり：山の家臣"
+    },
+    "ego:TETH:26": {
+      "origin": "core",
+      "name": "ショコラカタブラ：ヘンゼルとグレーテル"
+    },
+    "ego:TETH:27": {
+      "origin": "core",
+      "name": "たぷつき：妖精紳士"
+    },
+    "ego:TETH:28": {
+      "origin": "core",
+      "name": "氷の脚：バーバヤーガ"
+    },
+    "ego:TETH:29": {
+      "origin": "core",
+      "name": "投げ縄：薔薇の狩人"
+    },
+    "ego:TETH:30": {
+      "origin": "core",
+      "name": "過ぎし日：在りし日の肖像"
+    },
+    "ego:TETH:31": {
+      "origin": "core",
+      "name": "びりびりどっかん：電球クラゲ"
+    },
+    "ego:TETH:32": {
+      "origin": "core",
+      "name": "メラメラ燃えた羽：蒼羽蝶"
+    },
+    "ego:TETH:33": {
+      "origin": "core",
+      "name": "彼方の欠片：宇宙の欠片"
+    },
+    "ego:TETH:34": {
+      "origin": "core",
+      "name": "凶弾：凶弾の射手"
+    },
+    "ego:TETH:35": {
+      "origin": "core",
+      "name": "蓬萊：年老いた釣り人"
+    },
+    "ego:TETH:36": {
+      "origin": "core",
+      "name": "電気哀鳴：夢見る電気羊"
+    },
+    "ego:TETH:37": {
+      "origin": "core",
+      "name": "ネジの外れた一撃：お前ぶたれたい？しこたま？"
+    },
+    "ego:TETH:38": {
+      "origin": "core",
+      "name": "呪いの釘：痛がるテディ"
+    },
+    "ego:TETH:39": {
+      "origin": "core",
+      "name": "ノイズ：1.76 MHz"
+    },
+    "ego:HE:40": {
+      "origin": "core",
+      "name": "4本目のマッチの火：マッチガール"
+    },
+    "ego:HE:41": {
+      "origin": "core",
+      "name": "カポーテ：真鍮の雄牛"
+    },
+    "ego:HE:42": {
+      "origin": "core",
+      "name": "紅炎殺：紅炎蛾"
+    },
+    "ego:HE:43": {
+      "origin": "core",
+      "name": "ハーモニー：歌う機械"
+    },
+    "ego:HE:44": {
+      "origin": "core",
+      "name": "9章2節：皮膚の予言者"
+    },
+    "ego:HE:45": {
+      "origin": "core",
+      "name": "Laetitia：レティシア"
+    },
+    "ego:HE:46": {
+      "origin": "core",
+      "name": "偏った慣性：ゼンマイ装置時間起き上がりこぼし"
+    },
+    "ego:HE:47": {
+      "origin": "core",
+      "name": "瓦礫：石像のマリア"
+    },
+    "ego:HE:48": {
+      "origin": "core",
+      "name": "狐雨：さすらいの狐"
+    },
+    "ego:HE:49": {
+      "origin": "core",
+      "name": "クリスマスの悪夢：心地よいベッド"
+    },
+    "ego:HE:50": {
+      "origin": "core",
+      "name": "紅籍：誰も泣かぬように"
+    },
+    "ego:HE:51": {
+      "origin": "core",
+      "name": "執行：天の執行官の補佐"
+    },
+    "ego:HE:52": {
+      "origin": "core",
+      "name": "ヘデイク：煙造人間"
+    },
+    "ego:HE:53": {
+      "origin": "core",
+      "name": "気配り：茶会で歌う帽子屋"
+    },
+    "ego:HE:54": {
+      "origin": "core",
+      "name": "黒い枝：黒檀女王の林檎"
+    },
+    "ego:HE:55": {
+      "origin": "core",
+      "name": "提灯：妖精提灯"
+    },
+    "ego:HE:56": {
+      "origin": "core",
+      "name": "作り物の翼：木製の天使"
+    },
+    "ego:HE:57": {
+      "origin": "core",
+      "name": "ホリデイ：サンドルフ"
+    },
+    "ego:HE:58": {
+      "origin": "core",
+      "name": "沸き立つ腐食：歩く真珠"
+    },
+    "ego:HE:59": {
+      "origin": "core",
+      "name": "厳粛な哀悼：死んだ蝶たちの葬儀"
+    },
+    "ego:HE:60": {
+      "origin": "core",
+      "name": "視線：シャーデンフロイデ"
+    },
+    "ego:HE:61": {
+      "origin": "core",
+      "name": "水袋：断首魚"
+    },
+    "ego:HE:62": {
+      "origin": "core",
+      "name": "AEDD：衝撃ムカデ"
+    },
+    "ego:HE:63": {
+      "origin": "core",
+      "name": "監視画面：累積記録の子供たち"
+    },
+    "ego:HE:64": {
+      "origin": "core",
+      "name": "胸痛：過ぎ去りし日の寝袋"
+    },
+    "ego:HE:65": {
+      "origin": "core",
+      "name": "次元裂き：道を失った乗客"
+    },
+    "ego:HE:66": {
+      "origin": "core",
+      "name": "魔法の消失：かぼちゃの馬車"
+    },
+    "ego:HE:67": {
+      "origin": "core",
+      "name": "魔法の弾丸：魔弾の射手"
+    },
+    "ego:HE:68": {
+      "origin": "core",
+      "name": "旋律：奏で続けるヴァイオリニスト"
+    },
+    "ego:HE:69": {
+      "origin": "core",
+      "name": "朽ちた庭園：美を追求した庭師"
+    },
+    "ego:WAW:70": {
+      "origin": "core",
+      "name": "紅い傷跡：赤い頭巾の傭兵"
+    },
+    "ego:WAW:71": {
+      "origin": "core",
+      "name": "指定裁判：灼熱公爵"
+    },
+    "ego:WAW:72": {
+      "origin": "core",
+      "name": "高らかな警笛：地獄への急行列車"
+    },
+    "ego:WAW:73": {
+      "origin": "core",
+      "name": "茨の花園：薔薇の表示板"
+    },
+    "ego:WAW:74": {
+      "origin": "core",
+      "name": "空即是色：我、空に至れり"
+    },
+    "ego:WAW:75": {
+      "origin": "core",
+      "name": "渇望-ミルカラ：四百輪の薔薇"
+    },
+    "ego:WAW:76": {
+      "origin": "core",
+      "name": "軽蔑、畏敬：軽蔑の螺旋"
+    },
+    "ego:WAW:77": {
+      "origin": "core",
+      "name": "永続：時間アヒル"
+    },
+    "ego:WAW:78": {
+      "origin": "core",
+      "name": "ホーネット：女王蜂"
+    },
+    "ego:WAW:79": {
+      "origin": "core",
+      "name": "粉砕される過去：蒸気運搬機械"
+    },
+    "ego:WAW:80": {
+      "origin": "core",
+      "name": "汚血泣涙：応龍"
+    },
+    "ego:WAW:81": {
+      "origin": "core",
+      "name": "ねこかぶり：長靴をはいた猫"
+    },
+    "ego:WAW:82": {
+      "origin": "core",
+      "name": "悪道：厄災の狸"
+    },
+    "ego:WAW:83": {
+      "origin": "core",
+      "name": "拘束：縛られた王"
+    },
+    "ego:WAW:84": {
+      "origin": "core",
+      "name": "雪原：冬の日の亡霊"
+    },
+    "ego:WAW:85": {
+      "origin": "core",
+      "name": "ロビンソン・クルーソー：遠い遠い無人島"
+    },
+    "ego:WAW:86": {
+      "origin": "core",
+      "name": "クラウン：私を見て笑うピエロ"
+    },
+    "ego:WAW:87": {
+      "origin": "core",
+      "name": "蒼い傷跡：大きくて悪くなる狼"
+    },
+    "ego:WAW:88": {
+      "origin": "core",
+      "name": "粛清：復讐のウサギ"
+    },
+    "ego:WAW:89": {
+      "origin": "core",
+      "name": "盲目：夢貪る濁流"
+    },
+    "ego:WAW:90": {
+      "origin": "core",
+      "name": "あの日の恐怖：怯え続ける一匹のこやぎ"
+    },
+    "ego:WAW:91": {
+      "origin": "core",
+      "name": "電信柱：路地の番犬"
+    },
+    "ego:ALEPH:92": {
+      "origin": "core",
+      "name": "他化自在天：第六天魔王"
+    },
+    "ego:ALEPH:93": {
+      "origin": "core",
+      "name": "ミミクリー：何もない"
+    },
+    "ego:ALEPH:94": {
+      "origin": "core",
+      "name": "ゴールドラッシュ：貪欲の王"
+    },
+    "ego:ALEPH:95": {
+      "origin": "core",
+      "name": "笑い：笑う死体の山"
+    },
+    "ego:ALEPH:96": {
+      "origin": "core",
+      "name": "爛漫：堕落したアムルダード"
+    },
+    "ego:ALEPH:97": {
+      "origin": "core",
+      "name": "静寂：沈黙の対価"
+    },
+    "ego:ALEPH:98": {
+      "origin": "core",
+      "name": "ダ・カーポ：静かなオーケストラ"
+    },
+    "ego:ALEPH:99": {
+      "origin": "core",
+      "name": "結び目：縛る女王"
+    },
+    "ego:ALEPH:100": {
+      "origin": "core",
+      "name": "一握りの豆：ジャックのいない豆の木"
+    },
+    "ego:ZAYIN:101": {
+      "origin": "pack1",
+      "name": "私はチョキを出すね、そっちは？：あそんで？"
+    },
+    "ego:ZAYIN:102": {
+      "origin": "pack1",
+      "name": "夕焼けの中へ：夕焼けの旅人"
+    },
+    "ego:TETH:103": {
+      "origin": "pack1",
+      "name": "タフ：お前、ハゲだよ"
+    },
+    "ego:TETH:104": {
+      "origin": "pack1",
+      "name": "転入届：Kqe-1j-23"
+    },
+    "ego:HE:105": {
+      "origin": "pack1",
+      "name": "羽ばたき：妖精の祭典"
+    },
+    "ego:WAW:106": {
+      "origin": "pack1",
+      "name": "ランプ：大鳥"
+    },
+    "ego:WAW:107": {
+      "origin": "pack1",
+      "name": "血色の欲望：赤い靴"
+    },
+    "ego:WAW:108": {
+      "origin": "pack1",
+      "name": "愛と憎悪の名の下に：憎しみの女王"
+    },
+    "ego:WAW:109": {
+      "origin": "pack1",
+      "name": "三千大世界：羅生蝶"
+    },
+    "ego:ALEPH:110": {
+      "origin": "pack1",
+      "name": "渇き：ノスフェラトゥ"
+    },
+    "ego:ZAYIN:111": {
+      "origin": "pack1",
+      "name": "茜色の電車：午後6時51分"
+    },
+    "ego:HE:112": {
+      "origin": "pack1",
+      "name": "願掛け：吊られた祈願者"
+    },
+    "ego:WAW:113": {
+      "origin": "pack1",
+      "name": "『ガリヴァー』：馬脚の旅人"
+    },
+    "ego:WAW:114": {
+      "origin": "pack1",
+      "name": "漂着遺骸：蛭児"
+    },
+    "ego:WAW:115": {
+      "origin": "pack1",
+      "name": "胡蝶の夢：悪夢喰らいの幻想"
+    }
+  }
+}

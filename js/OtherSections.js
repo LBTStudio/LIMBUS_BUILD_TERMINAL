@@ -2803,6 +2803,10 @@ const GachaTicketsPanel = ({ state, dispatch }) => {
   const [pay, setPay] = React.useState("paid");
   const [ticketPreference, setTicketPreference] = React.useState("specific");
   const [packName, setPackName] = React.useState("");
+  /* 抽出対象の出典。既定は基本ルールブック（core）のみ。
+     「サプリメントを含む」で特定抽出パック第一弾（pack1）出身も対象にする。
+     特定抽出パック（pack route）は対象がパック定義で固定のため対象外。 */
+  const [originScope, setOriginScope] = React.useState("core-only");
   const [last, setLast] = React.useState(null);
   const [times, setTimes] = React.useState(1);
   const ROUTES = G?.ROUTES || [];
@@ -2827,7 +2831,7 @@ const GachaTicketsPanel = ({ state, dispatch }) => {
     : (Number(ticketBalanceAll[ticketKind]) || 0);
   const poolSize = route === "pack"
     ? (G?.buildPackPool?.(activePack, state).length || 0)
-    : (G?.buildPool?.(route, state)?.length || 0);
+    : (G?.buildPool?.(route, state, { originScope })?.length || 0);
   const cost = pay === "ticket" ? { lp: 0, shards: 0, label: "無料" } : (G?.paidCost?.(route, state, activePack) || {});
   const labels = window.LBT_TICKET_KIND_LABEL || {};
 
@@ -2888,9 +2892,9 @@ const GachaTicketsPanel = ({ state, dispatch }) => {
   };
 
   /* 対象一覧を「その場で」確定する。プール搭建時に
-     所持状態を読むので、呼び出した時点の顔がそのまま結果になる。 */
+     所持状態と出典スコープを読むので、呼び出した時点の顔がそのまま結果になる。 */
   const drawWithSeed = (seed) =>
-    G?.drawN(route, state, { pay, pack: activePack, ticketKind, times, seed });
+    G?.drawN(route, state, { pay, pack: activePack, ticketKind, times, seed, originScope });
 
   const [pending, setPending] = React.useState(null);
 
@@ -2908,7 +2912,7 @@ const GachaTicketsPanel = ({ state, dispatch }) => {
       toast(why);
       return;
     }
-    setPending({ seed, out, request: { route, pay, pack: activePack, ticketKind, times } });
+    setPending({ seed, out, request: { route, pay, pack: activePack, ticketKind, times, originScope } });
   };
 
   /* やめるのは「まだ何も記録していない」状態だけ（出目を見てから選び直す、
@@ -2955,7 +2959,7 @@ const GachaTicketsPanel = ({ state, dispatch }) => {
   const commitDrawAsync = async () => {
     if (!pending) return;
     const { seed, out } = pending;
-    const request = pending.request || { route, pay, pack: activePack, ticketKind, times };
+    const request = pending.request || { route, pay, pack: activePack, ticketKind, times, originScope };
     const hits = out.hits;
     /* 結果をハッシュ鎖で封緘し、抽出リストへ積む。
        所持への反映もこの action の中で行うので、画面が数えた顔ではなく
@@ -3003,6 +3007,7 @@ const GachaTicketsPanel = ({ state, dispatch }) => {
       route: request.route,
       times: request.times,
       pay: out.paidBy,
+      originScope: request.originScope || null,
       cost: { lp: out.cost.lp || 0, shards: out.cost.shards || 0 },
       hits: hits.map((hit) => ({ name: hit.name, type: hit.type, no: hit.no, rank: hit.rank, mode: hit.mode, pack: hit.pack, branch: hit.branch })),
       commit: out.commit || null,
@@ -3079,7 +3084,13 @@ const GachaTicketsPanel = ({ state, dispatch }) => {
       }, r.label))),
     /* 出所（core:346-349 など）は利用者には無意味なので出さない。
        規則番号はコードと provenance に残せば足りる。
-       画面で意味を持つのは「対象が何件か」だけ。 */
+       画面で意味を持つのは「対象が何件か」と「どの出典を対象にするか」。 */
+    route !== "pack" && h("div", { className: "segmented", role: "radiogroup", "aria-label": "抽出の対象" },
+      [["core-only", "基本ルールブック"], ["all", "サプリメントを含む"]].map(([v, label]) => h("button", {
+        key: v, type: "button", role: "radio", "aria-checked": originScope === v,
+        className: originScope === v ? "is-active" : "", disabled: !!pending,
+        onClick: () => { setOriginScope(v); setLast(null); }
+      }, label))),
     h("div", { className: "ledger-note" }, `候補 ${poolSize} 件`),
     route === "pack" && h("label", { className: "ledger-note" },
       h("span", null, "パック　"),

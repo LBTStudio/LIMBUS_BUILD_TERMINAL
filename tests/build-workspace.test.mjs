@@ -579,14 +579,14 @@ test("ガチャは任意回数をまとめて引ける（既得は再抽選し�
   assert.match(sections, /if \(blockedReason\) \{ toast\(blockedReason\); return; \}/);
   /* 確認を挟む。押しただけでは何も入らない。 */
   assert.match(sections, /const requestDraw = \(\) => \{/);
-  assert.match(sections, /const seed = drawSeed\(\);[\s\S]{0,520}?setPending\(\{ seed, out, request: \{ route, pay, pack: activePack, ticketKind, times \} \}\);/);
+  assert.match(sections, /const seed = drawSeed\(\);[\s\S]{0,560}?setPending\(\{ seed, out, request: \{ route, pay, pack: activePack, ticketKind, times, originScope \} \}\);/);
   assert.match(sections, /className: "gacha-confirm"/);
   assert.match(sections, /\}, "確定する"\)/);
   /* 種は暗号学的乱数から作る。時刻やMath.randomは予測できる。 */
   assert.match(read("../js/gacha-tickets.js"), /function seededSession\(seed\)/);
   assert.match(sections, /window\.crypto \|\| window\.msCrypto/);
   assert.match(sections, /getRandomValues\(buf\)/);
-  assert.match(sections, /G\?\.drawN\(route, state, \{ pay, pack: activePack, ticketKind, times, seed \}\)/);
+  assert.match(sections, /G\?\.drawN\(route, state, \{ pay, pack: activePack, ticketKind, times, seed, originScope \}\)/);
   /* チケットの消費明細は UI で個別の SPEND_TICKET を積まず、APPLY_DRAW_BATCH の
      ticketSpend に載せて reducer 内の単一遷移で積む（二重計上を防ぐ）。 */
   assert.match(sections, /const ticketSpend = out\.paidBy === "ticket"\s*\?\s*\{ kind: out\.ticketKind, pack: out\.ticketPack, count: hits\.length \}\s*: null;/);
