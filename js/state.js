@@ -7670,7 +7670,7 @@ function useAppState() {
   const [saveStatus, setSaveStatus] = React.useState({ phase: "saving", savedAt: null, error: "" });
   React.useEffect(() => {
     setSaveStatus((previous) => ({ phase: "saving", savedAt: previous.savedAt, error: "" }));
-    const t = setTimeout(() => {
+    const persist = (options = {}) => {
       try {
         const { ui, ...rest } = state;
         const saved = window.LBT_accounts?.saveActive?.({
@@ -7685,14 +7685,26 @@ function useAppState() {
           }
         }, window.__LBT_BOOT_ACCOUNT_ID || undefined);
         if (!saved) throw new Error("storage-error");
-        setSaveStatus({ phase: "saved", savedAt: Date.now(), error: "" });
+        if (!options.silent) setSaveStatus({ phase: "saved", savedAt: Date.now(), error: "" });
       } catch (e) {
         // private browsing, quota exceeded, blocked storage等では保存済みと見せず、
         // UIに回復経路（ファイル保存）を示せる状態だけを渡す。
-        setSaveStatus({ phase: "error", savedAt: null, error: e?.name || "storage-error" });
+        if (!options.silent) setSaveStatus({ phase: "error", savedAt: null, error: e?.name || "storage-error" });
       }
-    }, 400);
-    return () => clearTimeout(t);
+    };
+    const t = setTimeout(persist, 400);
+    /* 400ms debounce の間にタブを閉じる・再読込すると最終編集が無音で失われる
+       （2026-12-08 攻撃的レビュー P29）。離脱経路で同期的にフラッシュする。
+       saveActive は localStorage 同期書込なので pagehide 内でも確実に完了する。 */
+    const flushOnHide = () => persist({ silent: true });
+    const flushOnVis = () => { if (document.visibilityState === "hidden") flushOnHide(); };
+    window.addEventListener("pagehide", flushOnHide);
+    document.addEventListener("visibilitychange", flushOnVis);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener("pagehide", flushOnHide);
+      document.removeEventListener("visibilitychange", flushOnVis);
+    };
   }, [state]);
   const wrappedDispatch = React.useCallback((action) => {
     /* __sealed は「履歴に記録しないが、Undoで巻き戻されたとき復元する」。
