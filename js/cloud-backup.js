@@ -221,7 +221,15 @@
   }
   async function openSealedBackup(payload, recoveryKey) {
     const blob = sealedBlobOf(payload);
-    if (!blob) return payload;
+    if (!blob) {
+      /* encrypted マーカーがあるのに封緘 blob が読めない（破損・改変・版違い）場合は
+         平文として素通ししない。素通しすると「空 entries の復元」や無検証の
+         本文が validateSnapshot に届きうる（2026-12-08 攻撃的レビュー P51）。 */
+      if (payload && payload.encrypted === true) {
+        throw new Error("暗号化バックアップの封筒が壊れています。復元を中止しました。JSONバックアップから復元してください。");
+      }
+      return payload;
+    }
     if (!recoveryKey) throw new Error("この保全先のデータは暗号化されています。復旧キーを入力してから復元してください。");
     if (!sealSupported()) throw new Error("このブラウザーは暗号化バックアップの復号に対応していません。Chrome・Edge・Firefox・Safari の最新版をお試しください。");
     if (blob.v !== 1 || blob.kdf !== "PBKDF2-SHA256" || blob.cipher !== "AES-256-GCM" || blob.comp !== "gzip") {

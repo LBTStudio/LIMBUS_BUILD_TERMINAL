@@ -21,7 +21,7 @@
 "use strict";
 
 /* ==== GENERATED (tools/sync-asset-versions.mjs) ==== */
-const CACHE_NAME = "lbt-cbff4907";
+const CACHE_NAME = "lbt-41d81ee8";
 const PRECACHE_URLS = [
   "index.html",
   "share.html",
@@ -70,9 +70,9 @@ const PRECACHE_URLS = [
   "js/PersonaCodex.js?v=285aa34c",
   "js/SkillDeck.js?v=f01e2426",
   "js/accounts-ui.js?v=ac648fe9",
-  "js/cloud-backup.js?v=19447d99",
+  "js/cloud-backup.js?v=119766c6",
   "js/core.js?v=6e4a5ff5",
-  "js/discord-log-import.js?v=bc6b775a",
+  "js/discord-log-import.js?v=344c52ca",
   "js/ego-slot-forms.js?v=85aa4887",
   "js/gacha-identity.js?v=25e8fdfa",
   "js/gacha-proof.js?v=516f754a",
@@ -94,7 +94,7 @@ const PRECACHE_URLS = [
   "js/roster-resolver.js?v=bb84f9f2",
   "js/share-link.js?v=02313bf8",
   "js/share-viewer.js?v=dd2eec38",
-  "js/state.js?v=de64bacb",
+  "js/state.js?v=0390010d",
   "js/ui.js?v=cec73d70",
   "vendor/react-dom.min.js?v=35f4f974",
   "vendor/react.min.js?v=d949f1c3",

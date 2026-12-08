@@ -84,6 +84,9 @@
   function leadingAmount(head) {
     const t = toHalf(head).trim();
     if (!t) return null;
+    /* 収入側も小数金額は誤解析になるため読まず、行を可視のまま残す
+       （2026-12-08 攻撃的レビュー P55）。 */
+    if (hasDecimalAmount(t)) return null;
     /* 加算: "35+10" / "LP30+10" / "35LP+15" / "かけら10+10" / "欠片:20+10"。
        "LP80+ガバ(合計80)" は括弧内の合計を優先する。 */
     const paren = t.match(/\(合計\s*(\d[\d,]*)\)/);
@@ -389,6 +392,8 @@
   /* 報酬行の 1 項目。例: LP:150(+9) / 自我の欠片:70(+16) / 人格抽出チケットx1 */
   function readReward(item) {
     const text = toHalf(item);
+    /* 小数金額は数値を当てはめない（skipped で利用者に見せる）。 */
+    if (hasDecimalAmount(text)) return null;
     /* 増減 (±N) は残高差なので、収入には足さない。原文は残す。 */
     const delta = text.match(/([+-])\s*(\d[\d,]*)/);
     const deltas = [];

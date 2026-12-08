@@ -3773,6 +3773,12 @@ function purgeTrashedAccount() {
 function undoDeleteAccount() {
   const meta = readAccountTrash();
   if (!meta) return false;
+  /* ごみ箱メタと退避本体の不一致（手書き改変・部分的な破損）では復元しない。
+     本体が無いまま索引だけ戻すと、データの無い幽霊アカウントが一覧に現れる
+     （2026-12-08 攻撃的レビュー P53）。壊れたJSON（本体は在るが読めない）は
+     削除時点でも読めていないので、索引のみの復元を許容する。 */
+  const blob = readStorageRaw(ACCOUNT_TRASH_PREFIX + meta.id);
+  if (blob == null) return false;
   const index = readAccountsIndex();
   if (index.accounts.some((entry) => entry.id === meta.id)) {
     /* 異常（復元済みなのにごみ箱が残存）: ごみ箱だけ片付ける。 */
@@ -3788,7 +3794,6 @@ function undoDeleteAccount() {
   });
   if (!writeAccountsIndex(restored)) return false;
   /* 本体をごみ箱から元のキーへ。この書込が失敗したら索引を戻す。 */
-  const blob = readStorageRaw(ACCOUNT_TRASH_PREFIX + meta.id);
   let state = null;
   try { state = JSON.parse(blob || "null")?.state ?? null; } catch (_) {}
   if (state != null && !writeStorageRaw(ACCOUNT_PREFIX + meta.id, state)) {
