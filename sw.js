@@ -21,7 +21,7 @@
 "use strict";
 
 /* ==== GENERATED (tools/sync-asset-versions.mjs) ==== */
-const CACHE_NAME = "lbt-489e648b";
+const CACHE_NAME = "lbt-cbff4907";
 const PRECACHE_URLS = [
   "index.html",
   "share.html",
@@ -40,7 +40,7 @@ const PRECACHE_URLS = [
   "assets/sections.css?v=6b30af0e",
   "assets/v52-overlay.css?v=bb012c34",
   "assets/v53-overlay.css?v=21724706",
-  "assets/v56-refinements.css?v=347f3085",
+  "assets/v56-refinements.css?v=47697c4a",
   "assets/v65r29-draft-import.css?v=ab5c4fe7",
   "assets/v65r43-ego-readability.css?v=563284f8",
   "assets/v65r44-ego-quick-detail.css?v=1bb6dfa1",
@@ -61,7 +61,7 @@ const PRECACHE_URLS = [
   "data/items.json?v=b185394a",
   "data/provenance/persona-origins.json?v=29d99df2",
   "data/special-items.json?v=aaa21cfb",
-  "js/App.js?v=f0b40f9c",
+  "js/App.js?v=074c5f4e",
   "js/DataQuality.js?v=a8365c72",
   "js/InlineEffectGlossary.js?v=b6e306c8",
   "js/ItemCodex.js?v=3c394422",
@@ -69,10 +69,10 @@ const PRECACHE_URLS = [
   "js/OtherSections.js?v=00ca238d",
   "js/PersonaCodex.js?v=285aa34c",
   "js/SkillDeck.js?v=f01e2426",
-  "js/accounts-ui.js?v=e5adf26e",
-  "js/cloud-backup.js?v=32acbafe",
+  "js/accounts-ui.js?v=ac648fe9",
+  "js/cloud-backup.js?v=19447d99",
   "js/core.js?v=6e4a5ff5",
-  "js/discord-log-import.js?v=dd273ab5",
+  "js/discord-log-import.js?v=bc6b775a",
   "js/ego-slot-forms.js?v=85aa4887",
   "js/gacha-identity.js?v=25e8fdfa",
   "js/gacha-proof.js?v=516f754a",
@@ -94,7 +94,7 @@ const PRECACHE_URLS = [
   "js/roster-resolver.js?v=bb84f9f2",
   "js/share-link.js?v=02313bf8",
   "js/share-viewer.js?v=dd2eec38",
-  "js/state.js?v=1122c986",
+  "js/state.js?v=de64bacb",
   "js/ui.js?v=cec73d70",
   "vendor/react-dom.min.js?v=35f4f974",
   "vendor/react.min.js?v=d949f1c3",

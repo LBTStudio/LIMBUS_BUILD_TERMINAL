@@ -114,7 +114,8 @@ function AccountMark({ icon, name, className }) {
 function readAccountInfo() {
   const list = window.LBT_accounts?.list?.() || { accounts: [], activeId: null };
   const icons = window.LBT_accounts?.icons?.() || {};
-  return { accounts: list.accounts || [], activeId: list.activeId || null, icons };
+  const trash = window.LBT_accounts?.getTrash?.() || null;
+  return { accounts: list.accounts || [], activeId: list.activeId || null, icons, trash };
 }
 function announceAccountsChanged() {
   window.dispatchEvent(new CustomEvent(ACCOUNTS_CHANGED_EVENT));
@@ -518,10 +519,30 @@ const AccountSwitcher = ({ open, onClose, initialEditId, existingResults = [] })
     }, prefersReducedMotion() ? 0 : 180);
   };
   const doRemove = (entry) => {
-    if (!confirm(`アカウント「${entry.name}」を削除しますか？\nこの保存領域は復元できません。他のアカウントと旧データのバックアップには影響しません。`)) return;
+    if (!confirm(`アカウント「${entry.name}」を削除しますか？\n削除後も直近1件だけ「元に戻す」ができます（次の削除で古いごみ箱は完全に消えます）。\n他のアカウントと旧データのバックアップには影響しません。`)) return;
     if (window.LBT_accounts?.delete?.(entry.id)) { announceAccountsChanged(); location.reload(); }
     else if (info.accounts.length <= 1) toast("最後のアカウントは削除できません", "assertive");
     else toast("アカウントを削除できませんでした（保存領域が使用できない可能性があります）", "assertive");
+  };
+  /* 削除のごみ箱。直近1件だけ元に戻せる（state.js のソフト削除）。 */
+  const doUndoDelete = () => {
+    if (!window.LBT_accounts?.undoDelete?.()) {
+      toast("元に戻せませんでした", "assertive");
+      return;
+    }
+    announceAccountsChanged();
+    toast("削除を取り消しました。アカウント一覧に戻っています。");
+  };
+  const doPurgeTrash = () => {
+    const meta = info.trash;
+    if (!meta) return;
+    if (!confirm(`ごみ箱のアカウント「${meta.name}」を完全に削除しますか？\nこの操作は取り消せません。`)) return;
+    if (window.LBT_accounts?.purgeTrash?.()) {
+      announceAccountsChanged();
+      toast("ごみ箱を空にしました");
+    } else {
+      toast("完全に削除できませんでした（保存領域が使用できない可能性があります）", "assertive");
+    }
   };
 
   return h("div", {
@@ -607,6 +628,14 @@ const AccountSwitcher = ({ open, onClose, initialEditId, existingResults = [] })
           h(window.LBTCloudBackupPanel || "div", { compact: true })
         ) : null
       ),
+      info.trash ? h("div", { className: "acct-trash-strip", role: "status" },
+        h("span", { className: "acct-trash-label" },
+          `ごみ箱: 「${info.trash.name}」を削除済み（直近1件のみ保持）`),
+        h("span", { className: "acct-trash-actions" },
+          h("button", { type: "button", className: "acct-upload-btn", onClick: doUndoDelete }, "元に戻す"),
+          h("button", { type: "button", className: "acct-upload-btn is-clear", onClick: doPurgeTrash }, "完全に削除")
+        )
+      ) : null,
       h("footer", { className: "acct-panel-foot" },
         h("span", null, total > 0 ? `${total}件のアカウント・この端末内に保存` : "保存領域なし"),
         h("span", { className: "acct-foot-note" }, "切替・作成で他のアカウントは書き換わりません。初回移行時の旧データはバックアップとして残ります。")

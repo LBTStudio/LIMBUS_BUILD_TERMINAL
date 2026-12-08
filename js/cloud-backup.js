@@ -149,6 +149,103 @@
     return Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
   }
 
+  /* ---- 保全ペイロードの暗号化（2026-12-08 攻撃的レビュー P18 の解消） ----
+     従来は全アカウントJSONを平文のまま Supabase/Cloudflare に送り、復旧キーは
+     「取得資格」としてしか機能していなかった。ここからは gzip 圧縮した本文を
+     AES-256-GCM で封緘し、サーバ検証（format / entries の許可キー / 12MB）に
+     適合する形で lbt_v46_state.backup.encrypted の1項目に収めて送る。
+     封筒には平文指紋（plainHash）を同梱し、復号時に改変を検出する。
+     crypto.subtle や CompressionStream が無い環境では従来どおり平文で送る。 */
+  const SEALED_ENTRY_KEY = "lbt_v46_state.backup.encrypted";
+  const PBKDF2_ITERATIONS = 210000;
+  function b64uFromBytes(bytes) {
+    let binary = "";
+    bytes.forEach((byte) => { binary += String.fromCharCode(byte); });
+    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  }
+  function b64uToBytes(text) {
+    const padded = String(text || "").replace(/-/g, "+").replace(/_/g, "/");
+    const binary = atob(padded + "=".repeat((4 - padded.length % 4) % 4));
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+  }
+  async function gzipText(text) {
+    const stream = new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+  async function gunzipBytes(bytes) {
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+    return new TextDecoder().decode(await new Response(stream).arrayBuffer());
+  }
+  function sealSupported() {
+    return typeof crypto !== "undefined" && crypto.subtle && crypto.getRandomValues
+      && typeof CompressionStream === "function" && typeof DecompressionStream === "function"
+      && typeof Blob === "function" && typeof Response === "function";
+  }
+  async function deriveSealKey(recoveryKey, saltBytes) {
+    const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(String(recoveryKey)), "PBKDF2", false, ["deriveKey"]);
+    return crypto.subtle.deriveKey(
+      { name: "PBKDF2", salt: saltBytes, iterations: PBKDF2_ITERATIONS, hash: "SHA-256" },
+      base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  }
+  async function sealPayloadForCloud(plaintext, recoveryKey) {
+    if (!plaintext || typeof plaintext !== "object" || !Array.isArray(plaintext.entries)) return plaintext;
+    if (!recoveryKey || !sealSupported()) return plaintext;
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const key = await deriveSealKey(recoveryKey, salt);
+    const gz = await gzipText(JSON.stringify(plaintext));
+    const cipher = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, gz);
+    const blob = JSON.stringify({
+      v: 1, kdf: "PBKDF2-SHA256", iterations: PBKDF2_ITERATIONS, cipher: "AES-256-GCM", comp: "gzip",
+      salt: b64uFromBytes(salt), iv: b64uFromBytes(iv),
+      plainHash: await hashSnapshot(plaintext),
+      data: b64uFromBytes(new Uint8Array(cipher))
+    });
+    /* サーバ検証（format=lbt-account-backup / entries の許可キー / 12MB）に適合する
+       形で封緘 blob を1項目に収める。平文の entries はクライアントから出ない。
+       ciphertext は IV ごとに変わるため、サーバの payloadHash（封筒側）は
+       世代ごとに変わる——内容の一致判定はクライアントの平文指紋で行う。 */
+    return {
+      format: "lbt-account-backup", version: 1, encrypted: true,
+      capturedAt: new Date().toISOString(),
+      entries: [{ key: SEALED_ENTRY_KEY, value: blob }]
+    };
+  }
+  function sealedBlobOf(payload) {
+    if (!payload || payload.encrypted !== true || !Array.isArray(payload.entries)) return null;
+    const entry = payload.entries.find((item) => item && item.key === SEALED_ENTRY_KEY);
+    if (!entry || typeof entry.value !== "string") return null;
+    try { return JSON.parse(entry.value); } catch (_) { return null; }
+  }
+  async function openSealedBackup(payload, recoveryKey) {
+    const blob = sealedBlobOf(payload);
+    if (!blob) return payload;
+    if (!recoveryKey) throw new Error("この保全先のデータは暗号化されています。復旧キーを入力してから復元してください。");
+    if (!sealSupported()) throw new Error("このブラウザーは暗号化バックアップの復号に対応していません。Chrome・Edge・Firefox・Safari の最新版をお試しください。");
+    if (blob.v !== 1 || blob.kdf !== "PBKDF2-SHA256" || blob.cipher !== "AES-256-GCM" || blob.comp !== "gzip") {
+      throw new Error("暗号化バックアップの形式が未知です。アプリを最新版に更新してから再試行してください。");
+    }
+    const key = await deriveSealKey(recoveryKey, b64uToBytes(blob.salt));
+    let gz;
+    try {
+      gz = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64uToBytes(blob.iv) }, key, b64uToBytes(blob.data));
+    } catch (_) {
+      throw new Error("復旧キーが一致しないため、暗号化バックアップを復号できませんでした。キーを確認してください。");
+    }
+    const decrypted = JSON.parse(await gunzipBytes(new Uint8Array(gz)));
+    /* 封筒に同梱した平文指紋と突き合わせ、改変（暗号の再封緘）を検出する。 */
+    const expectedHash = String(blob.plainHash || "").toLowerCase();
+    if (expectedHash) {
+      const actualHash = await hashSnapshot(decrypted);
+      if (actualHash !== expectedHash) {
+        throw new Error("復号したバックアップの内容が指紋と一致しません。保全データが改変された可能性があります。JSONバックアップから復元してください。");
+      }
+    }
+    return decrypted;
+  }
+
   function writeSyncBaseline(payloadHash, revision) {
     const hash = String(payloadHash || "").toLowerCase();
     if (/^[a-f0-9]{64}$/.test(hash)) writeStorage(BASELINE_HASH_KEY, hash);
@@ -207,8 +304,14 @@
   }
   async function compareSnapshotVersions(local, remote, recoveryKey) {
     const localHash = await hashSnapshot(local);
-    const remoteHash = String(remote.payloadHash || remote.payload_hash || "")
-      || await hashSnapshot(remote.payload);
+    /* 暗号化封緘後、サーバ側の payloadHash は封筒（暗文）に対するものになる。
+       内容の比較は必ず平文側の指紋で行う: 復号済み payload があれば再計算し、
+       封筒に同梱された plainHash を検証に使う。payload が無い（metadata のみ）
+       場合は従来どおりサーバ指紋に落ちる（旧平文行では一致する）。 */
+    const remoteHash = (remote && remote.payload)
+      ? await hashSnapshot(remote.payload)
+      : String(remote.payloadHash || remote.payload_hash || "")
+        || await hashSnapshot(remote && remote.payload);
     const hasMatchingVaultBaseline = readRecoveryKey() === recoveryKey;
     const baselineHash = hasMatchingVaultBaseline
       ? String(readStorage(BASELINE_HASH_KEY) || "").toLowerCase() : "";
@@ -433,25 +536,31 @@
   }
   async function callRecovery(payload) {
     const key = payload.recoveryKey || readRecoveryKey();
+    /* ペイロードはここで一度だけ封緘する。主系・複製（mirrorMutation）の
+       両方に同じ封筒を送るため、両保管先のバイト列と指紋が一致する。 */
+    let outgoing = payload;
+    if (payload && payload.payload && key) {
+      outgoing = { ...payload, payload: await sealPayloadForCloud(payload.payload, key) };
+    }
     let result;
     try {
-      result = await callProvider(RECOVERY_ENDPOINT, payload, "supabase");
+      result = await callProvider(RECOVERY_ENDPOINT, outgoing, "supabase");
     } catch (primaryError) {
       const canUseFallback = isServiceUnavailable(primaryError) ||
         (payload.action === "restore_revision" && Number(primaryError.status) === 404);
       if (!canUseFallback) throw primaryError;
-      result = await callProvider(CLOUDFLARE_RECOVERY_ENDPOINT, payload, "cloudflare");
+      result = await callProvider(CLOUDFLARE_RECOVERY_ENDPOINT, outgoing, "cloudflare");
       result._failover = true;
       /* Best-effort backfill after a failover write. If Supabase is still down,
          the next dual-read will repair it when service returns. */
       if (key && ["create_recovery", "backup", "restore_revision"].includes(payload.action)) {
-        result._mirror = await mirrorMutation(payload.action, result, payload, key);
+        result._mirror = await mirrorMutation(payload.action, result, outgoing, key);
       }
       return result;
     }
     if (key && ["create_recovery", "backup", "restore_revision"].includes(payload.action) &&
         (result.ok || result.found)) {
-      result._mirror = await mirrorMutation(payload.action, result, payload, key);
+      result._mirror = await mirrorMutation(payload.action, result, outgoing, key);
     }
     return result;
   }
@@ -538,7 +647,7 @@
       const mirrored = await replicateTo("cloudflare", key, 0, Number(sHead.revision), latest.payload)
         .then(() => true).catch(() => false);
       return {
-        ...latest, payload: metadataOnly ? null : latest.payload,
+        ...latest, payload: metadataOnly ? null : await openSealedBackup(latest.payload, key),
         mode: "recovery", provider: "supabase",
         mirrorSynced: mirrored, repairPending: !mirrored
       };
@@ -548,7 +657,7 @@
       const mirrored = await replicateTo("supabase", key, 0, Number(cHead.revision), latest.payload)
         .then(() => true).catch(() => false);
       return {
-        ...latest, payload: metadataOnly ? null : latest.payload,
+        ...latest, payload: metadataOnly ? null : await openSealedBackup(latest.payload, key),
         mode: "recovery", provider: "cloudflare",
         mirrorSynced: mirrored, repairPending: !mirrored
       };
@@ -571,7 +680,7 @@
           };
         }
         const latest = await getProviderPayload("supabase", key);
-        return { ...latest, mode: "recovery", provider: "supabase", mirrorSynced: true };
+        return { ...latest, payload: await openSealedBackup(latest.payload, key), mode: "recovery", provider: "supabase", mirrorSynced: true };
       }
       // Legacy records without fingerprints require a one-time full comparison.
       const [sData, cData] = await Promise.all([
@@ -583,7 +692,7 @@
       }
       const payloadHash = sData.payloadHash || cData.payloadHash || await hashSnapshot(sData.payload);
       return {
-        ...sData, payload: metadataOnly ? null : sData.payload,
+        ...sData, payload: metadataOnly ? null : await openSealedBackup(sData.payload, key),
         mode: "recovery", provider: "supabase", payloadHash, mirrorSynced: true
       };
     }
@@ -607,7 +716,7 @@
       olderProvider, key, Number(olderHead.revision), Number(newerHead.revision), latest.payload
     ).then(() => true).catch(() => false);
     return {
-      ...latest, payload: metadataOnly ? null : latest.payload,
+      ...latest, payload: metadataOnly ? null : await openSealedBackup(latest.payload, key),
       mode: "recovery", provider: newerProvider,
       mirrorSynced: repaired, repairPending: !repaired
     };
@@ -721,8 +830,15 @@
         return getStatus();
       }
       const localRevision = Number(readStorage(REVISION_KEY) || 0);
-      const remoteHash = String(remote.payloadHash || remote.payload_hash || "");
-      const same = remoteHash ? localHash === remoteHash : sameData(local, remote.payload);
+      const baselineHash = String(readStorage(BASELINE_HASH_KEY) || "").toLowerCase();
+      const baselineRevision = Number(readStorage(REVISION_KEY) || 0);
+      /* 暗号化封緘後、metadata 応答の payloadHash は封筒（暗文）に対するもので
+         平文比較に使えない。代わりに「前回同期時の平文指紋と世代」で一致を判定する:
+         端末内容が前回同期から変わっておらず、保全先の世代も前回同期のままであれば
+         内容は一致している。ベースラインが無い（初回照合前）場合は一致と判定しない。 */
+      const same = baselineHash && baselineRevision > 0
+        ? baselineHash === localHash && Number(remote.revision) === baselineRevision
+        : (remoteHash => remoteHash ? localHash === remoteHash : sameData(local, remote.payload))(String(remote.payloadHash || remote.payload_hash || ""));
       const conflict = hasMeaningfulLocalData(local) && !same && localRevision > 0 && localRevision !== Number(remote.revision);
       const dualProtected = remote.mirrorSynced !== false && !remote.secondaryUnavailable && !remote.repairPending;
       emit({
@@ -742,7 +858,7 @@
         recoveryKeyEnabled: Boolean(remote.recoveryKeyEnabled),
         mirrorSynced: dualProtected
       });
-      if (same) writeSyncBaseline(remoteHash || localHash, remote.revision);
+      if (same) writeSyncBaseline(localHash, remote.revision);
       return getStatus();
     } catch (error) {
       emit({ label: "オンライン保全に接続できません", message: (error.message || "接続に失敗しました。") + " ローカル保存は引き続き利用できます。復旧キー自体は変更されていません。" });
@@ -766,9 +882,14 @@
       emit({ comparison: null, label: "クラウドが更新されました", message: "照合後にクラウド側が更新されました。再照合してください。" });
       throw new Error("照合後にクラウド側が更新されています。再照合してください。");
     }
-    const same = exists && currentHash && currentHash === localHash;
+    /* same の判定は「前回同期の平文指紋＋世代」で行う（暗号化封緘後、metadata の
+       サーバ指紋は封筒側なので平文比較に使えない）。ベースラインが無ければ一致としない。 */
+    const baselineHashHere = String(readStorage(BASELINE_HASH_KEY) || "").toLowerCase();
+    const baselineRevisionHere = Number(readStorage(REVISION_KEY) || 0);
+    const same = exists && baselineHashHere === localHash && baselineRevisionHere > 0
+      && Number(current.revision) === baselineRevisionHere;
     if (exists && same) {
-      writeSyncBaseline(currentHash || localHash, current.revision);
+      writeSyncBaseline(localHash, current.revision);
       if (options.recoveryKey) rememberRecoveryKey(key);
       setEnabled(true);
       const dualProtected = current.mirrorSynced !== false && !current.secondaryUnavailable && !current.repairPending;
@@ -799,8 +920,11 @@
       emit({ comparison: null, label: "クラウドが更新されました", message: "保存確認中にクラウド側が変わりました。再照合してください。" });
       throw new Error("照合後にクラウド側が更新されています。再照合してください。");
     }
-    if (latest.found && latestHash && latestHash === localHash) {
-      writeSyncBaseline(latestHash || localHash, latest.revision);
+    const baselineHashLate = String(readStorage(BASELINE_HASH_KEY) || "").toLowerCase();
+    const baselineRevisionLate = Number(readStorage(REVISION_KEY) || 0);
+    if (latest.found && baselineHashLate === localHash && baselineRevisionLate > 0
+      && Number(latest.revision) === baselineRevisionLate) {
+      writeSyncBaseline(localHash, latest.revision);
       if (options.recoveryKey) rememberRecoveryKey(key);
       setEnabled(true);
       const dualProtected = latest.mirrorSynced !== false && !latest.secondaryUnavailable && !latest.repairPending;
@@ -988,7 +1112,7 @@
     if (!key) throw new Error("過去の世代を復元するには復旧キーが必要です。");
     const result = await callRecovery({ action: "restore_revision", revision: Number(revision), recoveryKey: key });
     if (!result.found || !result.payload) throw new Error("指定した世代を復元できませんでした。");
-    return await restorePayload(result.payload, Number(result.revision), key);
+    return await restorePayload(await openSealedBackup(result.payload, key), Number(result.revision), key);
   }
   async function disableOnline() {
     if (!confirm("この端末の自動同期を停止します。保存済みクラウドデータも復旧キーも削除されません。手動での復元や同期は引き続き利用できます。続けますか？")) return false;
@@ -1195,7 +1319,7 @@
         button("JSONファイルから復元", () => fileInput.current?.click()),
         hasKey ? button("この端末の自動同期を停止", () => run(disableOnline), "is-danger") : null
       ),
-      h("p", { className: "lbt-cloud-footnote" }, "復旧キー自体は保存せずハッシュのみを保持します。クラウドへ保存されるJSON本体はエンドツーエンド暗号化されません。復旧キーはデータ更新・同期・世代変更・保存先切替で変化しません。LBT内に再発行操作はありません。復旧キーを公開チャンネルへ貼らず、別の安全な場所にもJSONバックアップを保管してください。")
+      h("p", { className: "lbt-cloud-footnote" }, "復旧キー自体は保存せずハッシュのみを保持します。クラウドへ保存されるJSON本体は、復旧キーから導出した鍵でアプリ独自の暗号化（AES-256-GCM）を行い、平文は送信しません。暗号化に対応しない環境では平文で送ります。復旧キーはデータ更新・同期・世代変更・保存先切替で変化しません。LBT内に再発行操作はありません。復旧キーを公開チャンネルへ貼らず、別の安全な場所にもJSONバックアップを保管してください。")
       )
     );
   }

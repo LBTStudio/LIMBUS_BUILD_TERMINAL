@@ -24,10 +24,11 @@ test("復旧キーは不変で、クライアントに再発行導線がない",
 });
 
 test("Supabase is primary, Cloudflare fallback is availability-based, and ordinary 4xx errors do not trigger generic fallback", () => {
-  assert.match(client, /callProvider\(RECOVERY_ENDPOINT, payload, "supabase"\)/);
+  /* callRecovery はペイロードを封緘した outgoing を主系・代替系の双方へ送る。 */
+  assert.match(client, /callProvider\(RECOVERY_ENDPOINT, outgoing, "supabase"\)/);
   assert.match(client, /isServiceUnavailable\(primaryError\)/);
   assert.match(client, /payload\.action === "restore_revision" && Number\(primaryError\.status\) === 404/);
-  assert.match(client, /callProvider\(CLOUDFLARE_RECOVERY_ENDPOINT, payload, "cloudflare"\)/);
+  assert.match(client, /callProvider\(CLOUDFLARE_RECOVERY_ENDPOINT, outgoing, "cloudflare"\)/);
   assert.match(client, /action: "replicate"/);
   assert.match(recovery, /action === "replicate"/);
   assert.match(worker, /action === "replicate"/);

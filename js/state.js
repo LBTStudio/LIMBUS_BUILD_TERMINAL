@@ -3381,6 +3381,8 @@ function recoverAccountsFromStorage() {
     if (typeof key !== "string"
       || !key.startsWith(ACCOUNT_PREFIX)
       || key === ACCOUNT_ACTIVE_KEY
+      || key.startsWith(ACCOUNT_TRASH_PREFIX)
+      || key === ACCOUNT_TRASH_KEY
       || key.includes(".corrupt.")) continue;
     const id = key.slice(ACCOUNT_PREFIX.length);
     if (!id || seenIds.has(id)) continue;
@@ -3732,6 +3734,71 @@ function switchAccount(id) {
   if (!index.accounts.some((entry) => entry.id === id)) return false;
   return writeStorageRaw(ACCOUNT_ACTIVE_KEY, id);
 }
+/* ---- 削除のごみ箱（2026-12-08: 削除のUndo対応） ----
+   削除は本体キーを lbt_account_trash_<id> へ退避するソフト削除に変え、
+   直近1件だけ元に戻せるようにする。保持を1件に限定するのは、保存容量の
+   増加を1アカウントぶんに抑えるため。新しい削除のたびに前のごみ箱は
+   完全削除される（ユーザーには確認ダイアログで伝える）。
+   ごみ箱キーは recoverAccountsFromStorage の走査対象から外す（さもないと
+   索引復旧のたびに削除済みアカウントが一覧に蘇る）。 */
+const ACCOUNT_TRASH_KEY = "lbt_account_trash";
+const ACCOUNT_TRASH_PREFIX = "lbt_account_trash_";
+function readAccountTrash() {
+  const raw = readStorageRaw(ACCOUNT_TRASH_KEY);
+  if (raw == null) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed.id !== "string" || !parsed.id) return null;
+    return {
+      id: parsed.id,
+      name: normalizeAccountName(parsed.name, "削除済みアカウント"),
+      purpose: String(parsed.purpose || "").trim().slice(0, ACCOUNT_NAME_MAX),
+      position: Number.isSafeInteger(parsed.position) ? parsed.position : null,
+      deletedAt: Number(parsed.deletedAt) || 0
+    };
+  } catch (_) {
+    return null;
+  }
+}
+function purgeTrashedAccount() {
+  const meta = readAccountTrash();
+  if (!meta) return true;
+  /* 本体退避の削除に失敗した場合も、索引メタだけ消すと「元に戻せない本体」が
+     残る。meta の失敗は次回の削除時に再試行されるので、ここでは本体を優先する。 */
+  if (!removeStorageRaw(ACCOUNT_TRASH_PREFIX + meta.id)) return false;
+  removeAccountIcon(meta.id);
+  removeStorageRaw(ACCOUNT_TRASH_KEY);
+  return true;
+}
+function undoDeleteAccount() {
+  const meta = readAccountTrash();
+  if (!meta) return false;
+  const index = readAccountsIndex();
+  if (index.accounts.some((entry) => entry.id === meta.id)) {
+    /* 異常（復元済みなのにごみ箱が残存）: ごみ箱だけ片付ける。 */
+    removeStorageRaw(ACCOUNT_TRASH_PREFIX + meta.id);
+    removeStorageRaw(ACCOUNT_TRASH_KEY);
+    return false;
+  }
+  /* 索引を先に戻す（ここが失敗した場合は何も変わらない）。 */
+  const restored = [...index.accounts];
+  restored.splice(Math.max(0, Math.min(Number(meta.position) || restored.length, restored.length)), 0, {
+    id: meta.id, name: meta.name, purpose: meta.purpose,
+    createdAt: Number(meta.deletedAt) || Date.now(), updatedAt: Number(meta.deletedAt) || Date.now()
+  });
+  if (!writeAccountsIndex(restored)) return false;
+  /* 本体をごみ箱から元のキーへ。この書込が失敗したら索引を戻す。 */
+  const blob = readStorageRaw(ACCOUNT_TRASH_PREFIX + meta.id);
+  let state = null;
+  try { state = JSON.parse(blob || "null")?.state ?? null; } catch (_) {}
+  if (state != null && !writeStorageRaw(ACCOUNT_PREFIX + meta.id, state)) {
+    writeAccountsIndex(index.accounts);
+    return false;
+  }
+  removeStorageRaw(ACCOUNT_TRASH_PREFIX + meta.id);
+  removeStorageRaw(ACCOUNT_TRASH_KEY);
+  return true;
+}
 function restoreAccountIndexAfterFailedDelete(entry, originalPosition) {
   /* 失敗後のロールバックも元の索引スナップショットで上書きしない。
      削除処理中に別タブが作成したアカウントを取り込み、対象だけ復元する。 */
@@ -3782,6 +3849,47 @@ function deleteAccount(id) {
   if (!writeAccountsIndex(next)) {
     if (wasActive) writeStorageRaw(ACCOUNT_ACTIVE_KEY, previousActiveId);
     return false;
+  }
+  /* 直近1件のごみ箱を先に空ける。空けられない場合は削除を中断する
+     （保持件数を超えないため。失敗時に元に戻せる状態を壊さない）。 */
+  const existingTrash = readAccountTrash();
+  if (existingTrash && !purgeTrashedAccount()) {
+    restoreAccountIndexAfterFailedDelete(originalEntry, originalPosition);
+    if (wasActive) writeStorageRaw(ACCOUNT_ACTIVE_KEY, previousActiveId);
+    return false;
+  }
+  /* 本体は削除せずごみ箱キーへ退避する（Undo対応）。本体が読めない
+     （previousState が null）場合は復元できる内容が無いので、従来どおり
+     即時削除に落ちる。 */
+  if (previousState != null) {
+    const trashedAt = Date.now();
+    if (!writeStorageRaw(ACCOUNT_TRASH_PREFIX + id, JSON.stringify({
+      entry: originalEntry, state: previousState, position: originalPosition, deletedAt: trashedAt
+    }))) {
+      restoreAccountIndexAfterFailedDelete(originalEntry, originalPosition);
+      if (wasActive) writeStorageRaw(ACCOUNT_ACTIVE_KEY, previousActiveId);
+      return false;
+    }
+    if (!removeStorageRaw(storageKey)) {
+      removeStorageRaw(ACCOUNT_TRASH_PREFIX + id);
+      restoreAccountIndexAfterFailedDelete(originalEntry, originalPosition);
+      if (wasActive) writeStorageRaw(ACCOUNT_ACTIVE_KEY, previousActiveId);
+      return false;
+    }
+    if (!writeStorageRaw(ACCOUNT_TRASH_KEY, JSON.stringify({
+      id, name: originalEntry.name, purpose: originalEntry.purpose || "",
+      position: originalPosition, deletedAt: trashedAt
+    }))) {
+      /* ごみ箱メタの書込に失敗: 本体を復旧し、失敗として扱う。 */
+      writeStorageRaw(storageKey, previousState);
+      removeStorageRaw(ACCOUNT_TRASH_PREFIX + id);
+      restoreAccountIndexAfterFailedDelete(originalEntry, originalPosition);
+      if (wasActive) writeStorageRaw(ACCOUNT_ACTIVE_KEY, previousActiveId);
+      return false;
+    }
+    /* アイコンはごみ箱の間は保持する（Undoでそのまま復帰）。完全削除の
+       ときに removeAccountIcon する。 */
+    return true;
   }
   if (!removeStorageRaw(storageKey)) {
     /* 本体削除失敗時、最新索引に対象だけを戻し、途中で増えた別アカウントは保持する。 */
@@ -3901,6 +4009,9 @@ window.LBT_accounts = {
   update: updateAccount,
   switch: switchAccount,
   delete: deleteAccount,
+  getTrash: readAccountTrash,
+  undoDelete: undoDeleteAccount,
+  purgeTrash: purgeTrashedAccount,
   resetActive: resetActiveAccount
 };
 const INIT_STATE = {
@@ -5806,12 +5917,17 @@ case "ADD_CUSTOM_ITEM": {
       if (proofKey && draws.some((existing) => String(existing?.batchHash || existing?.commit || "") === proofKey)) {
         return cleanState;
       }
-      const next = { ...cleanState, draws: [...draws, batch] };
+      /* 証明・履歴は無上限だと保存容量を食い潰す（1抽選あたり約435バイト実測で
+         5MB 到達は約12,000回）。上限は appliedDrawBatchIds と同じ2,000件で、
+         超えたら古いものから落とす。所持・通帳は APPLY 時に確定済みなので、
+         古い証明を落としても状態は壊れない（2026-12-08 攻撃的レビュー P23）。 */
+      const DRAW_PROOF_LIMIT = 2000;
+      const next = { ...cleanState, draws: [...draws, batch].slice(-DRAW_PROOF_LIMIT) };
       const entry = action.entry;
       if (entry?.id) {
         const log = Array.isArray(next.gachaLog) ? next.gachaLog : [];
         if (!log.some((item) => item?.id === entry.id)) {
-          next.gachaLog = [...log, entry];
+          next.gachaLog = [...log, entry].slice(-DRAW_PROOF_LIMIT);
         }
       }
       return next;

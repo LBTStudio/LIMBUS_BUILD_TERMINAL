@@ -702,7 +702,7 @@ test("壊れたアイコンブロブは丸ごと無視して描画を壊さな�
   assert.deepEqual(Object.keys(accounts.icons()), [created.id], "不正な値は間引く");
 });
 
-test("アカウント削除時にそのアイコンも解放される（孤立データを残さない）", () => {
+test("アカウント削除はアイコンをごみ箱の間だけ保持し、完全削除で解放する（Undo対応）", () => {
   const storage = createStorage();
   const accounts = loadAccounts(storage);
   const first = accounts.create("本体", "");
@@ -710,10 +710,22 @@ test("アカウント削除時にそのアイコンも解放される（孤立�
   accounts.setIcon(second.id, iconDataUri(1024));
 
   assert.equal(accounts.delete(second.id), true);
-  const icons = accounts.icons();
-  assert.equal(Object.hasOwn(icons, second.id), false, "削除アカウントのアイコンは残らない");
-  assert.equal(storage.getItem(ACCOUNT_PREFIX + second.id), null, "保存領域も消える");
+  const iconsAfterDelete = accounts.icons();
+  assert.equal(Object.hasOwn(iconsAfterDelete, second.id), true, "ごみ箱の間はアイコンを保持する（Undoで復帰）");
+  assert.equal(storage.getItem(ACCOUNT_PREFIX + second.id), null, "元の保存領域はごみ箱へ退避する");
+  assert.ok(storage.getItem("lbt_account_trash_" + second.id), "ごみ箱に本体がある");
   assert.equal(accounts.saveActive({ charName: "退避後" }, first.id), true, "他アカウントの保存は続く");
+
+  // Undo でアイコン・本体が復帰する
+  assert.equal(accounts.undoDelete(), true, "元に戻せる");
+  assert.equal(Object.hasOwn(accounts.icons(), second.id), true, "アイコンが復帰する");
+  assert.ok(storage.getItem(ACCOUNT_PREFIX + second.id), "本体が復帰する");
+
+  // 再度削除して完全削除すると、アイコンも本体も解放される
+  assert.equal(accounts.delete(second.id), true);
+  assert.equal(accounts.purgeTrash(), true, "ごみ箱を完全削除");
+  assert.equal(Object.hasOwn(accounts.icons(), second.id), false, "完全削除でアイコンも解放される（孤立データを残さない）");
+  assert.equal(storage.getItem("lbt_account_trash_" + second.id), null, "ごみ箱本体も消える");
 });
 
 test("完全削除は有効な保存値を .corrupt に複製せず、現アカウントの破損退避だけを消す", () => {

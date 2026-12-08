@@ -71,6 +71,15 @@
      使う。読めない行は null を返し、呼び出し側が skipped に回す。 */
   const num = (s) => Number(String(s || "").replace(/,/g, "")) || 0;
 
+  /* 小数点付きの金額（"3.7LP"）は意図が確定できないため、分割して数値を
+     当てはめず要確認に落とす。金額位置の数字だけを取ると "7" になり、
+     名前に "3." が残って帳が静かに壊れる（2026-12-08 攻撃的レビュー P46）。 */
+  const hasDecimalAmount = (text) => /\d[\d,]*[.．]\d+\s*(?:lp|欠片|カケラ|かけら)|(?:lp|欠片|カケラ|かけら)\s*\d[\d,]*[.．]\d+/i.test(String(text || ""));
+  /* 小数金額も含めて金額表記を除いた名前（要確認行の表示用）。 */
+  const cleanNameDecimal = (s) => String(s || "")
+    .replace(/\d[\d,]*(?:[.．]\d+)?\s*(?:lp|欠片|カケラ|かけら)/gi, "")
+    .replace(/[-:\s]+(?:購入|消費|導入)?$/, "").trim();
+
   /* 先頭（"現在" より手前）の通貨額を読む。 */
   function leadingAmount(head) {
     const t = toHalf(head).trim();
@@ -227,6 +236,18 @@
             return true;
           }
         }
+        /* 小数点付きの金額（"3.7LP"）は読み手が意図を確定できないため、
+           数字を当てはめず要確認に落とす。分割して「7」として計上すると
+           帳の金額が静かに壊れる（2026-12-08 攻撃的レビュー P46）。 */
+        if (hasDecimalAmount(head)) {
+          const cleanDecimal = cleanNameDecimal(head) || head;
+          current.spends.push({
+            name: cleanDecimal, cost: { lp: 0, shards: 0 },
+            needsDecision: true, reason: "小数の金額は確定できないため要確認",
+            kindHint: hintOf(cleanDecimal), raw
+          });
+          return true;
+        }
         /* 通貨単位が直後に続く数字だけを金額として除く（"6課" の 6 は人格名なので残す）。 */
         const cleanName = (s) => s.replace(/\d[\d,]*\s*(?:lp|欠片|カケラ|かけら)/gi, "").replace(/[-:\s]+(?:購入|消費|導入)?$/, "").trim();
         const name = cleanName(head) || head;
@@ -290,6 +311,15 @@
     }
     const hasCurrency = /(?:\d[\d,]*\s*(?:lp|欠片|カケラ|かけら)|(?:lp|欠片|カケラ|かけら)\s*\d)/i.test(t);
     if ((state.mode === "buy" && hasCurrency) || /購入|消費/.test(t)) {
+      if (hasDecimalAmount(t)) {
+        const cleanDecimal = cleanNameDecimal(t) || t;
+        current.spends.push({
+          name: cleanDecimal, cost: { lp: 0, shards: 0 },
+          needsDecision: true, reason: "小数の金額は確定できないため要確認",
+          kindHint: hintOf(cleanDecimal), raw
+        });
+        return true;
+      }
       const cost = { lp: 0, shards: 0 };
       let found = false;
       const sh = t.match(/(\d[\d,]*)\s*(?:欠片|カケラ|かけら)/)

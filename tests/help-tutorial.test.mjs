@@ -212,7 +212,8 @@ test("アカウント管理の入口とローカル保存・削除注意が案�
   assert.match(appSource, /アカウントを切替・管理/);
   assert.match(appSource, /データはキャラクターごとに分かれ/);
   assert.match(appSource, /最後の1件は削除できません/);
-  assert.match(appSource, /そのアカウントの保存領域を復元できなくする/);
+  /* 削除はごみ箱対応（直近1件だけUndo可）になったため、その注意も案内する。 */
+  assert.match(appSource, /削除は直近1件だけ「元に戻す」ができます/);
 });
 
 test("初心者向けMarkdownには実際のSVGフローチャートを埋め込み、図の代替テキストを用意する", () => {
