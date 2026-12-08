@@ -21,7 +21,7 @@
 "use strict";
 
 /* ==== GENERATED (tools/sync-asset-versions.mjs) ==== */
-const CACHE_NAME = "lbt-736844ce";
+const CACHE_NAME = "lbt-f03d3058";
 const PRECACHE_URLS = [
   "index.html",
   "share.html",
@@ -55,7 +55,7 @@ const PRECACHE_URLS = [
   "assets/v74-ledger-multicolumn.css?v=4cc4ad82",
   "assets/v75-ledger-classification.css?v=662f1a50",
   "assets/v76-interaction-audit.css?v=21b36194",
-  "assets/workspace.css?v=6661210a",
+  "assets/workspace.css?v=b8630e69",
   "data/db.json?v=9172c714",
   "data/gacha-theme-packs.json?v=8d4dced2",
   "data/items.json?v=b185394a",

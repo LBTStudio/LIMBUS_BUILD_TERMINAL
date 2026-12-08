@@ -531,6 +531,7 @@
 .ledger-input:focus {
   outline: none;
   border-color: var(--gold-lo);
+  box-shadow: inset 0 0 0 1px var(--gold-lo);
 }
 .ledger-input--date { width: 9.5rem; }
 .ledger-input--num { width: 6.5rem; }
@@ -648,6 +649,7 @@
 .ledger-textarea:focus {
   outline: none;
   border-color: var(--gold-lo);
+  box-shadow: inset 0 0 0 1px var(--gold-lo);
 }
 /* カード内の収入。単位は数字の横に小さく添えるだけ（「収入」とは書かない）。 */
 .ledger-pair { display: inline-flex; align-items: baseline; gap: 5px; }
