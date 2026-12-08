@@ -290,7 +290,10 @@ test("プレビューを閉じている間は未存在のpreview-panelをaria-co
 });
 
 test("人格編集フォームに明示ラベルを付け、硝子窓URL取込見出しの階層を整える", () => {
-  assert.ok(personaCodex.includes('"aria-label": label + "（編集モード）"'));
+  /* HP/SAN は数値検証の title（非数値時の警告文）を含む aria-label を動的に組み立てる
+     （2026-12-09 ユーザビリティレビュー F2）。 */
+  assert.ok(personaCodex.includes('"aria-label": inputTitle'));
+  assert.ok(personaCodex.includes('label + "（編集モード）"'));
   assert.ok(personaCodex.includes('"aria-label": "既存キーワードから選択して追加"'));
   assert.ok(garasumadoImportUI.includes('h("h2", { className: "gara-title" }, "硝子窓の共有URLから取り込む")'));
 });

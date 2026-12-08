@@ -2924,6 +2924,19 @@ const GachaTicketsPanel = ({ state, dispatch }) => {
     toast("まだ引いていません。記録は残していません。");
   };
 
+  /* 確認ダイアログの操作完結性: 開いたら「まだ引かない」へフォーカスし、
+     Escape でキャンセルできる。スイッチャー等の他ダイアログと同じ規約に揃える
+     （2026-12-09 ユーザビリティレビュー F3）。Escape は「まだ引かない」と
+     同じ損得のない中止なので、出目固定の担保は壊さない。 */
+  React.useEffect(() => {
+    if (!pending) return;
+    const cancelBtn = document.querySelector("[data-gacha-cancel]");
+    if (cancelBtn && typeof cancelBtn.focus === "function") cancelBtn.focus();
+    const onKey = (event) => { if (event.key === "Escape") cancelDraw(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [pending]);
+
   /* 確定処理はビーコン取得と署名で非同期になる。連打で二重に記録しない
      よう施錠する。 */
   const committingRef = React.useRef(false);
@@ -3158,7 +3171,7 @@ const GachaTicketsPanel = ({ state, dispatch }) => {
       h("p", { className: "ledger-note" },
         "確認中は抽出方法・パック・支払い方法・回数を固定しています。変更する場合は「まだ引かない」で戻ってください。結果は「確定する」を押した後に表示されます。"),
       h("div", { className: "shop-toolbar-main" },
-        h(Button, { size: "sm", variant: "secondary", onClick: cancelDraw }, "まだ引かない"),
+        h(Button, { size: "sm", variant: "secondary", onClick: cancelDraw, "data-gacha-cancel": true }, "まだ引かない"),
         h(Button, { size: "sm", variant: "primary", onClick: commitDraw }, "確定する"))),
 
     last && h("div", { className: `gacha-ticket-result${last.hits.some((x) => x.branch === "special") ? " is-branch" : ""}` },

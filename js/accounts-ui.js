@@ -520,7 +520,12 @@ const AccountSwitcher = ({ open, onClose, initialEditId, existingResults = [] })
   };
   const doRemove = (entry) => {
     if (!confirm(`アカウント「${entry.name}」を削除しますか？\n削除後も直近1件だけ「元に戻す」ができます（次の削除で古いごみ箱は完全に消えます）。\n他のアカウントと旧データのバックアップには影響しません。`)) return;
-    if (window.LBT_accounts?.delete?.(entry.id)) { announceAccountsChanged(); location.reload(); }
+    if (window.LBT_accounts?.delete?.(entry.id)) {
+      /* リロード後も Undo の入口を知らせる（2026-12-09 ユーザビリティレビュー F1:
+         ごみ箱帯はスイッチャーを再オープンしない限り見えないため）。 */
+      try { sessionStorage.setItem("lbt_deleted_account_name", entry.name); } catch (_) {}
+      announceAccountsChanged(); location.reload();
+    }
     else if (info.accounts.length <= 1) toast("最後のアカウントは削除できません", "assertive");
     else toast("アカウントを削除できませんでした（保存領域が使用できない可能性があります）", "assertive");
   };
@@ -646,6 +651,19 @@ const AccountSwitcher = ({ open, onClose, initialEditId, existingResults = [] })
 };
 Object.assign(window, { AccountSwitcher, AccountChip, AccountSummary, BalanceChip, ACCOUNTS_CHANGED_EVENT, ACCOUNTS_OPEN_EVENT });
 
+/* 削除直後の Undo 案内。リロードで消える toast を、起動後に一度だけ再表示する
+   （2026-12-09 ユーザビリティレビュー F1: ごみ箱帯はスイッチャーを開かないと
+   見えないため、削除の事実と Undo の入口を起動直後に届ける）。 */
+try {
+  const deletedName = sessionStorage.getItem("lbt_deleted_account_name");
+  if (deletedName) {
+    sessionStorage.removeItem("lbt_deleted_account_name");
+    window.setTimeout(() => {
+      toast(`「${deletedName}」を削除しました。元に戻すにはアカウント切替のごみ箱から`, "assertive");
+    }, 900);
+  }
+} catch (_) {}
+
 /* ---------------------------------------------------------------------------
    AccountGate — アクセス時のアカウント選択ゲート。
 
@@ -706,6 +724,19 @@ const AccountGate = ({ onEditAccount }) => {
   };
 
   const accounts = info.accounts;
+  /* ゲート表示時は最初の操作へキーボードで直接届くようにする
+     （2026-12-09 ユーザビリティレビュー F5: 表示直後の activeElement が BODY）。
+     初回（0件）は作成ボタン、選択ゲートは先頭カードの「このキャラで開く」。 */
+  const gateCreateRef = React.useRef(null);
+  React.useEffect(() => {
+    if (creating) return;
+    if (accounts.length === 0) {
+      gateCreateRef.current?.focus?.();
+      return;
+    }
+    const first = document.querySelector(".acct-grid--gate .acct-gate-edit-btn, .acct-grid--gate .acct-card-hit");
+    first?.focus?.();
+  }, [creating, accounts.length]);
   /* ゲート表示中は本体が出ないので、この画面自身が main ランドマクトになる。
      内側の panel は role=dialog を保ち、ランドマクトとモーダルを両立する。 */
   return h("main", { className: "acct-gate" },
@@ -726,7 +757,10 @@ const AccountGate = ({ onEditAccount }) => {
         h("div", { className: "acct-panel-accounts" },
       accounts.length === 0 ? h("div", { className: "acct-first-run-note" },
         h("strong", null, "作成後はこの順で進められます"),
-        h("span", null, "基本情報 → 人格 → スキル・パッシブ → プレビュー")
+        h("span", null, "基本情報 → 人格 → スキル・パッシブ → プレビュー"),
+        /* 4種の保存概念の違いを初回に一度だけ提示する
+           （2026-12-09 ユーザビリティレビュー F4: 保存/保全/バックアップ/共有の混同防止） */
+        h("span", { className: "acct-first-run-save-note" }, "保存は「作業状態（自動）」「所持ライブラリ」「クラウド保全」「共有シート」の4種。使い分けは「使い方」で確認できます")
       ) : null,
       h("div", { className: "acct-grid acct-grid--gate" },
         accounts.map((entry, index) => h("div", { key: entry.id, className: `acct-card acct-card--gate${entry.id === info.activeId ? " is-active" : ""}${entry.id === selectingId ? " is-selecting" : ""}`, style: { "--i": index }, "data-account-id": entry.id },
@@ -784,6 +818,7 @@ const AccountGate = ({ onEditAccount }) => {
         ) : null,
         !creating ? h("button", {
           type: "button",
+          ref: accounts.length === 0 ? gateCreateRef : null,
           className: "acct-card acct-card--add",
           style: { "--i": accounts.length },
           onClick: () => { setCreating(true); setDraft({ name: "", purpose: "" }); setPendingIcon(""); }

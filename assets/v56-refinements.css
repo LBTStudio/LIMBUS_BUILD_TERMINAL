@@ -2657,6 +2657,12 @@ body:has(.gacha-confirm) .acct-chip { pointer-events: none; opacity: .5; }
 .acct-trash-label { font-size: var(--fs-9, 12px); color: var(--text-2, inherit); line-height: 1.5; }
 .acct-trash-actions { display: flex; gap: 8px; flex-shrink: 0; }
 
+/* HP/SAN 数値欄の検証警告（値はクランプせず、見た目のみ知らせる）。 */
+.es-stat-input.is-invalid {
+  border-color: color-mix(in srgb, var(--warn, #c8a84b) 60%, transparent);
+  color: var(--warn, #c8a84b);
+}
+
 /* end @layer v56-refinements */
 
 

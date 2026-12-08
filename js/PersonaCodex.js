@@ -419,12 +419,21 @@ const EquippedSummary = ({ state, dispatch, onExpand, onShowDetail, detailShown,
       /* 戦闘値と耐性: 判断に直結する数字を1つの帯にまとめる。 */
       /* @__PURE__ */ React.createElement("div", { className: "es-vitals" },
         React.createElement("div", { className: "es-stats" },
-          [["HP", "hp", state.hp ?? p.hp], ["SAN", "san", state.san ?? p.san], ["速度", "speed", state.speed ?? p.speed], ["弾丸", "bullets", state.bullets || p.bullets || "×"]].map(([label, field, value]) =>
+          [["HP", "hp", state.hp ?? p.hp], ["SAN", "san", state.san ?? p.san], ["速度", "speed", state.speed ?? p.speed], ["弾丸", "bullets", state.bullets || p.bullets || "×"]].map(([label, field, value]) => {
+            /* HP/SAN は数値欄。非数値の入力は出力側で静かに落とされるため、
+               入力の時点で見た目とtooltipで知らせる（値はクランプしない:
+               原典どおりの自由入力を維持。2026-12-09 ユーザビリティレビュー F2）。 */
+            const isNumericField = field === "hp" || field === "san";
+            const text = String(value ?? "").trim();
+            const invalid = isNumericField && text !== "" && !/^[+]?(\d[\d,]*)$/.test(text);
+            const inputTitle = label + "（編集モード）" + (invalid ? ` — 数値で入力してください（現在: ${text}）。このまま出力すると 0 になります` : "");
+            return (
             /* @__PURE__ */ React.createElement("div", { key: field, className: "es-stat" },
               /* @__PURE__ */ React.createElement("span", { className: "es-stat-label" }, label),
-              editable ? /* @__PURE__ */ React.createElement("input", { className: "es-stat-input", value: value, onChange: (e) => dispatch({ type: "SET_FIELD", field, value: e.target.value }), "aria-label": label + "（編集モード）", title: label + "（編集モード）" }) : /* @__PURE__ */ React.createElement("span", { className: "es-stat-value" }, value)
+              editable ? /* @__PURE__ */ React.createElement("input", { className: "es-stat-input" + (invalid ? " is-invalid" : ""), value: value, onChange: (e) => dispatch({ type: "SET_FIELD", field, value: e.target.value }), "aria-label": inputTitle, "aria-invalid": invalid ? "true" : undefined, title: inputTitle }) : /* @__PURE__ */ React.createElement("span", { className: "es-stat-value" }, value)
             )
-          )
+            );
+          })
         ),
         /* 耐性とキーワードは同じ帯に置き、2枚の板を1枚にまとめる。 */
         /* @__PURE__ */ React.createElement("div", { className: "es-vitals-right" },

@@ -21,7 +21,7 @@
 "use strict";
 
 /* ==== GENERATED (tools/sync-asset-versions.mjs) ==== */
-const CACHE_NAME = "lbt-41d81ee8";
+const CACHE_NAME = "lbt-aa7fa95b";
 const PRECACHE_URLS = [
   "index.html",
   "share.html",
@@ -40,7 +40,7 @@ const PRECACHE_URLS = [
   "assets/sections.css?v=6b30af0e",
   "assets/v52-overlay.css?v=bb012c34",
   "assets/v53-overlay.css?v=21724706",
-  "assets/v56-refinements.css?v=47697c4a",
+  "assets/v56-refinements.css?v=207954bb",
   "assets/v65r29-draft-import.css?v=ab5c4fe7",
   "assets/v65r43-ego-readability.css?v=563284f8",
   "assets/v65r44-ego-quick-detail.css?v=1bb6dfa1",
@@ -66,10 +66,10 @@ const PRECACHE_URLS = [
   "js/InlineEffectGlossary.js?v=b6e306c8",
   "js/ItemCodex.js?v=3c394422",
   "js/LivePreview.js?v=69b4d6d2",
-  "js/OtherSections.js?v=00ca238d",
-  "js/PersonaCodex.js?v=285aa34c",
+  "js/OtherSections.js?v=29dffcc6",
+  "js/PersonaCodex.js?v=0f8f9ab4",
   "js/SkillDeck.js?v=f01e2426",
-  "js/accounts-ui.js?v=ac648fe9",
+  "js/accounts-ui.js?v=1e977a5b",
   "js/cloud-backup.js?v=119766c6",
   "js/core.js?v=6e4a5ff5",
   "js/discord-log-import.js?v=344c52ca",
