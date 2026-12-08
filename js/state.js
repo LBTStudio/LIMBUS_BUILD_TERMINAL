@@ -1917,6 +1917,14 @@ function normalizeStateShape(raw) {
     next.ui.currentSection = "home";
     next.ui.layoutVersion = "b-workbench-v2";
   }
+  /* 旧バージョンで保存された・または手書き改変された currentSection が
+     現行に存在しない ID だと renderSection が null を返し本文が白紙になる
+     （2026-12-08 攻撃的レビュー P49）。現行のセクション ID 集合に無い値は
+     ホームへ落とす。レールからのクリックでいつでも復帰できるが、
+     初期描画を白紙にしない。 */
+  if (!/^(home|baseinfo|persona|skill|passive|enh|support|ego|spirit|items-build|roster|shop|help|settings)$/.test(String(next.ui.currentSection || ""))) {
+    next.ui.currentSection = "home";
+  }
   if (!next.ui.previewCollapsed) next.ui.previewCollapsed = {};
   if (!next.roster || typeof next.roster !== "object") next.roster = { personas: [], egos: [], supports: [], spirits: [] };
   if (!Array.isArray(next.roster.personas)) next.roster.personas = [];
