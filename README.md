@@ -7,7 +7,7 @@ Limbus TRPGで使うキャラクター情報の準備、人格・E.G.Oの参照�
 フォルダ構成を保ったままローカルサーバーで配信してください。
 
 ```bash
-python3 -m http.server 8000
+Windows: py -m http.server 8000 / macOS・Linux: python3 -m http.server 8000
 ```
 
 ブラウザーで `http://localhost:8000/` を開きます。`file://` で直接開くと、データベース読み込みが失敗する場合があります。
