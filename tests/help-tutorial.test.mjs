@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 const appSource = readFileSync(new URL("../js/App.js", import.meta.url), "utf8");
+const readmeSource = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+const readmeTextSource = readFileSync(new URL("../README.txt", import.meta.url), "utf8");
 const personaSource = readFileSync(new URL("../js/PersonaCodex.js", import.meta.url), "utf8");
 const sectionsSource = readFileSync(new URL("../js/OtherSections.js", import.meta.url), "utf8");
 const stateSource = readFileSync(new URL("../js/state.js", import.meta.url), "utf8");
@@ -163,25 +165,27 @@ test("使い方ガイドはPCとスマートフォンの実画面キャプチャ
   assert.match(appSource, /CCFOLIAの駒プレビューを確認する/);
 });
 
-test("CCFOLIA preview is consolidated in the right-side panel and disappears completely when collapsed", () => {
+test("基本タブの立ち絵プレビューとCCFOLIA右側プレビューは別機能として案内される", () => {
   assert.ok(appSource.includes("CCFOLIAの駒プレビューを確認する"));
-  assert.match(beginnerTutorial, /## 2\. 画像を登録し、プレビューは必要なときだけ表示する/);
-  assert.match(beginnerTutorial, /ビルド → 基本/);
-  assert.match(beginnerTutorial, /右側プレビュー/);
-  assert.match(beginnerTutorial, /画像プレビューは残りません/);
+  assert.match(beginnerTutorial, /## 2\. 立ち絵プレビューとCCFOLIAプレビューを使い分ける/);
+  assert.match(beginnerTutorial, /基本画面の「駒の画像設定」に基本画像・差分のプレビューが表示されます/);
+  assert.match(beginnerTutorial, /プレビューを隠す/);
+  assert.match(beginnerTutorial, /プレビューを表示/);
+  assert.match(beginnerTutorial, /基本タブ内の立ち絵プレビューと、右側パネルのCCFOLIAプレビューは別々に開閉できます/);
+  assert.match(sectionsSource, /const \[imagePreviewOpen, setImagePreviewOpen\] = React\.useState\(true\)/);
+  assert.match(sectionsSource, /className: "piece-art-preview-live"/);
   assert.match(beginnerTutorial, /\*\*駒\*\* タブ/);
   assert.match(beginnerTutorial, /\*\*盤面\*\* と \*\*編集画面\*\*/);
   assert.match(beginnerTutorial, /tutorial-captures\/ccfolia-board-desktop\.webp/);
   assert.match(beginnerTutorial, /tutorial-captures\/ccfolia-editor-mobile\.webp/);
-  assert.doesNotMatch(beginnerTutorial, /基本タブ内の \*\*出力プレビュー\*\*/);
-  assert.doesNotMatch(sectionsSource, /BasicCcfOutputPreview|basic-ccfolia-preview|piece-art-frame/);
   assert.match(captureScript, /ccfolia-preview-closed-/);
   assert.match(captureScript, /Collapsed Basic workspace still contains preview content/);
   assert.match(captureScript, /\.preview-tabs \.preview-tab/);
 });
 
-test("CCFOLIAガイドの段落区切りはMarkdownの実改行で保持し、エスケープ文字を表示しない", () => {
-  assert.ok(beginnerTutorial.includes("JSONをコピーするときも、別の簡易プレビューへ移動する必要はありません。\n\n右側プレビューは"));
+test("立ち絵とCCFOLIAプレビューの説明は独立した段落で読み分けられる", () => {
+  assert.ok(beginnerTutorial.includes("右側パネルを格納すると、そのパネル全体が閉じます。基本タブ内の立ち絵プレビューを隠す操作とは連動しません。\n\n右側プレビューは"));
+  assert.ok(beginnerTutorial.includes("プレビューを隠す"));
   assert.ok(!beginnerTutorial.includes("\\n\\nこの画面に画像URL"));
 });
 
@@ -213,7 +217,24 @@ test("アカウント管理の入口とローカル保存・削除注意が案�
   assert.match(appSource, /データはキャラクターごとに分かれ/);
   assert.match(appSource, /最後の1件は削除できません/);
   /* 削除はごみ箱対応（直近1件だけUndo可）になったため、その注意も案内する。 */
-  assert.match(appSource, /削除は直近1件だけ「元に戻す」ができます/);
+  assert.match(appSource, /削除後は直近1件だけごみ箱に残り、「元に戻す」で復元できます/);
+  assert.match(appSource, /ごみ箱の「完全に削除」も取り消せません/);
+});
+
+test("オンライン保全の案内は復旧キー方式の現行UIと一致し、OAuthを案内しない", () => {
+  assert.match(appSource, /オンライン保全（復旧キー方式）/);
+  assert.match(appSource, /復旧キーを発行して保全/);
+  assert.match(appSource, /クラウドの内容でこの端末を復元/);
+  assert.match(appSource, /この端末の内容でクラウドを更新/);
+  assert.match(appSource, /item\.group === "save" && title\.includes\("オンライン保全"\)\) return "save"/);
+  assert.match(appSource, /Google／Xなどの外部ログインは使いません/);
+  assert.match(beginnerTutorial, /オンライン保全（復旧キー方式）/);
+  assert.match(beginnerTutorial, /復旧キーは再発行できず/);
+  assert.match(beginnerTutorial, /optional-account-cloud-backup\.md/);
+  assert.doesNotMatch(readmeSource, /Google \/ XのOAuth認証はSupabase側のプロバイダー設定が必要/);
+  assert.match(readmeSource, /Google／Xなどの外部ログインは使いません/);
+  assert.match(readmeTextSource, /schemaVersion 5/);
+  assert.doesNotMatch(readmeTextSource, /schemaVersion 2/);
 });
 
 test("初心者向けMarkdownには実際のSVGフローチャートを埋め込み、図の代替テキストを用意する", () => {
@@ -225,7 +246,7 @@ test("初心者向けMarkdownには実際のSVGフローチャートを埋め込
   assert.ok(beginnerTutorial.includes("tutorial-captures/persona-import-desktop.webp"));
   assert.ok(beginnerTutorial.includes("tutorial-captures/result-text-import-desktop.webp"));
   assert.ok(beginnerTutorial.includes("tutorial-captures/roster-import-desktop.webp"));
-  assert.match(beginnerTutorial, /!\[保存、バックアップ、所持ライブラリ、共有の違い\]\(tutorial-save-share\.svg\)/);
+  assert.match(beginnerTutorial, /!\[自動保存・作業状態・所持ライブラリ・オンライン保全・共有・CCFOLIA出力の違い\]\(tutorial-save-share\.svg\)/);
   for (const diagram of tutorialDiagrams) {
     assert.ok(diagram.source.includes("<svg "), diagram.name + " はSVG図である");
     assert.ok(diagram.source.includes("<title"), diagram.name + " にタイトルがある");
@@ -238,6 +259,10 @@ test("取り込み後の確認、データ適用範囲、保存形式の違い�
   assert.match(beginnerTutorial, /適用するカテゴリを確認/);
   assert.match(beginnerTutorial, /バックアップファイルの代用ではありません/);
   assert.match(beginnerTutorial, /同じ端末・同じブラウザー/);
+  assert.match(beginnerTutorial, /LBT共有リンクから移行/);
+  assert.match(beginnerTutorial, /サポートパッシブ・E\.G\.O・精神・強化・アイテム・所持情報は取り込みません/);
+  assert.match(beginnerTutorial, /設定 → アカウントを切替・管理/);
+  assert.match(beginnerTutorial, /前のごみ箱は完全に削除されます/);
   assert.match(beginnerTutorial, /Ctrl\+K/);
 });
 
