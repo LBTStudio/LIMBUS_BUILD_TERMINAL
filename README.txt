@@ -7,7 +7,8 @@ LIMBUS BUILD TERMINAL v65r67 - 公開版
 
 ■ 起動方法
   フォルダ構成を保ったまま、ローカルサーバー経由で開いてください。
-  例: python3 -m http.server 8000 → http://localhost:8000/
+  例: Windows: py -m http.server 8000
+  macOS・Linux: python3 -m http.server 8000 → http://localhost:8000/
   file:// で直接開くと、データベース読み込みが失敗する場合があります。
 
 ■ はじめて使う
