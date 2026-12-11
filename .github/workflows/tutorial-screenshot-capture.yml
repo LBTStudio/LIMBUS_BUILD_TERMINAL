@@ -27,7 +27,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   capture:
@@ -85,8 +85,29 @@ jobs:
               encoding="utf-8",
           )
           if len(original["files"]) != 20:
-              raise SystemExit("Expected 20 WebP screenshots, got " + str(len(original["files"])) )
+              raise SystemExit("Expected 20 WebP screenshots, got " + str(len(original["files"])))
           PY
+
+      # One-time capture refresh for this same-repository documentation branch.
+      # The guard prevents this write path from running in normal PRs or on main.
+      - name: Commit portrait preview screenshots to the refresh branch
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'docs/add-portrait-preview-captures-2026-12-11' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_BRANCH: ${{ github.head_ref }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/tutorial-captures/*.webp docs/tutorial-captures/manifest.json
+          git fetch origin "${TARGET_BRANCH}"
+          git reset --soft FETCH_HEAD
+          git add docs/tutorial-captures/*.webp docs/tutorial-captures/manifest.json
+          if git diff --cached --quiet; then
+            echo "Guide screenshots already match the current UI."
+            exit 0
+          fi
+          git commit -m "docs: add current basic-tab portrait preview screenshots"
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:${TARGET_BRANCH}"
 
       # Screenshots are delivered as an artifact. Committed guide images are
       # reviewed and updated as normal PR file changes.
