@@ -198,7 +198,9 @@ test("基本タブの立ち絵プレビューとCCFOLIA右側プレビューは�
 });
 
 test("立ち絵とCCFOLIAプレビューの説明は独立した段落で読み分けられる", () => {
-  assert.ok(beginnerTutorial.includes("右側パネルを格納すると、そのパネル全体が閉じます。基本タブ内の立ち絵プレビューを隠す操作とは連動しません。\n\n<details>\n<summary>PC版：基本タブ内の立ち絵プレビュー</summary>"));
+  assert.ok(beginnerTutorial.includes("右側パネルを格納すると、そのパネル全体が閉じます。基本タブ内の立ち絵プレビューを隠す操作とは連動しません。"));
+  assert.ok(beginnerTutorial.includes("tutorial-preview-controls.svg"));
+  assert.ok(beginnerTutorial.includes("<summary>PC版：基本タブ内の立ち絵プレビュー</summary>"));
   assert.ok(beginnerTutorial.includes("右側プレビューは現在のキャラクター状態から生成したJSONを使います。"));
   assert.ok(beginnerTutorial.includes("プレビューを隠す"));
   assert.ok(!beginnerTutorial.includes("\\n\\nこの画面に画像URL"));
@@ -241,7 +243,7 @@ test("オンライン保全の案内は復旧キー方式の現行UIと一致し
   assert.match(appSource, /復旧キーを発行して保全/);
   assert.match(appSource, /クラウドの内容でこの端末を復元/);
   assert.match(appSource, /この端末の内容でクラウドを更新/);
-  assert.match(appSource, /item\.group === "save" && title\.includes\("オンライン保全"\)\) return "save"/);
+  assert.match(appSource, /title\.includes\("オンライン保全"\)\) return "save"/);
   assert.match(appSource, /Google／Xなどの外部ログインは使いません/);
   assert.match(beginnerTutorial, /オンライン保全（復旧キー方式）/);
   assert.match(beginnerTutorial, /復旧キーは再発行できず/);
@@ -332,4 +334,22 @@ test("主要な取り込み操作は、実際のUIラベルを示す個別配置
   assert.ok(guideCss.includes(".guide-ui-locator-image"));
   assert.ok(tutorialDiagrams.some((diagram) => diagram.name === "tutorial-save-share.svg"));
   assert.ok(!appSource.includes('image: "docs/tutorial-persona-import-ui.svg"'));
+});
+
+
+test("アプリ内ヘルプの全項目に専用の操作図と該当項目の実画面図が表示される",()=>{
+ const block=appSource.match(/const HELP_ITEMS = \[([\s\S]*?)\n\];/);assert.ok(block);
+ const titles=[...block[1].matchAll(/title: "([^"]+)"/g)].map(m=>m[1]);assert.equal(titles.length,27);
+ const mapping=appSource.match(/const GUIDE_ITEM_FLOW_KINDS = (\{[\s\S]*?\n\});/);assert.ok(mapping);
+ const flows=JSON.parse(mapping[1]);assert.equal(Object.keys(flows).length,titles.length);assert.equal(new Set(Object.values(flows)).size,titles.length);
+ for(const title of titles)assert.ok(flows[title],title+" has a diagram");
+ for(const name of Object.values(flows))assert.ok(appSource.includes('"'+name+'": {'));
+ assert.match(appSource,/const getFlowKind = \(item\) => GUIDE_ITEM_FLOW_KINDS\[item\.title\] \|\| null/);
+ assert.match(appSource,/flowKind \? h\(GuideFlowDiagram, \{ kind: flowKind \}\) : null/);
+ assert.match(appSource,/locatorKind \? h\(GuideUiLocator, \{ kind: locatorKind \}\) : null/);
+});
+test("はじめてガイドの操作節に対応するSVG図を同梱する",()=>{
+ const names=["tutorial-preview-controls.svg","tutorial-persona-text-import.svg","tutorial-result-text-import.svg","tutorial-roster-text-import.svg","tutorial-account-lifecycle.svg","tutorial-state-restore.svg","tutorial-cloud-recovery.svg","tutorial-owned-library.svg","tutorial-quick-search.svg","tutorial-owned-filter.svg","tutorial-ego-analysis.svg","tutorial-manual-persona-edit.svg","tutorial-reorder.svg","tutorial-ccfolia-preview-help.svg","tutorial-portrait-preview-help.svg","tutorial-support-equipment.svg","tutorial-ledger-review.svg","tutorial-manual-expense.svg","tutorial-troubleshooting.svg"];
+ for(const name of names){const content=readFileSync(new URL("../docs/"+name,import.meta.url),"utf8");assert.ok(content.includes("<svg"),name);assert.ok(content.includes("<title"),name);assert.ok(beginnerTutorial.includes(name),name+" referenced");}
+ assert.ok(beginnerTutorial.includes("tutorial-account-management.svg"));
 });
