@@ -21,12 +21,14 @@
 "use strict";
 
 /* ==== GENERATED (tools/sync-asset-versions.mjs) ==== */
-const CACHE_NAME = "lbt-ae976b31";
+const CACHE_NAME = "lbt-77ee5b7f";
 const PRECACHE_URLS = [
   "assets/b-type-ui-parity.css?v=eafe7886",
   "assets/b-type-workbench.css?v=e376f9b4",
   "assets/cloud-backup.css?v=e566fbbd",
   "assets/design-system.css?v=7d1a6658",
+  "assets/fonts/corporate-logo-bold-subset.woff2?v=b56fa468",
+  "assets/fonts/corporate-logo-medium-subset.woff2?v=dbbdb67e",
   "assets/inline-effect-glossary.css?v=f14d3776",
   "assets/items.css?v=1465d658",
   "assets/pawn-image-controls.css?v=3f4a1604",
@@ -89,6 +91,7 @@ const PRECACHE_URLS = [
   "js/result-text-import.js?v=dc80c16c",
   "js/roster-resolver.js?v=bb84f9f2",
   "js/share-link.js?v=02313bf8",
+  "js/share-viewer.js?v=dd2eec38",
   "js/state.js?v=0390010d",
   "js/ui.js?v=cec73d70",
   "mobile-preview.html",
