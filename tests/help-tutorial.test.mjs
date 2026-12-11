@@ -13,6 +13,7 @@ const liveSource = readFileSync(new URL("../js/LivePreview.js", import.meta.url)
 const guideCss = readFileSync(new URL("../assets/v56-refinements.css", import.meta.url), "utf8");
 const captureScript = readFileSync(new URL("../tools/ui/capture-tutorial-screenshots.mjs", import.meta.url), "utf8");
 const captureWorkflow = readFileSync(new URL("../.github/workflows/tutorial-screenshot-capture.yml", import.meta.url), "utf8");
+const captureManifest = JSON.parse(readFileSync(new URL("../docs/tutorial-captures/manifest.json", import.meta.url), "utf8"));
 
 test("使い方ページは検索と分類を先頭に置き、最初から巨大なカード群を表示しない", () => {
   assert.ok(appSource.includes('id: "guide-search-input"'));
@@ -150,13 +151,20 @@ test("使い方ガイドはPCとスマートフォンの実画面キャプチャ
     "save-work-state-desktop.webp", "save-work-state-mobile.webp",
     "share-sheet-desktop.webp", "share-sheet-mobile.webp",
     "ccfolia-board-desktop.webp", "ccfolia-board-mobile.webp",
-    "ccfolia-editor-desktop.webp", "ccfolia-editor-mobile.webp"
+    "ccfolia-editor-desktop.webp", "ccfolia-editor-mobile.webp",
+    "ccfolia-preview-closed-desktop.webp", "ccfolia-preview-closed-mobile.webp"
   ];
   for (const name of captures) {
     const bytes = readFileSync(new URL("../docs/tutorial-captures/" + name, import.meta.url));
     assert.ok(bytes.byteLength > 10000, name + " が同梱されている");
   }
   assert.ok(appSource.includes('h("source", { media: "(max-width: 640px)"'));
+  assert.equal(captureManifest.count, 18);
+  assert.equal(captureManifest.files.length, 18);
+  assert.ok(Date.parse(captureManifest.generatedAt) >= Date.parse("2026-12-11T00:00:00Z"));
+  assert.ok(captureManifest.files.includes("ccfolia-preview-closed-desktop.webp"));
+  assert.ok(beginnerTutorial.includes("ccfolia-preview-closed-desktop.webp"));
+  assert.ok(captureWorkflow.includes('contents: read'));
   assert.ok(appSource.includes('secondaryImage: "docs/tutorial-captures/share-sheet-desktop.webp"'));
   assert.match(beginnerTutorial, /スマートフォン版の実画面を見る/);
   assert.match(beginnerTutorial, /tutorial-captures\/share-sheet-mobile\.webp/);

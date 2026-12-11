@@ -81,7 +81,7 @@ jobs:
           original["format"] = "WebP, quality 86"
           original["count"] = len(original["files"])
           (target / "manifest.json").write_text(
-              json.dumps(original, ensure_ascii=False, indent=2) + "\\n",
+              json.dumps(original, ensure_ascii=False, indent=2) + "\n",
               encoding="utf-8",
           )
           if len(original["files"]) != 18:
@@ -89,7 +89,7 @@ jobs:
           PY
 
       # Screenshots are delivered as an artifact. Committed guide images are
-      # reviewed and updated as normal PR file changes, never pushed by the bot.
+      # reviewed and updated as normal PR file changes.
       - name: Upload screenshots and manifest
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f

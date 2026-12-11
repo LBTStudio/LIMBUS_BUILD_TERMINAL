@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-11-10T16:54:22.733Z",
+  "generatedAt": "2026-12-11T14:42:38.000Z",
   "source": "Local LIMBUS BUILD TERMINAL UI rendered by Playwright Chromium",
   "viewportModes": [
     "desktop 1440x1000",
     "mobile 390x844 deviceScaleFactor=2"
   ],
-  "count": 16,
+  "count": 18,
   "files": [
     "account-share-import-desktop.webp",
     "account-share-import-mobile.webp",
@@ -13,6 +13,8 @@
     "ccfolia-board-mobile.webp",
     "ccfolia-editor-desktop.webp",
     "ccfolia-editor-mobile.webp",
+    "ccfolia-preview-closed-desktop.webp",
+    "ccfolia-preview-closed-mobile.webp",
     "persona-import-desktop.webp",
     "persona-import-mobile.webp",
     "result-text-import-desktop.webp",
@@ -24,6 +26,88 @@
     "share-sheet-desktop.webp",
     "share-sheet-mobile.webp"
   ],
+  "captureLayoutDiagnostics": [
+    {
+      "fileBase": "result-text-import-desktop",
+      "scrollTop": 0,
+      "topbar": {
+        "top": 0,
+        "bottom": 48,
+        "height": 48
+      },
+      "focus": {
+        "top": 48,
+        "bottom": 1000,
+        "height": 952
+      },
+      "resultHeader": {
+        "top": 190.58,
+        "bottom": 255.58,
+        "height": 65
+      },
+      "resultNote": null
+    },
+    {
+      "fileBase": "roster-import-desktop",
+      "scrollTop": 0,
+      "topbar": {
+        "top": 0,
+        "bottom": 48,
+        "height": 48
+      },
+      "focus": {
+        "top": 48,
+        "bottom": 1000,
+        "height": 952
+      },
+      "resultHeader": {
+        "top": 190.58,
+        "bottom": 255.58,
+        "height": 65
+      },
+      "resultNote": null
+    },
+    {
+      "fileBase": "result-text-import-mobile",
+      "scrollTop": 423,
+      "topbar": {
+        "top": 0,
+        "bottom": 54,
+        "height": 54
+      },
+      "focus": {
+        "top": 48,
+        "bottom": 844,
+        "height": 796
+      },
+      "resultHeader": {
+        "top": -223.81,
+        "bottom": -82.31,
+        "height": 141.5
+      },
+      "resultNote": null
+    },
+    {
+      "fileBase": "roster-import-mobile",
+      "scrollTop": 423,
+      "topbar": {
+        "top": 0,
+        "bottom": 54,
+        "height": 54
+      },
+      "focus": {
+        "top": 48,
+        "bottom": 844,
+        "height": 796
+      },
+      "resultHeader": {
+        "top": -223.81,
+        "bottom": -82.31,
+        "height": 141.5
+      },
+      "resultNote": null
+    }
+  ],
   "sourceFiles": [
     "account-share-import-desktop.png",
     "account-share-import-mobile.png",
@@ -31,6 +115,8 @@
     "ccfolia-board-mobile.png",
     "ccfolia-editor-desktop.png",
     "ccfolia-editor-mobile.png",
+    "ccfolia-preview-closed-desktop.png",
+    "ccfolia-preview-closed-mobile.png",
     "help-index-desktop.png",
     "help-index-mobile.png",
     "persona-import-desktop.png",
