@@ -67,6 +67,15 @@
 
 </details>
 
+<details>
+<summary>PC版：右側プレビューを閉じた状態</summary>
+
+![右側プレビューを格納したビルド画面](tutorial-captures/ccfolia-preview-closed-desktop.webp)
+
+[スマートフォン版の実画面を見る](tutorial-captures/ccfolia-preview-closed-mobile.webp)
+
+</details>
+
 ## 3. テキスト流し込みは目的別に使い分ける
 
 <details>
