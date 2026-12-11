@@ -183,8 +183,9 @@ test("基本タブの立ち絵プレビューとCCFOLIA右側プレビューは�
   assert.match(captureScript, /\.preview-tabs \.preview-tab/);
 });
 
-test("CCFOLIAガイドの段落区切りはMarkdownの実改行で保持し、エスケープ文字を表示しない", () => {
-  assert.ok(beginnerTutorial.includes("JSONをコピーするときも、別の簡易プレビューへ移動する必要はありません。\n\n右側プレビューは"));
+test("立ち絵とCCFOLIAプレビューの説明は独立した段落で読み分けられる", () => {
+  assert.ok(beginnerTutorial.includes("右側パネルを格納すると、そのパネル全体が閉じます。基本タブ内の立ち絵プレビューを隠す操作とは連動しません。\n\n右側プレビューは"));
+  assert.ok(beginnerTutorial.includes("プレビューを隠す"));
   assert.ok(!beginnerTutorial.includes("\\n\\nこの画面に画像URL"));
 });
 
