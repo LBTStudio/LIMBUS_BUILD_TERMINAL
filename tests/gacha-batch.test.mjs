@@ -904,7 +904,7 @@ test("テーマパック: DBに人格がある項目は所持へ入り、表記�
   assert.equal(next.entries.reduce((n, e) => n + (Number(e.cost?.lp) || 0), 0), pack.lp * 2, "合計は記録と一致");
 });
 
-test("テーマパック: DBに引き当てられない専用項目は所持に入らず通帳だけ残る", () => {
+test("テーマパック: DBに引き当てられない専用項目は取引全体を拒否する", () => {
   const w = loadState(db);
   const pack = gacha.findPack("属せない＆愛することのできない");
   const session = scripted([1]);
@@ -916,15 +916,18 @@ test("テーマパック: DBに引き当てられない専用項目は所持に�
   batch.records[0].item = { kind: "themePack", name: "専用の誰か（DB未収録）", book: "core", page: 999, no: 1 };
   batch.records[0].duplicate = false;
   batch.records[0].grantedShards = 0;
-  const next = w.appReducer(base(), { type: "ADD_DRAW_BATCH", batch });
+  const before = base();
+  const action = { type: "ADD_DRAW_BATCH", batch, ticketSpend: { kind: "pack", pack: pack.name, count: 1 } };
+  const validation = w.LBT_validateDrawBatchApplication(before, action);
 
-  assert.equal(next.roster.personas.length, 0, "解決不能な項目は所持へ入らない");
-  assert.equal(next.roster.egos.length, 0, "E.G.O にも入らない");
-  assert.equal(next.draws.length, 1, "記録は破棄しない");
-  assert.equal(next.entries.length, 1, "支出だけが通帳に残る");
-  assert.ok(next.entries[0].name.includes("特定抽出パック"), "どの項目だったかが名前に残る");
-  assert.ok(next.entries[0].name.includes("専用の誰か"));
-  assert.equal(next.entries[0].cost.lp, pack.lp);
+  assert.equal(validation.ok, false, "所持へ解決できない報酬は確定前に止める");
+  assert.equal(validation.reason, "unresolved-theme-pack-item");
+  const next = w.appReducer(before, action);
+  assert.strictEqual(next, before, "チケット・支出・所持・抽選記録を部分適用しない");
+  assert.equal(next.roster.personas.length, 0);
+  assert.equal(next.roster.egos.length, 0);
+  assert.equal(next.draws.length, 0);
+  assert.equal(next.entries.length, 0);
 });
 
 test("テーマパック: 重複でも1回ぶんを請求し、欠片50は収入に積む", () => {
