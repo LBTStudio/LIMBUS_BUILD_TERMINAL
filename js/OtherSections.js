@@ -3022,7 +3022,7 @@ const GachaTicketsPanel = ({ state, dispatch }) => {
       pay: out.paidBy,
       originScope: request.originScope || null,
       cost: { lp: out.cost.lp || 0, shards: out.cost.shards || 0 },
-      hits: hits.map((hit) => ({ name: hit.name, type: hit.type, no: hit.no, rank: hit.rank, mode: hit.mode, pack: hit.pack, branch: hit.branch })),
+      hits: hits.map((hit) => ({ name: hit.name, type: hit.type, no: hit.no, rank: hit.rank, mode: hit.mode, pack: hit.pack, branch: hit.branch, duplicate: hit.duplicate === true, grantedShards: hit.grantedShards || 0 })),
       commit: out.commit || null,
       resultId
     };
@@ -3049,8 +3049,12 @@ const GachaTicketsPanel = ({ state, dispatch }) => {
     setPending(null);
     const branched = hits.filter((x) => x.branch === "special").length;
     const note = branched ? `（うち特異人格チャンス ${branched}）` : "";
+    /* 既所持項目は欠片50への変換が原典の正規動作だが、黙っていると
+       「チケットだけ消えた」誤解になるので、トーストにまで書く。 */
+    const dupCount = hits.filter((x) => x.duplicate).length;
+    const dupNote = dupCount ? `（うち既所持${dupCount}件は欠片50に変換）` : "";
     const short = stopNote(out);
-    toast(`${hits.length}枚を抽出しました${note}（${out.paidBy === "ticket" ? ticketLabel(out.ticketKind || ticketKind, out.ticketPack || ticketPack) : out.cost.label}）${short ? ` ${short}` : ""}`);
+    toast(`${hits.length}枚を抽出しました${note}${dupNote}（${out.paidBy === "ticket" ? ticketLabel(out.ticketKind || ticketKind, out.ticketPack || ticketPack) : out.cost.label}）${short ? ` ${short}` : ""}`);
   };
 
   /* 途中で止まったときだけ、その理由と残りを書く。
@@ -3082,9 +3086,35 @@ const GachaTicketsPanel = ({ state, dispatch }) => {
       .map(([pack, count]) => ({ kind: "pack", pack, count: Number(count) }))
   ].map((t) => ({ ...t, label: ticketLabel(t.kind, t.pack) }));
 
+  /* 旧不具合（2026-12-08以前: パック抽選で表記ゆれ項目の所持が入らず
+     支払いだけが残る）で未付与になった可能性のある抽出を、封緘済み証明から
+     検出して明示復元できるようにする。黙って自動付与すると「消したはずの
+     所持が勝手に戻る」ように見えるので、候補の表示と復元ボタンに分ける。 */
+  const repairGaps = React.useMemo(
+    () => (window.LBT_drawOwnershipGaps ? window.LBT_drawOwnershipGaps(state) : []),
+    [state]
+  );
+  const repairDraw = () => dispatch({
+    type: "REPAIR_DRAW_OWNERSHIP",
+    adds: repairGaps.map((gap) => gap.type === "ego"
+      ? { type: "ego", no: gap.no, rank: gap.rank }
+      : { type: "persona", no: gap.no, mode: gap.mode })
+  });
+
   return h("div", { className: "gacha-tickets-panel stack-3" },
     h("p", { className: "ledger-note" },
       "抽出全般。ルートごとに通貨で払うか抽出チケットを使うかを選べます。所得は直近のリザルトに帰属します。"),
+    repairGaps.length > 0 && h("div", { className: "gacha-held-tickets" },
+      h("span", { className: "t-label" }, `未付与の抽出記録 ${repairGaps.length}件`),
+      repairGaps.slice(0, 5).map((gap, i) => h("span", {
+        key: `${gap.type}:${gap.mode || gap.rank}:${gap.no}`, className: "gacha-held-ticket"
+      }, `${gap.name}（${gap.pack || "パック名なし"}）`)),
+      h("button", {
+        type: "button", className: "btn btn-sm", disabled: !!pending,
+        onClick: repairDraw, "aria-label": "未付与の抽出を所持へ復元"
+      }, "所持へ復元"),
+      h("span", { className: "ledger-note" },
+        "過去の不具合で支払いだけが記録された抽出があります。復元すると所持に加わります（費用の請求はありません）。")),
     heldTickets.length > 0 && h("div", { className: "gacha-held-tickets" },
       h("span", { className: "t-label" }, "所持の抽出チケット"),
       heldTickets.map((t) => h("span", { key: `${t.kind}:${t.pack || ""}`, className: "gacha-held-ticket" },
@@ -3180,7 +3210,7 @@ const GachaTicketsPanel = ({ state, dispatch }) => {
       h("div", { className: "gacha-result-list" },
         last.hits.map((hit, i) => h("div", { key: `${hitLabel(hit)}-${i}`, className: "gacha-result-row" },
           h("strong", null, hit.name),
-          h("span", { className: "ledger-note" }, `${hitLabel(hit)}${hit.branch === "special" ? "（特異人格チャンス）" : ""}`)))),
+          h("span", { className: "ledger-note" }, `${hitLabel(hit)}${hit.branch === "special" ? "（特異人格チャンス）" : ""}${hit.duplicate ? `（既所持・欠片${hit.grantedShards || 0}に変換）` : ""}`)))),
       h("span", { className: "ledger-note" }, `${last.paidBy === "ticket" ? "チケット使用" : last.cost?.label || "無料"}`),
       stopNote(last) ? h("span", { className: "ledger-note" }, stopNote(last)) : null,
       h("p", { className: "ledger-note" }, "この記録は「記録 > 抽出リスト」にハッシュ鎖つきで残ります。Undo（元に戻す）でも消えません。")
@@ -4552,25 +4582,16 @@ const fingerprint = (hash) => {
   return `${s.slice(0, 8)}…${s.slice(-8)}`;
 };
 
-/* 名前から DB の人格へ引く。パックの項目は pack 内の通し番号しか
-   持ってないので、所持との突き合わせもここを通す。
-   所持は {mode, no} で持つ（名前は持たない）のでキーも mode:no にする。 */
-function personaRefByName(name) {
-  const hit = String(name || "").trim();
-  if (!hit) return null;
-  const normal = (window.DB?.normal_personas || []).find((p) => p.name === hit);
-  if (normal) return { no: Number(normal.no), mode: "n", key: `n:${Number(normal.no)}` };
-  const special = (window.DB?.tokui_personas || []).find((p) => p.name === hit);
-  if (special) return { no: Number(special.no), mode: "t", key: `t:${Number(special.no)}` };
-  return null;
-}
-
 /* テーマパックの項目は、DB に人格データがあるものと無いものが混ざっている。
    無ければ所持には入らない。黙っておくと「払ったのに届いたものがない」
    ように見えるので、理由まで書く。
 
    判定は「今この瞬間の所持」ではなく記録自身（duplicate / item.kind）で行う。
-   所持で判定すると、この抽出で入れたばかりの分まで「所持にある」と出て嘘になる。 */
+   所持で判定すると、この抽出で入れたばかりの分まで「所持にある」と出て嘘になる。
+   照合は所持反映（rosterAddsFromDrawBatch）と同じ window.LBT_personaNoByName /
+   LBT_egoNoByPackEntryName を使う。表示だけ別の照合（完全一致）にすると、
+   空白表記ゆれ項目と E.G.O ページの付与が「DBに人格データ無し」と
+   誤表示されていた（2026-12-12 実測）。 */
 const safeDrawRecord = (record) =>
   record && typeof record === "object" && !Array.isArray(record) ? record : {};
 
@@ -4580,7 +4601,8 @@ const drawRecordNote = (record) => {
   const isPack = safe.kind === "themePack" || safe.item?.kind === "themePack";
   if (!isPack) return "";
   /* duplicate が立っていない = 引いた時点で持っていなかった = 所持へ入った。 */
-  return personaRefByName(safe.item?.name) ? "所持へ追加" : "記録のみ（DBに人格データ無し）";
+  if (window.LBT_personaNoByName?.(safe.item?.name) || window.LBT_egoNoByPackEntryName?.(safe.item?.name)) return "所持へ追加";
+  return "記録のみ（DBに人格データ無し）";
 };
 
 const drawRecordLine = (record) => {

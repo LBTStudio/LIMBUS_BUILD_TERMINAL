@@ -3,7 +3,7 @@ import test from "node:test";
 // Tool source is loaded ONLY to obtain records and to compare final numbers.
 import { readFileSync, writeFileSync } from "node:fs";
 import vm from "node:vm";
-const html = readFileSync("exports/リンバスTRPG_戦術スキル期待値ランキング.html", "utf8");
+const html = readFileSync(new URL("../exports/リンバスTRPG_戦術スキル期待値ランキング.html", import.meta.url), "utf8");
 const script = html.match(/<script>\s*("use strict";[\s\S]*?)<\/script>/)[1];
 const defs = { sort:{type:"select-one",value:"selected"}, critRate:{type:"number",value:"0"}, targetCount:{type:"number",value:"1"}, includePassive:{type:"checkbox",checked:true}, includeEffect:{type:"checkbox",checked:true}, includeExtra:{type:"checkbox",checked:true}, includeConditional:{type:"checkbox",checked:false} };
 const els = new Map();

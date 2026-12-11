@@ -175,7 +175,10 @@
       return { type: "ego", no: item.no, rank: item.rank, name: item.name };
     }
     if (result.kind === "themePack" || item.kind === "themePack") {
-      return { type: "themePack", pack: result.pack, no: item.no, name: item.name };
+      /* duplicate/grantedShards を落とすと、既所持項目を引いた時に
+         「抽出しました」だけが出て人格が増えず、利用者が
+         「チケットだけ消えた」と誤解する（2026-12-12 報告）。 */
+      return { type: "themePack", pack: result.pack, no: item.no, name: item.name, duplicate: !!result.duplicate, grantedShards: result.grantedShards || 0 };
     }
     /* specialPersona は特異人格。画面の hit では mode:"t" で表す。 */
     return { type: "persona", mode: result.kind === "specialPersona" ? "t" : "n", no: item.no, name: item.name };
@@ -390,6 +393,6 @@
     ROUTES, KINDS,
     buildPool, buildPackPool, themePacks, findPack,
     paidCost, estimateTotalCost, paymentShortfall, ticketCount, ticketKindFor, drawN,
-    seededSession, rulesetHash, sealBatch, verifyBatch
+    seededSession, rulesetHash, sealBatch, verifyBatch, hitOf
   };
 })();

@@ -4313,6 +4313,13 @@ function egoNoByPackEntryName(name) {
   return null;
 }
 
+/* 所持の反映と表示・復元で照合が分かれると、付与されたのに
+   「記録のみ」と表示される嘘が生まれる（2026-12-12: 抽出リストの注記が
+   完全一致だけを見て、空白表記ゆれ項目と E.G.O ページの付与を
+   「DBに人格データ無し」と誤表示していた）。同じ解決を窓に出す。 */
+window.LBT_personaNoByName = personaNoByName;
+window.LBT_egoNoByPackEntryName = egoNoByPackEntryName;
+
 /* 封緘済みバッチの records から、所持へ足す形へ落とす。
    記録が正である限りここから復元できる（画面側の state を
    信用しない。「引いたか」を記録側に持たせる必要もない）。 */
@@ -4346,6 +4353,52 @@ function rosterAddsFromDrawBatch(batch) {
   }
   return adds;
 }
+
+/* 旧不具合（2026-12-08以前: 表記ゆれ項目が所持へ入らず支払いだけが残る）で
+   未付与になった可能性のある抽選を、封緘済み証明（draws）から見つける。
+   判定は「今この瞬間の所持」。付与後に自分で削除した項目も候補に上がるが、
+   復元は表示→明示ボタンで行う（黙って直すと「消したはずの所持が勝手に
+   戻る」ように見える）。重複変換（duplicate）は欠片50の補償が効いているので
+   候補に入れない。 */
+function drawOwnershipGaps(state) {
+  const draws = Array.isArray(state?.draws) ? state.draws : [];
+  if (!draws.length) return [];
+  const roster = state?.roster || {};
+  const personas = Array.isArray(roster.personas) ? roster.personas : [];
+  const egos = Array.isArray(roster.egos) ? roster.egos : [];
+  const gaps = [];
+  const seen = new Set();
+  for (const batch of draws) {
+    const commit = String(batch?.commit || batch?.batchHash || "");
+    if (!commit || !Array.isArray(batch?.records)) continue;
+    for (const record of batch.records) {
+      if (!record || record.duplicate) continue;
+      const kind = String(record.kind || record.item?.kind || batch.kind || "");
+      if (kind !== "themePack") continue;
+      const name = String(record.item?.name || "").trim();
+      if (!name) continue;
+      const persona = personaNoByName(name);
+      if (persona) {
+        const key = `persona:${persona.mode}:${persona.no}`;
+        if (seen.has(key)) continue;
+        if (personas.some((p) => p.mode === persona.mode && String(p.no) === String(persona.no))) continue;
+        seen.add(key);
+        gaps.push({ commit, type: "persona", mode: persona.mode, no: persona.no, name, pack: String(record.pack || batch.pack || "") });
+        continue;
+      }
+      const ego = egoNoByPackEntryName(name);
+      if (ego) {
+        const key = `ego:${ego.rank}:${ego.no}`;
+        if (seen.has(key)) continue;
+        if (egos.some((e) => String(e.no) === String(ego.no) && String(e.rank || "") === String(ego.rank))) continue;
+        seen.add(key);
+        gaps.push({ commit, type: "ego", rank: ego.rank, no: ego.no, name, pack: String(record.pack || batch.pack || "") });
+      }
+    }
+  }
+  return gaps;
+}
+window.LBT_drawOwnershipGaps = drawOwnershipGaps;
 
 /* 抽選バッチの経済的な副作用。証明の保存は ADD_DRAW_RECORD と分ける。
    通常履歴にこの副作用だけを1回積み、Undo後には証明だけを再生できるようにする。 */
@@ -5980,6 +6033,30 @@ case "ADD_CUSTOM_ITEM": {
       const proofKey = String(batch.batchHash || batch.commit || "");
       const staged = proofKey ? { ...next, _pendingDrawProofHash: proofKey } : next;
       return appReducer(staged, { type: "ADD_DRAW_RECORD", batch, entry: action.entry });
+    }
+    /* 旧不具合で未付与になった抽選の復元。adds は画面が gaps から作るが、
+       reducer 側でも gaps を再計算して突き合わせる（偽の追加で
+       所持を増やせない）。復元後は所持が入るので gaps が空になり、
+       同じ action は no-op になる（冪等）。 */
+    case "REPAIR_DRAW_OWNERSHIP": {
+      const gaps = drawOwnershipGaps(state);
+      if (!gaps.length) return state;
+      const gapKeys = new Set(gaps.map((gap) => gap.type === "ego"
+        ? `ego:${gap.rank}:${gap.no}`
+        : `persona:${gap.mode}:${gap.no}`));
+      const adds = (Array.isArray(action.adds) ? action.adds : [])
+        .filter((add) => add && gapKeys.has(add.type === "ego"
+          ? `ego:${String(add.rank || "")}:${String(add.no)}`
+          : `persona:${add.mode === "t" ? "t" : "n"}:${String(add.no)}`))
+        .map((add) => add.type === "ego"
+          ? { type: "ego", no: add.no, rank: add.rank, cost: { lp: 0, shards: 0 } }
+          : { type: "persona", no: add.no, mode: add.mode === "t" ? "t" : "n", cost: { lp: 0, shards: 0 } });
+      if (!adds.length) return state;
+      /* 復元は過去抽選の後始末なので、初期人格チケットの自動消費は行わない。 */
+      return applyRosterAdds(state, adds, {
+        resultId: action.resultId === undefined ? latestResultId(state) : action.resultId,
+        skipInitialTicketConsumption: true
+      });
     }
     /* ---- Support ---- */
     /* Buildから直接選んだサポートは、無料の初期選択／直接取得として所持へ写して装備する。
