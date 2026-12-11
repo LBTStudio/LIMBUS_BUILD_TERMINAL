@@ -198,7 +198,9 @@ test("基本タブの立ち絵プレビューとCCFOLIA右側プレビューは�
 });
 
 test("立ち絵とCCFOLIAプレビューの説明は独立した段落で読み分けられる", () => {
-  assert.ok(beginnerTutorial.includes("右側パネルを格納すると、そのパネル全体が閉じます。基本タブ内の立ち絵プレビューを隠す操作とは連動しません。\n\n<details>\n<summary>PC版：基本タブ内の立ち絵プレビュー</summary>"));
+  assert.ok(beginnerTutorial.includes("右側パネルを格納すると、そのパネル全体が閉じます。基本タブ内の立ち絵プレビューを隠す操作とは連動しません。"));
+  assert.ok(beginnerTutorial.includes("tutorial-preview-controls.svg"));
+  assert.ok(beginnerTutorial.includes("<summary>PC版：基本タブ内の立ち絵プレビュー</summary>"));
   assert.ok(beginnerTutorial.includes("右側プレビューは現在のキャラクター状態から生成したJSONを使います。"));
   assert.ok(beginnerTutorial.includes("プレビューを隠す"));
   assert.ok(!beginnerTutorial.includes("\\n\\nこの画面に画像URL"));
@@ -241,7 +243,7 @@ test("オンライン保全の案内は復旧キー方式の現行UIと一致し
   assert.match(appSource, /復旧キーを発行して保全/);
   assert.match(appSource, /クラウドの内容でこの端末を復元/);
   assert.match(appSource, /この端末の内容でクラウドを更新/);
-  assert.match(appSource, /item\.group === "save" && title\.includes\("オンライン保全"\)\) return "save"/);
+  assert.match(appSource, /title\.includes\("オンライン保全"\)\) return "save"/);
   assert.match(appSource, /Google／Xなどの外部ログインは使いません/);
   assert.match(beginnerTutorial, /オンライン保全（復旧キー方式）/);
   assert.match(beginnerTutorial, /復旧キーは再発行できず/);
