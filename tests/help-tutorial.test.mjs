@@ -245,7 +245,7 @@ test("初心者向けMarkdownには実際のSVGフローチャートを埋め込
   assert.ok(beginnerTutorial.includes("tutorial-captures/persona-import-desktop.webp"));
   assert.ok(beginnerTutorial.includes("tutorial-captures/result-text-import-desktop.webp"));
   assert.ok(beginnerTutorial.includes("tutorial-captures/roster-import-desktop.webp"));
-  assert.match(beginnerTutorial, /!\[保存、バックアップ、所持ライブラリ、共有の違い\]\(tutorial-save-share\.svg\)/);
+  assert.match(beginnerTutorial, /!\[自動保存・作業状態・所持ライブラリ・オンライン保全・共有・CCFOLIA出力の違い\]\(tutorial-save-share\.svg\)/);
   for (const diagram of tutorialDiagrams) {
     assert.ok(diagram.source.includes("<svg "), diagram.name + " はSVG図である");
     assert.ok(diagram.source.includes("<title"), diagram.name + " にタイトルがある");
