@@ -52,12 +52,17 @@ function stateWithPackTicket(context, options = {}) {
     supports: [],
     spirits: []
   };
-  return w.LBT_normalizeStateShape({
+  /* Reducer の確定経路へ、既存リザルトIDを持つ実状態を直接渡す。
+     normalizer による移行ではなく、現在の状態からの一取引を検証する。 */
+  return {
+    ...JSON.parse(JSON.stringify(w.INIT_STATE)),
     roster,
     results: [{
       id: "res-theme-pack",
       name: "テーマパック報酬",
       date: "2026-12-12",
+      createdAt: 1797033600000,
+      updatedAt: 1797033600000,
       income: {
         lp: 0,
         shards: 0,
@@ -70,7 +75,7 @@ function stateWithPackTicket(context, options = {}) {
     inventory: [],
     draws: [],
     gachaLog: []
-  });
+  };
 }
 
 function prepareTicketDraw(context, state, seed) {
