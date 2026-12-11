@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-11T14:42:38.000Z",
+  "generatedAt": "2026-12-11T14:55:33.422Z",
   "source": "Local LIMBUS BUILD TERMINAL UI rendered by Playwright Chromium",
   "viewportModes": [
     "desktop 1440x1000",
     "mobile 390x844 deviceScaleFactor=2"
   ],
-  "count": 18,
+  "count": 20,
   "files": [
     "account-share-import-desktop.webp",
     "account-share-import-mobile.webp",
@@ -17,6 +17,8 @@
     "ccfolia-preview-closed-mobile.webp",
     "persona-import-desktop.webp",
     "persona-import-mobile.webp",
+    "portrait-preview-desktop.webp",
+    "portrait-preview-mobile.webp",
     "result-text-import-desktop.webp",
     "result-text-import-mobile.webp",
     "roster-import-desktop.webp",
@@ -121,6 +123,8 @@
     "help-index-mobile.png",
     "persona-import-desktop.png",
     "persona-import-mobile.png",
+    "portrait-preview-desktop.png",
+    "portrait-preview-mobile.png",
     "result-text-import-desktop.png",
     "result-text-import-mobile.png",
     "roster-import-desktop.png",

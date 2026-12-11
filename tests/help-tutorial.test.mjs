@@ -152,18 +152,21 @@ test("使い方ガイドはPCとスマートフォンの実画面キャプチャ
     "share-sheet-desktop.webp", "share-sheet-mobile.webp",
     "ccfolia-board-desktop.webp", "ccfolia-board-mobile.webp",
     "ccfolia-editor-desktop.webp", "ccfolia-editor-mobile.webp",
-    "ccfolia-preview-closed-desktop.webp", "ccfolia-preview-closed-mobile.webp"
+    "ccfolia-preview-closed-desktop.webp", "ccfolia-preview-closed-mobile.webp",
+    "portrait-preview-desktop.webp", "portrait-preview-mobile.webp"
   ];
   for (const name of captures) {
     const bytes = readFileSync(new URL("../docs/tutorial-captures/" + name, import.meta.url));
     assert.ok(bytes.byteLength > 10000, name + " が同梱されている");
   }
   assert.ok(appSource.includes('h("source", { media: "(max-width: 640px)"'));
-  assert.equal(captureManifest.count, 18);
-  assert.equal(captureManifest.files.length, 18);
+  assert.equal(captureManifest.count, 20);
+  assert.equal(captureManifest.files.length, 20);
   assert.ok(Date.parse(captureManifest.generatedAt) >= Date.parse("2026-12-11T00:00:00Z"));
   assert.ok(captureManifest.files.includes("ccfolia-preview-closed-desktop.webp"));
+  assert.ok(captureManifest.files.includes("portrait-preview-desktop.webp"));
   assert.ok(beginnerTutorial.includes("ccfolia-preview-closed-desktop.webp"));
+  assert.ok(beginnerTutorial.includes("portrait-preview-desktop.webp"));
   assert.ok(captureWorkflow.includes('contents: read'));
   assert.ok(appSource.includes('secondaryImage: "docs/tutorial-captures/share-sheet-desktop.webp"'));
   assert.match(beginnerTutorial, /スマートフォン版の実画面を見る/);
@@ -177,6 +180,9 @@ test("基本タブの立ち絵プレビューとCCFOLIA右側プレビューは�
   assert.ok(appSource.includes("CCFOLIAの駒プレビューを確認する"));
   assert.match(beginnerTutorial, /## 2\. 立ち絵プレビューとCCFOLIAプレビューを使い分ける/);
   assert.match(beginnerTutorial, /基本画面の「駒の画像設定」に基本画像・差分のプレビューが表示されます/);
+  assert.match(beginnerTutorial, /tutorial-captures\/portrait-preview-desktop\.webp/);
+  assert.match(captureScript, /基本タブの立ち絵プレビュー/);
+  assert.match(captureScript, /piece-url-preview-featured img/);
   assert.match(beginnerTutorial, /プレビューを隠す/);
   assert.match(beginnerTutorial, /プレビューを表示/);
   assert.match(beginnerTutorial, /基本タブ内の立ち絵プレビューと、右側パネルのCCFOLIAプレビューは別々に開閉できます/);
@@ -192,7 +198,8 @@ test("基本タブの立ち絵プレビューとCCFOLIA右側プレビューは�
 });
 
 test("立ち絵とCCFOLIAプレビューの説明は独立した段落で読み分けられる", () => {
-  assert.ok(beginnerTutorial.includes("右側パネルを格納すると、そのパネル全体が閉じます。基本タブ内の立ち絵プレビューを隠す操作とは連動しません。\n\n右側プレビューは"));
+  assert.ok(beginnerTutorial.includes("右側パネルを格納すると、そのパネル全体が閉じます。基本タブ内の立ち絵プレビューを隠す操作とは連動しません。\n\n<details>\n<summary>PC版：基本タブ内の立ち絵プレビュー</summary>"));
+  assert.ok(beginnerTutorial.includes("右側プレビューは現在のキャラクター状態から生成したJSONを使います。"));
   assert.ok(beginnerTutorial.includes("プレビューを隠す"));
   assert.ok(!beginnerTutorial.includes("\\n\\nこの画面に画像URL"));
 });
@@ -280,7 +287,7 @@ test("使い方画面の初期表示をPC／スマホで記録し、QA画像を�
   assert.ok(captureScript.includes('await clickNav(page, "使い方")'));
   assert.ok(captureScript.includes('"help-index-" + mode + ".png"'));
   assert.ok(captureWorkflow.includes('if png.stem.startswith("help-index-"):'));
-  assert.ok(captureWorkflow.includes('Expected 18 WebP screenshots'));
+  assert.ok(captureWorkflow.includes('Expected 20 WebP screenshots'));
   assert.ok(captureWorkflow.includes("permissions:\n  contents: read"));
   assert.ok(!captureWorkflow.includes("git push origin"));
   assert.ok(!captureWorkflow.includes("github-actions[bot]"),
