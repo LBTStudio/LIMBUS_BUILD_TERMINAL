@@ -226,6 +226,7 @@ test("オンライン保全の案内は復旧キー方式の現行UIと一致し
   assert.match(appSource, /復旧キーを発行して保全/);
   assert.match(appSource, /クラウドの内容でこの端末を復元/);
   assert.match(appSource, /この端末の内容でクラウドを更新/);
+  assert.match(appSource, /item\.group === "save" && title\.includes\("オンライン保全"\)\) return "save"/);
   assert.match(appSource, /Google／Xなどの外部ログインは使いません/);
   assert.match(beginnerTutorial, /オンライン保全（復旧キー方式）/);
   assert.match(beginnerTutorial, /復旧キーは再発行できず/);
