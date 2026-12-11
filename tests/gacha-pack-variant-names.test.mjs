@@ -110,18 +110,19 @@ test("重複フラグは表記ゆれを潰して所持名と照合される（st
   assert.equal((after?.income?.shards || 0) - (initial?.income?.shards || 0), 50, "欠片50の補償が入る");
 });
 
-test("完全一致が優先され、曖昧な正規化衝突では解決しない", () => {
-  const personaNoByName = (name) => {
-    const context2 = context;
-    return context2.window.LBT_personaNoByName ? context2.window.LBT_personaNoByName(name) : null;
-  };
-  // LBT_personaNoByName が露出されていない場合は reducer 経由の挙動で代替確認する
-  const unknown = reducer(freshState(), {
+test("所持へ解決できない未所持のパック報酬は消費前に取引を拒否する", () => {
+  const before = freshState();
+  const transaction = {
     type: "APPLY_DRAW_BATCH",
     resultId: "res-initial",
-    batch: packBatch("p20-unknown", "存在しない専用人格")
-  });
-  assert.equal(unknown.roster.personas.length, 0, "DB に無い専用人格は所持へ入らない");
-  const expense = unknown.entries.filter((e) => e.kind === "expense");
-  assert.equal(expense.length, 1, "DB に無い項目は支出だけが記録される（設計どおり）");
+    batch: packBatch("p20-unknown", "存在しない専用人格"),
+    ticketSpend: { kind: "pack", pack: "テストパック", count: 1 }
+  };
+  const validation = context.window.LBT_validateDrawBatchApplication(before, transaction);
+  assert.equal(validation.ok, false);
+  assert.equal(validation.reason, "unresolved-theme-pack-item");
+  const after = reducer(before, transaction);
+  assert.strictEqual(after, before, "報酬を所持へ入れられない取引は丸ごと拒否する");
+  assert.equal(after.roster.personas.length, 0);
+  assert.equal(after.entries.length, 0, "チケット・LPの支出を残さない");
 });
