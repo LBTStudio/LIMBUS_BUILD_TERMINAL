@@ -916,14 +916,31 @@ test("テーマパック: DBに引き当てられない専用項目は取引全�
   batch.records[0].item = { kind: "themePack", name: "専用の誰か（DB未収録）", book: "core", page: 999, no: 1 };
   batch.records[0].duplicate = false;
   batch.records[0].grantedShards = 0;
-  const before = base();
-  const action = { type: "ADD_DRAW_BATCH", batch, ticketSpend: { kind: "pack", pack: pack.name, count: 1 } };
+  batch.ruleset = "core-ticket";
+  batch.records[0].method = "ticket";
+  batch.records[0].cost = { lp: 0, shards: 0 };
+  const before = {
+    ...base(),
+    results: [{
+      id: "unresolved-pack-ticket-result",
+      name: "テーマパック券の検査",
+      income: { lp: 0, shards: 0, tickets: { persona: 0, ego: 0, choice: 0, pack: { [pack.name]: 1 } } }
+    }]
+  };
+  const action = {
+    type: "ADD_DRAW_BATCH",
+    batch,
+    resultId: "unresolved-pack-ticket-result",
+    ticketSpend: { kind: "pack", pack: pack.name, count: 1 }
+  };
   const validation = w.LBT_validateDrawBatchApplication(before, action);
 
   assert.equal(validation.ok, false, "所持へ解決できない報酬は確定前に止める");
   assert.equal(validation.reason, "unresolved-theme-pack-item");
   const next = w.appReducer(before, action);
   assert.strictEqual(next, before, "チケット・支出・所持・抽選記録を部分適用しない");
+  assert.equal(w.LBT_computeTicketBalance(next.results, next.entries).pack[pack.name], 1,
+    "確定を拒否したのでチケットは残る");
   assert.equal(next.roster.personas.length, 0);
   assert.equal(next.roster.egos.length, 0);
   assert.equal(next.draws.length, 0);
