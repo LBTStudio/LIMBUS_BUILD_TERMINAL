@@ -64,7 +64,7 @@ jobs:
           pngs = sorted(source.glob("*.png"))
           for png in pngs:
               # Keep the help-index screenshots in the expiring QA Artifact only.
-              # The public guide includes 18 focused screenshots across desktop and mobile.
+              # The public guide includes 20 focused screenshots across desktop and mobile.
               if png.stem.startswith("help-index-"):
                   continue
               with Image.open(png) as im:
@@ -84,8 +84,8 @@ jobs:
               json.dumps(original, ensure_ascii=False, indent=2) + "\n",
               encoding="utf-8",
           )
-          if len(original["files"]) != 18:
-              raise SystemExit("Expected 18 WebP screenshots, got " + str(len(original["files"])))
+          if len(original["files"]) != 20:
+              raise SystemExit("Expected 20 WebP screenshots, got " + str(len(original["files"])) )
           PY
 
       # Screenshots are delivered as an artifact. Committed guide images are
