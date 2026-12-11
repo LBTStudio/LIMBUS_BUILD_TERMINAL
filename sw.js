@@ -21,17 +21,12 @@
 "use strict";
 
 /* ==== GENERATED (tools/sync-asset-versions.mjs) ==== */
-const CACHE_NAME = "lbt-8d1febd1";
+const CACHE_NAME = "lbt-ae976b31";
 const PRECACHE_URLS = [
-  "index.html",
-  "share.html",
-  "mobile-preview.html",
   "assets/b-type-ui-parity.css?v=eafe7886",
   "assets/b-type-workbench.css?v=e376f9b4",
   "assets/cloud-backup.css?v=e566fbbd",
   "assets/design-system.css?v=7d1a6658",
-  "assets/fonts/corporate-logo-bold-subset.woff2?v=b56fa468",
-  "assets/fonts/corporate-logo-medium-subset.woff2?v=dbbdb67e",
   "assets/inline-effect-glossary.css?v=f14d3776",
   "assets/items.css?v=1465d658",
   "assets/pawn-image-controls.css?v=3f4a1604",
@@ -61,7 +56,8 @@ const PRECACHE_URLS = [
   "data/items.json?v=b185394a",
   "data/provenance/persona-origins.json?v=29d99df2",
   "data/special-items.json?v=aaa21cfb",
-  "js/App.js?v=3483ce3a",
+  "index.html",
+  "js/App.js?v=86d228f3",
   "js/DataQuality.js?v=a8365c72",
   "js/InlineEffectGlossary.js?v=b6e306c8",
   "js/ItemCodex.js?v=3c394422",
@@ -93,9 +89,10 @@ const PRECACHE_URLS = [
   "js/result-text-import.js?v=dc80c16c",
   "js/roster-resolver.js?v=bb84f9f2",
   "js/share-link.js?v=02313bf8",
-  "js/share-viewer.js?v=dd2eec38",
   "js/state.js?v=0390010d",
   "js/ui.js?v=cec73d70",
+  "mobile-preview.html",
+  "share.html",
   "vendor/react-dom.min.js?v=35f4f974",
   "vendor/react.min.js?v=d949f1c3",
 ];

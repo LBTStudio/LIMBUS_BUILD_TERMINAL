@@ -84,6 +84,741 @@ const GUIDE_FLOWS = {
   }
 };
 
+const GUIDE_ITEM_FLOW_KINDS = {
+  "駒整形で基本情報を設定する": "basicSettings",
+  "CCFOLIAの駒プレビューを確認する": "ccfoliaPreview",
+  "人格を装備する": "equipPersona",
+  "公式人格を手動編集して所持ビルドに保存する": "manualPersona",
+  "E.G.Oをランク枠に装備・解析する": "egoAnalysis",
+  "オリジナルE.G.Oを作成する": "createEgo",
+  "未所持の候補はショップで探す": "ownedCandidates",
+  "戦術スキルを確認・編集する": "tacticalSkills",
+  "パッシブとサポートを確認・編集する": "passivesSupport",
+  "精神・強化を確認・編集する": "spiritEnhancements",
+  "カスタム代入式と組込式を編集する": "formulas",
+  "表示・出力順を変更する": "reorder",
+  "プレビューとJSON出力を確認する": "previewJson",
+  "変更を戻す・やり直す": "undoRedo",
+  "クイック検索で画面や候補を探す": "quickSearch",
+  "所持ライブラリを保存する": "ownedLibrary",
+  "作業状態を保存・復元する": "stateRestore",
+  "オンライン保全・別端末への復元": "cloudRecovery",
+  "人格データを文章から取り込む": "personaTextImport",
+  "リザルト／購入履歴を文章から取り込む": "resultTextImport",
+  "硝子窓のキャラクターURLから取り込む": "accountUrlImport",
+  "所持人格の一覧をまとめて取り込む": "rosterTextImport",
+  "キャラクター（アカウント）を選ぶ・作る": "chooseAccount",
+  "アカウントを編集・切替・削除する": "manageAccount",
+  "リザルトと収支を確認する": "ledgerReview",
+  "手動の支出・消耗を記録する": "manualExpense",
+  "共有シートと保存ファイルを使い分ける": "shareData"
+};
+
+Object.assign(GUIDE_FLOWS, {
+  "basicSettings": {
+    "title": "基本情報を整える",
+    "note": "基本タブの立ち絵登録とCCFOLIAへの画像アップロードは別操作です。",
+    "nodes": [
+      {
+        "step": "01",
+        "title": "ビルド → 基本",
+        "body": "名前・PL名・行動順・駒色を設定"
+      },
+      {
+        "step": "02",
+        "title": "立ち絵URL・差分を編集",
+        "body": "URLを1行ずつ登録して閉じる"
+      },
+      {
+        "step": "03",
+        "title": "画像プレビューを確認",
+        "body": "基本画像と差分を確認して調整"
+      }
+    ]
+  },
+  "ccfoliaPreview": {
+    "title": "CCFOLIA表示を確認する",
+    "note": "基本タブの立ち絵プレビューと右側のCCFOLIAプレビューは別機能です。",
+    "nodes": [
+      {
+        "step": "01",
+        "title": "右側プレビューを開く",
+        "body": "PCは右端、スマートフォンは上部の目のボタン"
+      },
+      {
+        "step": "02",
+        "title": "「駒」タブを選ぶ",
+        "body": "現在の出力内容を表示"
+      },
+      {
+        "step": "03",
+        "title": "盤面／編集画面を切替",
+        "body": "両方の表示例を確認"
+      },
+      {
+        "step": "04",
+        "title": "JSONタブを確認",
+        "body": "コピー前に出力内容と除外設定を点検"
+      }
+    ]
+  },
+  "equipPersona": {
+    "title": "人格を選んで装備する",
+    "note": "1回目は詳細表示、同じカードの2回目の選択で装備します。",
+    "nodes": [
+      {
+        "step": "01",
+        "title": "ビルド → 人格",
+        "body": "人格一覧を開く"
+      },
+      {
+        "step": "02",
+        "title": "候補カードを1回選ぶ",
+        "body": "能力・説明を詳細欄で確認"
+      },
+      {
+        "step": "03",
+        "title": "同じカードを再選択",
+        "body": "選択中の人格を装備"
+      },
+      {
+        "step": "04",
+        "title": "装備結果を確認",
+        "body": "HP・SAN・耐性・パッシブ・スキル"
+      }
+    ]
+  },
+  "manualPersona": {
+    "title": "公式人格の編集を保存する",
+    "note": "編集モードの終了と所持ビルドへの保存は別操作です。",
+    "nodes": [
+      {
+        "step": "01",
+        "title": "人格を装備",
+        "body": "対象の公式人格をビルドへ装備"
+      },
+      {
+        "step": "02",
+        "title": "手動編集を開始",
+        "body": "「◈ 同期化して手動編集」"
+      },
+      {
+        "step": "03",
+        "title": "編集を終了",
+        "body": "「✓ 編集を終了（内容は保持）」"
+      },
+      {
+        "step": "04",
+        "title": "装備解除して保存",
+        "body": "確認画面でOK（所持人格へ保存）"
+      }
+    ]
+  },
+  "egoAnalysis": {
+    "title": "E.G.Oを装備・解析する",
+    "note": "解析開始には必要な自我の欠片が必要です。",
+    "nodes": [
+      {
+        "step": "01",
+        "title": "ビルド → E.G.O",
+        "body": "装備するランク枠を選ぶ"
+      },
+      {
+        "step": "02",
+        "title": "装備済み枠を選択",
+        "body": "右側の簡易詳細を開く"
+      },
+      {
+        "step": "03",
+        "title": "解析を開始",
+        "body": "必要な欠片を確認して編集へ"
+      },
+      {
+        "step": "04",
+        "title": "解析を終了",
+        "body": "内容を保持して解析モードを閉じる"
+      }
+    ]
+  },
+  "createEgo": {
+    "title": "オリジナルE.G.Oを作成する",
+    "note": "枠が埋まっている場合は置き換えるかどうかを確認します。",
+    "nodes": [
+      {
+        "step": "01",
+        "title": "ビルド → E.G.O",
+        "body": "「E.G.Oを新規作成」"
+      },
+      {
+        "step": "02",
+        "title": "名前と作成ランク",
+        "body": "作成先のランクを決める"
+      },
+      {
+        "step": "03",
+        "title": "作成して枠を選ぶ",
+        "body": "既存枠の置き換え確認に注意"
+      },
+      {
+        "step": "04",
+        "title": "解析を開始して編集",
+        "body": "効果・ダイス等を編集し、解析を終了"
+      }
+    ]
+  },
+  "ownedCandidates": {
+    "title": "未所持候補を表示する",
+    "note": "ビルド側の候補一覧は初期状態で「所持のみ」です。",
+    "nodes": [
+      {
+        "step": "01",
+        "title": "対象タブを開く",
+        "body": "ビルド → サポート／精神など"
+      },
+      {
+        "step": "02",
+        "title": "表示範囲を切り替える",
+        "body": "「未所持も表示（全体から選ぶ）」"
+      },
+      {
+        "step": "03",
+        "title": "候補の詳細を確認",
+        "body": "名前・効果・入手条件を確認"
+      },
+      {
+        "step": "04",
+        "title": "必要ならショップで入手",
+        "body": "購入後にビルドへ戻って装備"
+      }
+    ]
+  },
+  "tacticalSkills": {
+    "title": "戦術スキルを編集する",
+    "note": "スキルの効果・種別・範囲・ダイスは項目ごとに確認します。",
+    "nodes": [
+      {
+        "step": "01",
+        "title": "ビルド → スキル",
+        "body": "編集するスキル枠を選ぶ"
+      },
+      {
+        "step": "02",
+        "title": "基本情報を整える",
+        "body": "オーダー・名称・種別・大罪・範囲"
+      },
+      {
+        "step": "03",
+        "title": "効果とダイスを編集",
+        "body": "効果文・ダイス数・ダイス値を入力"
+      },
+      {
+        "step": "04",
+        "title": "変動設定を確認",
+        "body": "d値・d数はスキル全体／各ダイスで設定"
+      }
+    ]
+  },
+  "passivesSupport": {
+    "title": "パッシブとサポートを編集する",
+    "note": "人格パッシブの編集とサポートパッシブの装備は別操作です。",
+    "nodes": [
+      {
+        "step": "01",
+        "title": "人格パッシブを編集",
+        "body": "人格タブで「◈ 同期化して手動編集」"
+      },
+      {
+        "step": "02",
+        "title": "サポート枠を編集",
+        "body": "対象枠の「この枠を編集」"
+      },
+      {
+        "step": "03",
+        "title": "候補を選び詳細を確認",
+        "body": "カードを選び効果と装備先を確認"
+      },
+      {
+        "step": "04",
+        "title": "装備を確定",
+        "body": "通常スロット等の装備ボタンか再タップ"
+      }
+    ]
+  },
+  "spiritEnhancements": {
+    "title": "精神と強化を編集する",
+    "note": "該当する項目だけを編集し、不要な欄は空欄のままにします。",
+    "nodes": [
+      {
+        "step": "01",
+        "title": "ビルド → 精神",
+        "body": "混乱時の挙動などを確認"
+      },
+      {
+        "step": "02",
+        "title": "ビルド → 強化",
+        "body": "身体強化と特殊強化を確認"
+      },
+      {
+        "step": "03",
+        "title": "必要な項目を編集",
+        "body": "該当する内容だけ入力"
+      },
+      {
+        "step": "04",
+        "title": "不要な項目は空欄",
+        "body": "対象外の効果を追加しない"
+      }
+    ]
+  },
+  "formulas": {
+    "title": "代入式を編集する",
+    "note": "カスタム代入式は装備中の人格ごとに保存されます。",
+    "nodes": [
+      {
+        "step": "01",
+        "title": "対象人格を装備",
+        "body": "編集する人格を先に選ぶ"
+      },
+      {
+        "step": "02",
+        "title": "ビルド → 基本 → 代入式",
+        "body": "カスタム代入式の編集欄を開く"
+      },
+      {
+        "step": "03",
+        "title": "式を追加・変更",
+        "body": "対象人格で使う式を編集"
+      },
+      {
+        "step": "04",
+        "title": "組込式は詳細設定",
+        "body": "MT／DM／DT／MDT／QB等を調整"
+      }
+    ]
+  },
+  "reorder": {
+    "title": "表示順を並べ替える",
+    "note": "メモとチャットパレットはプレビュー側で並べ替えます。",
+    "nodes": [
+      {
+        "step": "01",
+        "title": "対象一覧を開く",
+        "body": "スキル／基本のST・ラベル／プレビュー"
+      },
+      {
+        "step": "02",
+        "title": "⋮⋮グリップをつかむ",
+        "body": "PCはドラッグ、スマホは長押し"
+      },
+      {
+        "step": "03",
+        "title": "目的の位置へ移動",
+        "body": "移動先で離す"
+      },
+      {
+        "step": "04",
+        "title": "順序を確認",
+        "body": "矢印／▲▼も使い、プレビューで確認"
+      }
+    ]
+  },
+  "previewJson": {
+    "title": "プレビューとJSONを確認する",
+    "note": "コピー前に出力対象と除外設定が意図どおりか確認します。",
+    "nodes": [
+      {
+        "step": "01",
+        "title": "プレビューを開く",
+        "body": "PCは右端、スマホは目のボタン"
+      },
+      {
+        "step": "02",
+        "title": "必要なタブを確認",
+        "body": "メモ・チャットパレット・駒・JSON"
+      },
+      {
+        "step": "03",
+        "title": "出力対象を点検",
+        "body": "除外設定や表示順を確認"
+      },
+      {
+        "step": "04",
+        "title": "JSONをコピー／出力",
+        "body": "セッション用データとして取り出す"
+      }
+    ]
+  },
+  "undoRedo": {
+    "title": "変更を戻す・やり直す",
+    "note": "入力欄にカーソルがある間は文字入力の取り消しが優先されます。",
+    "nodes": [
+      {
+        "step": "01",
+        "title": "変更を加える",
+        "body": "入力や並べ替えなどを行う"
+      },
+      {
+        "step": "02",
+        "title": "元に戻す",
+        "body": "上部の戻す矢印／入力欄外でCtrl+Z"
+      },
+      {
+        "step": "03",
+        "title": "やり直す",
+        "body": "上部の矢印／Ctrl+Shift+Z／Ctrl+Y"
+      },
+      {
+        "step": "04",
+        "title": "入力欄では注意",
+        "body": "文字入力とアプリ全体のUndoは別"
+      }
+    ]
+  },
+  "quickSearch": {
+    "title": "クイック検索を使う",
+    "note": "画面・操作・人格・E.G.O・アイテム候補を横断して検索します。",
+    "nodes": [
+      {
+        "step": "01",
+        "title": "検索を開く",
+        "body": "PC Ctrl+K／Mac ⌘K／スマホは検索ボタン"
+      },
+      {
+        "step": "02",
+        "title": "目的や名前を入力",
+        "body": "画面名・ボタン名・候補名で検索"
+      },
+      {
+        "step": "03",
+        "title": "検索結果を選ぶ",
+        "body": "該当する操作や候補を開く"
+      },
+      {
+        "step": "04",
+        "title": "必要なら絞り込む",
+        "body": "一覧ごとの専用フィルターも使う"
+      }
+    ]
+  },
+  "ownedLibrary": {
+    "title": "所持ライブラリを保存する",
+    "note": "作業状態ファイルとは別に所持データ・保存ビルド・お気に入り・履歴を引き継ぎます。",
+    "nodes": [
+      {
+        "step": "01",
+        "title": "記録タブを開く",
+        "body": "所持データと保存済みビルドを確認"
+      },
+      {
+        "step": "02",
+        "title": "所持ライブラリを保存",
+        "body": "PCはアーカイブ、狭い画面は操作・保存"
+      },
+      {
+        "step": "03",
+        "title": "JSONファイルを保管",
+        "body": "別端末へファイルを移動"
+      },
+      {
+        "step": "04",
+        "title": "新しい端末で読み込む",
+        "body": "所持ライブラリ・お気に入り・履歴の範囲を確認"
+      }
+    ]
+  },
+  "stateRestore": {
+    "title": "作業状態を保存・復元する",
+    "note": "読み込み時に選択したカテゴリは現在のデータを上書きします。",
+    "nodes": [
+      {
+        "step": "01",
+        "title": "現在の作業状態を保存",
+        "body": "操作・保存からJSONを書き出す"
+      },
+      {
+        "step": "02",
+        "title": "別端末で読み込む",
+        "body": "保存データを読み込むからJSONを選ぶ"
+      },
+      {
+        "step": "03",
+        "title": "適用範囲を確認",
+        "body": "対象カテゴリと上書き範囲を点検"
+      },
+      {
+        "step": "04",
+        "title": "必要なカテゴリだけ反映",
+        "body": "残す項目はチェックを外して適用"
+      }
+    ]
+  },
+  "cloudRecovery": {
+    "title": "オンライン保全・別端末への復元",
+    "note": "復旧キーは再発行できません。JSONバックアップも別に保管します。",
+    "nodes": [
+      {
+        "step": "01",
+        "title": "元端末で保全を開始",
+        "body": "アカウント管理 → オンライン保全"
+      },
+      {
+        "step": "02",
+        "title": "キーを安全に保管",
+        "body": "復旧キーをダウンロードし端末外へ退避"
+      },
+      {
+        "step": "03",
+        "title": "新しい端末で照合",
+        "body": "アカウント数・内容・差分を確認"
+      },
+      {
+        "step": "04",
+        "title": "反映方向を選択",
+        "body": "クラウド→端末／端末→クラウド"
+      }
+    ]
+  },
+  "personaTextImport": {
+    "title": "人格データを文章から取り込む",
+    "note": "LBT共有リンクから移せるのは人格本体で、サポート・E.G.O・所持情報は対象外です。",
+    "nodes": [
+      {
+        "step": "01",
+        "title": "ビルド → 人格",
+        "body": "「テキスト流し込み反映」を開く"
+      },
+      {
+        "step": "02",
+        "title": "入力方法を選択",
+        "body": "分割入力／一括文章／硝子窓URL／LBT共有リンク"
+      },
+      {
+        "step": "03",
+        "title": "解析結果を確認",
+        "body": "能力・スキル・不足・エラーを点検"
+      },
+      {
+        "step": "04",
+        "title": "反映先を決めて確定",
+        "body": "同期または新規作成を選ぶ"
+      }
+    ]
+  },
+  "resultTextImport": {
+    "title": "報酬・購入履歴を取り込む",
+    "note": "読み取り結果を確認し、不要な支出のチェックを外してから確定します。",
+    "nodes": [
+      {
+        "step": "01",
+        "title": "記録 → リザルトを記録",
+        "body": "「取り込む」を開く"
+      },
+      {
+        "step": "02",
+        "title": "テキスト流し込み",
+        "body": "報酬・購入履歴の文章を貼り付け"
+      },
+      {
+        "step": "03",
+        "title": "候補と不明行を確認",
+        "body": "金額・入手方法・読めない行を点検"
+      },
+      {
+        "step": "04",
+        "title": "取り込むを押して記録",
+        "body": "不要な行を外して確定"
+      }
+    ]
+  },
+  "accountUrlImport": {
+    "title": "キャラクター全体のURLを取り込む",
+    "note": "人格1件の草案URLは人格タブのテキスト流し込みから取り込みます。",
+    "nodes": [
+      {
+        "step": "01",
+        "title": "取り込み先アカウントを選ぶ",
+        "body": "キャラクター名を確認"
+      },
+      {
+        "step": "02",
+        "title": "アカウントカードの編集",
+        "body": "硝子窓の共有データを開く"
+      },
+      {
+        "step": "03",
+        "title": "共有URLから取り込む",
+        "body": "URLを貼り付けて読み込む"
+      },
+      {
+        "step": "04",
+        "title": "対象数と帰属先を確認",
+        "body": "取り込む項目を選び確定"
+      }
+    ]
+  },
+  "rosterTextImport": {
+    "title": "所持人格の名前一覧を取り込む",
+    "note": "報酬・購入履歴を記録するテキスト流し込みとは別機能です。",
+    "nodes": [
+      {
+        "step": "01",
+        "title": "記録 → リザルトを記録",
+        "body": "「取り込む」を開く"
+      },
+      {
+        "step": "02",
+        "title": "所持人格リストを取り込む",
+        "body": "人格名を1行ずつ貼り付ける"
+      },
+      {
+        "step": "03",
+        "title": "検出する",
+        "body": "一致候補と未解決の名前を確認"
+      },
+      {
+        "step": "04",
+        "title": "候補を解決して保存",
+        "body": "手動選択して「保存する」"
+      }
+    ]
+  },
+  "chooseAccount": {
+    "title": "キャラクターを選ぶ・作る",
+    "note": "用途タグとアイコンは任意で、データはキャラクターごとに分かれます。",
+    "nodes": [
+      {
+        "step": "01",
+        "title": "初回は名前を入力",
+        "body": "「最初のキャラクターを作る」"
+      },
+      {
+        "step": "02",
+        "title": "作成して開く",
+        "body": "「作成して開く」を押す"
+      },
+      {
+        "step": "03",
+        "title": "次回以降はカードを選択",
+        "body": "「作業するキャラクターを選ぶ」"
+      },
+      {
+        "step": "04",
+        "title": "作業を開始",
+        "body": "ビルド・記録などを開く"
+      }
+    ]
+  },
+  "manageAccount": {
+    "title": "アカウントを編集・切替・削除する",
+    "note": "削除は直近1件のみ復元可能です。次の削除や完全削除は取り消せません。",
+    "nodes": [
+      {
+        "step": "01",
+        "title": "アカウント管理を開く",
+        "body": "上部の現在アカウント表示／設定から管理"
+      },
+      {
+        "step": "02",
+        "title": "編集・切替",
+        "body": "カードの「編集」または別カードを選択"
+      },
+      {
+        "step": "03",
+        "title": "削除する場合",
+        "body": "対象カードの削除を選び確認"
+      },
+      {
+        "step": "04",
+        "title": "必要ならごみ箱から復元",
+        "body": "直近1件の「元に戻す」"
+      }
+    ]
+  },
+  "ledgerReview": {
+    "title": "リザルトと収支を確認する",
+    "note": "購入・報酬の記録と現在の残高を同じ記録画面で確認できます。",
+    "nodes": [
+      {
+        "step": "01",
+        "title": "記録を開く",
+        "body": "リザルト／収支の一覧を表示"
+      },
+      {
+        "step": "02",
+        "title": "セッションカードを選ぶ",
+        "body": "報酬・抽出チケット・購入履歴"
+      },
+      {
+        "step": "03",
+        "title": "収支と残高を確認",
+        "body": "LP・欠片・チケットの現在値"
+      },
+      {
+        "step": "04",
+        "title": "訂正・追加",
+        "body": "既存は「編集」、新規は「リザルトを記録」"
+      }
+    ]
+  },
+  "manualExpense": {
+    "title": "支出・消耗を手動記録する",
+    "note": "自動作成された同じ支出を二重に記録しないよう確認します。",
+    "nodes": [
+      {
+        "step": "01",
+        "title": "記録画面を開く",
+        "body": "「支出・消耗を記録」を選ぶ"
+      },
+      {
+        "step": "02",
+        "title": "内容を入力",
+        "body": "名前・種別・LP／欠片を設定"
+      },
+      {
+        "step": "03",
+        "title": "記録を押す",
+        "body": "支出・消耗の明細へ追加"
+      },
+      {
+        "step": "04",
+        "title": "履歴を確認",
+        "body": "同じ支出が自動記録されていないか点検"
+      }
+    ]
+  },
+  "shareData": {
+    "title": "共有・バックアップ・出力を使い分ける",
+    "note": "共有HTML・作業JSON・所持ライブラリJSON・CCFOLIA JSONは目的も内容も異なります。",
+    "nodes": [
+      {
+        "step": "01",
+        "title": "人に見せる",
+        "body": "共有シート → 共有用HTML"
+      },
+      {
+        "step": "02",
+        "title": "作業を保管・移動",
+        "body": "現在の作業状態を保存 → 作業JSON"
+      },
+      {
+        "step": "03",
+        "title": "所持データを移動",
+        "body": "所持ライブラリを保存 → 所持JSON"
+      },
+      {
+        "step": "04",
+        "title": "セッション用に出力",
+        "body": "CCFOLIA JSONをコピー"
+      },
+      {
+        "step": "05",
+        "title": "別端末へ同期",
+        "body": "オンライン保全（復旧キー方式）"
+      }
+    ]
+  }
+});
+
 const GUIDE_UI_LOCATORS = {
   "persona-import": {
     title: "「テキスト流し込み反映」はここ",
@@ -157,7 +892,6 @@ const GuideUiLocator = ({ kind }) => {
 
 const GuideFlowDiagram = ({ kind }) => {
   const h = React.createElement;
-  if (GUIDE_UI_LOCATORS[kind]) return h(GuideUiLocator, { kind });
   const flow = GUIDE_FLOWS[kind];
   if (!flow) return null;
   const wrapText = (value, maxChars) => {
@@ -324,14 +1058,14 @@ const HelpSection = ({ onNavigate, onOpenUtilities, onOpenImportRouter }) => {
     if (item.group === "save") return { label: "保存・共有メニューを開く", run: () => onOpenUtilities?.() };
     return null;
   };
-  const getFlowKind = (item) => {
+  const getFlowKind = (item) => GUIDE_ITEM_FLOW_KINDS[item.title] || null;
+  const getLocatorKind = (item) => {
     const title = item.title;
     if (title.includes("人格データを文章")) return "persona-import";
     if (title.includes("リザルト／購入履歴")) return "result-import";
     if (title.includes("所持人格の一覧")) return "roster-import";
     if (title.includes("硝子窓のキャラクターURL")) return "account";
-    if (item.group === "save" && title.includes("オンライン保全")) return "save";
-    if (item.group === "save" && title.includes("共有シート")) return "save-share";
+    if (title.includes("共有シートと保存ファイル")) return "save-share";
     return null;
   };
 
@@ -419,6 +1153,7 @@ const HelpSection = ({ onNavigate, onOpenUtilities, onOpenImportRouter }) => {
             const detailId = "guide-index-detail-" + index;
             const action = getAction(item);
             const flowKind = expanded ? getFlowKind(item) : null;
+            const locatorKind = expanded ? getLocatorKind(item) : null;
             return h("article", { key, className: "guide-index-row" + (expanded ? " is-expanded" : "") },
               h("button", {
                 type: "button", className: "guide-index-toggle",
@@ -435,7 +1170,8 @@ const HelpSection = ({ onNavigate, onOpenUtilities, onOpenImportRouter }) => {
                 h("p", { className: "guide-index-path" }, getPath(item)),
                 h("p", { className: "guide-index-body" }, item.body),
                 action ? h("button", { type: "button", className: "guide-index-action", onClick: action.run }, action.label) : null,
-                flowKind ? h(GuideFlowDiagram, { kind: flowKind }) : null
+                flowKind ? h(GuideFlowDiagram, { kind: flowKind }) : null,
+                locatorKind ? h(GuideUiLocator, { kind: locatorKind }) : null
               ) : null
             );
           })

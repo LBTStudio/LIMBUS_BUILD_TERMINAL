@@ -333,3 +333,21 @@ test("主要な取り込み操作は、実際のUIラベルを示す個別配置
   assert.ok(tutorialDiagrams.some((diagram) => diagram.name === "tutorial-save-share.svg"));
   assert.ok(!appSource.includes('image: "docs/tutorial-persona-import-ui.svg"'));
 });
+
+
+test("アプリ内ヘルプの全項目に専用の操作図と該当項目の実画面図が表示される",()=>{
+ const block=appSource.match(/const HELP_ITEMS = \[([\s\S]*?)\n\];/);assert.ok(block);
+ const titles=[...block[1].matchAll(/title: "([^"]+)"/g)].map(m=>m[1]);assert.equal(titles.length,27);
+ const mapping=appSource.match(/const GUIDE_ITEM_FLOW_KINDS = (\{[\s\S]*?\n\});/);assert.ok(mapping);
+ const flows=JSON.parse(mapping[1]);assert.equal(Object.keys(flows).length,titles.length);assert.equal(new Set(Object.values(flows)).size,titles.length);
+ for(const title of titles)assert.ok(flows[title],title+" has a diagram");
+ for(const name of Object.values(flows))assert.ok(appSource.includes('"'+name+'": {'));
+ assert.match(appSource,/const getFlowKind = \(item\) => GUIDE_ITEM_FLOW_KINDS\[item\.title\] \|\| null/);
+ assert.match(appSource,/flowKind \? h\(GuideFlowDiagram, \{ kind: flowKind \}\) : null/);
+ assert.match(appSource,/locatorKind \? h\(GuideUiLocator, \{ kind: locatorKind \}\) : null/);
+});
+test("はじめてガイドの操作節に対応するSVG図を同梱する",()=>{
+ const names=["tutorial-preview-controls.svg","tutorial-persona-text-import.svg","tutorial-result-text-import.svg","tutorial-roster-text-import.svg","tutorial-account-lifecycle.svg","tutorial-state-restore.svg","tutorial-cloud-recovery.svg","tutorial-owned-library.svg","tutorial-quick-search.svg","tutorial-owned-filter.svg","tutorial-ego-analysis.svg","tutorial-manual-persona-edit.svg","tutorial-reorder.svg","tutorial-ccfolia-preview-help.svg","tutorial-portrait-preview-help.svg","tutorial-support-equipment.svg","tutorial-ledger-review.svg","tutorial-manual-expense.svg","tutorial-troubleshooting.svg"];
+ for(const name of names){const content=readFileSync(new URL("../docs/"+name,import.meta.url),"utf8");assert.ok(content.includes("<svg"),name);assert.ok(content.includes("<title"),name);assert.ok(beginnerTutorial.includes(name),name+" referenced");}
+ assert.ok(beginnerTutorial.includes("tutorial-account-management.svg"));
+});
