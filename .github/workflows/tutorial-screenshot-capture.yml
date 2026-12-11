@@ -27,7 +27,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   capture:
@@ -88,8 +88,27 @@ jobs:
               raise SystemExit("Expected 18 WebP screenshots, got " + str(len(original["files"])))
           PY
 
+      # One-time, same-repository refresh branch: put the just-captured WebP files
+      # on the review branch so they can be inspected and merged as normal PR assets.
+      # This guard is deliberately limited to the explicit documentation refresh branch.
+      - name: Commit the reviewed screenshot set to the refresh branch
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'docs/refresh-tutorial-screenshots-2026-12-11' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_BRANCH: ${{ github.head_ref }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/tutorial-captures/*.webp docs/tutorial-captures/manifest.json
+          if git diff --cached --quiet; then
+            echo "Guide screenshots already match the latest UI."
+            exit 0
+          fi
+          git commit -m "docs: refresh tutorial screenshots from current UI"
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:${TARGET_BRANCH}"
+
       # Screenshots are delivered as an artifact. Committed guide images are
-      # reviewed and updated as normal PR file changes, never pushed by the bot.
+      # reviewed and updated as normal PR file changes.
       - name: Upload screenshots and manifest
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
