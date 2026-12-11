@@ -21,7 +21,7 @@
 "use strict";
 
 /* ==== GENERATED (tools/sync-asset-versions.mjs) ==== */
-const CACHE_NAME = "lbt-8f23294f";
+const CACHE_NAME = "lbt-3b8073ff";
 const PRECACHE_URLS = [
   "index.html",
   "share.html",
