@@ -1065,6 +1065,7 @@ const HelpSection = ({ onNavigate, onOpenUtilities, onOpenImportRouter }) => {
     if (title.includes("リザルト／購入履歴")) return "result-import";
     if (title.includes("所持人格の一覧")) return "roster-import";
     if (title.includes("硝子窓のキャラクターURL")) return "account";
+    if (title.includes("オンライン保全")) return "save";
     if (title.includes("共有シートと保存ファイル")) return "save-share";
     return null;
   };
