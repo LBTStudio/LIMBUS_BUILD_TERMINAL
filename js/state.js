@@ -4457,6 +4457,13 @@ function validateDrawTargetsCurrent(state, batch) {
       if (!!record.duplicate !== expectedDuplicate) {
         return { ok: false, reason: "stale-duplicate-state", index, name, expectedDuplicate, recordedDuplicate: !!record.duplicate };
       }
+      /* テーマパックは人格／E.G.Oを所持へ追加する取引。
+         未所持報酬をDBの所持キーへ解決できないまま受け入れると、
+         ticketSpend と費用だけが確定し、報酬が消える。
+         重複報酬は所持追加を行わず欠片補償になるので別扱いにする。 */
+      if (!record.duplicate && !personaNoByName(name) && !egoNoByPackEntryName(name)) {
+        return { ok: false, reason: "unresolved-theme-pack-item", index, name };
+      }
       owned.names.add(nameKey);
       continue;
     }
