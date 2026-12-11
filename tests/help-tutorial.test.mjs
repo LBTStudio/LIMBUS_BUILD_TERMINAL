@@ -198,7 +198,8 @@ test("基本タブの立ち絵プレビューとCCFOLIA右側プレビューは�
 });
 
 test("立ち絵とCCFOLIAプレビューの説明は独立した段落で読み分けられる", () => {
-  assert.ok(beginnerTutorial.includes("右側パネルを格納すると、そのパネル全体が閉じます。基本タブ内の立ち絵プレビューを隠す操作とは連動しません。\n\n右側プレビューは"));
+  assert.ok(beginnerTutorial.includes("右側パネルを格納すると、そのパネル全体が閉じます。基本タブ内の立ち絵プレビューを隠す操作とは連動しません。\n\n<details>\n<summary>PC版：基本タブ内の立ち絵プレビュー</summary>"));
+  assert.ok(beginnerTutorial.includes("右側プレビューは現在のキャラクター状態から生成したJSONを使います。"));
   assert.ok(beginnerTutorial.includes("プレビューを隠す"));
   assert.ok(!beginnerTutorial.includes("\\n\\nこの画面に画像URL"));
 });
@@ -286,7 +287,7 @@ test("使い方画面の初期表示をPC／スマホで記録し、QA画像を�
   assert.ok(captureScript.includes('await clickNav(page, "使い方")'));
   assert.ok(captureScript.includes('"help-index-" + mode + ".png"'));
   assert.ok(captureWorkflow.includes('if png.stem.startswith("help-index-"):'));
-  assert.ok(captureWorkflow.includes('Expected 18 WebP screenshots'));
+  assert.ok(captureWorkflow.includes('Expected 20 WebP screenshots'));
   assert.ok(captureWorkflow.includes("permissions:\n  contents: read"));
   assert.ok(!captureWorkflow.includes("git push origin"));
   assert.ok(!captureWorkflow.includes("github-actions[bot]"),
