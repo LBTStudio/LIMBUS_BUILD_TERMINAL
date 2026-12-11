@@ -241,7 +241,15 @@
     } : null;
     if (route === "persona") return g.drawBatch({ ...input, kind: "persona", plusOne: true, personaCountForCost: (state.roster?.personas || []).length, poolOverride });
     if (route === "ego") return g.drawBatch({ ...input, kind: "ego", poolOverride });
-    return g.drawBatch({ ...input, kind: "themePack", pack: options.pack || null });
+    /* UI は select の value としてパック名（文字列）を渡す。
+       engine.drawBatch は entries を持つ定義オブジェクトを要求するため、
+       ここで名前を定義へ解決する。文字列をそのまま渡すと抽選開始時に
+       RangeError となり、テーマパック抽出が成立しない。 */
+    const pack = typeof options.pack === "string" ? findPack(options.pack) : options.pack;
+    if (!pack || !Array.isArray(pack.entries) || !pack.entries.length) {
+      return { kind: "themePack", method, results: [], totalCost: { lp: 0, shards: 0 }, requested: input.count, drawn: 0, stopped: "invalidPack" };
+    }
+    return g.drawBatch({ ...input, kind: "themePack", pack });
   }
 
   /* 複数回まとめて引く。同じ候補は2度選ばない（同種複数保有は不可：
@@ -280,7 +288,7 @@
       engineOut: out,
       session: fixed,
       kind: out.kind,
-      reason: hits.length ? null : "empty",
+      reason: hits.length ? null : out.stopped === "invalidPack" ? "invalid-pack" : "empty",
       paidBy: pay,
       ticketKind,
       ticketPack,
