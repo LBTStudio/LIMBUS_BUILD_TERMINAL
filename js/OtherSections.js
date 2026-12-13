@@ -3038,6 +3038,8 @@ const GachaTicketsPanel = ({ state, dispatch }) => {
         toast("確定前にLP／欠片の残高が変わったため、抽選を取り消しました。残高を確認してもう一度引いてください。");
       } else if (validation?.reason === "duplicate-batch") {
         toast("この抽選記録は既に登録されています。重複登録を防ぐため確定を取り消しました。");
+      } else if (validation?.reason === "unresolved-theme-pack-item") {
+        toast("抽選結果を所持ライブラリへ対応付けできなかったため確定を中止しました。チケット・残高は消費していません。パック定義を確認してください。");
       } else {
         toast("抽選の確定前検証に失敗しました。状態を確認してもう一度お試しください。");
       }

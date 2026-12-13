@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 const appSource = readFileSync(new URL("../js/App.js", import.meta.url), "utf8");
+const readmeSource = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+const readmeTextSource = readFileSync(new URL("../README.txt", import.meta.url), "utf8");
 const personaSource = readFileSync(new URL("../js/PersonaCodex.js", import.meta.url), "utf8");
 const sectionsSource = readFileSync(new URL("../js/OtherSections.js", import.meta.url), "utf8");
 const stateSource = readFileSync(new URL("../js/state.js", import.meta.url), "utf8");
@@ -11,6 +13,7 @@ const liveSource = readFileSync(new URL("../js/LivePreview.js", import.meta.url)
 const guideCss = readFileSync(new URL("../assets/v56-refinements.css", import.meta.url), "utf8");
 const captureScript = readFileSync(new URL("../tools/ui/capture-tutorial-screenshots.mjs", import.meta.url), "utf8");
 const captureWorkflow = readFileSync(new URL("../.github/workflows/tutorial-screenshot-capture.yml", import.meta.url), "utf8");
+const captureManifest = JSON.parse(readFileSync(new URL("../docs/tutorial-captures/manifest.json", import.meta.url), "utf8"));
 
 test("使い方ページは検索と分類を先頭に置き、最初から巨大なカード群を表示しない", () => {
   assert.ok(appSource.includes('id: "guide-search-input"'));
@@ -148,13 +151,23 @@ test("使い方ガイドはPCとスマートフォンの実画面キャプチャ
     "save-work-state-desktop.webp", "save-work-state-mobile.webp",
     "share-sheet-desktop.webp", "share-sheet-mobile.webp",
     "ccfolia-board-desktop.webp", "ccfolia-board-mobile.webp",
-    "ccfolia-editor-desktop.webp", "ccfolia-editor-mobile.webp"
+    "ccfolia-editor-desktop.webp", "ccfolia-editor-mobile.webp",
+    "ccfolia-preview-closed-desktop.webp", "ccfolia-preview-closed-mobile.webp",
+    "portrait-preview-desktop.webp", "portrait-preview-mobile.webp"
   ];
   for (const name of captures) {
     const bytes = readFileSync(new URL("../docs/tutorial-captures/" + name, import.meta.url));
     assert.ok(bytes.byteLength > 10000, name + " が同梱されている");
   }
   assert.ok(appSource.includes('h("source", { media: "(max-width: 640px)"'));
+  assert.equal(captureManifest.count, 20);
+  assert.equal(captureManifest.files.length, 20);
+  assert.ok(Date.parse(captureManifest.generatedAt) >= Date.parse("2026-12-11T00:00:00Z"));
+  assert.ok(captureManifest.files.includes("ccfolia-preview-closed-desktop.webp"));
+  assert.ok(captureManifest.files.includes("portrait-preview-desktop.webp"));
+  assert.ok(beginnerTutorial.includes("ccfolia-preview-closed-desktop.webp"));
+  assert.ok(beginnerTutorial.includes("portrait-preview-desktop.webp"));
+  assert.ok(captureWorkflow.includes('contents: read'));
   assert.ok(appSource.includes('secondaryImage: "docs/tutorial-captures/share-sheet-desktop.webp"'));
   assert.match(beginnerTutorial, /スマートフォン版の実画面を見る/);
   assert.match(beginnerTutorial, /tutorial-captures\/share-sheet-mobile\.webp/);
@@ -163,25 +176,33 @@ test("使い方ガイドはPCとスマートフォンの実画面キャプチャ
   assert.match(appSource, /CCFOLIAの駒プレビューを確認する/);
 });
 
-test("CCFOLIA preview is consolidated in the right-side panel and disappears completely when collapsed", () => {
+test("基本タブの立ち絵プレビューとCCFOLIA右側プレビューは別機能として案内される", () => {
   assert.ok(appSource.includes("CCFOLIAの駒プレビューを確認する"));
-  assert.match(beginnerTutorial, /## 2\. 画像を登録し、プレビューは必要なときだけ表示する/);
-  assert.match(beginnerTutorial, /ビルド → 基本/);
-  assert.match(beginnerTutorial, /右側プレビュー/);
-  assert.match(beginnerTutorial, /画像プレビューは残りません/);
+  assert.match(beginnerTutorial, /## 2\. 立ち絵プレビューとCCFOLIAプレビューを使い分ける/);
+  assert.match(beginnerTutorial, /基本画面の「駒の画像設定」に基本画像・差分のプレビューが表示されます/);
+  assert.match(beginnerTutorial, /tutorial-captures\/portrait-preview-desktop\.webp/);
+  assert.match(captureScript, /基本タブの立ち絵プレビュー/);
+  assert.match(captureScript, /piece-url-preview-featured img/);
+  assert.match(beginnerTutorial, /プレビューを隠す/);
+  assert.match(beginnerTutorial, /プレビューを表示/);
+  assert.match(beginnerTutorial, /基本タブ内の立ち絵プレビューと、右側パネルのCCFOLIAプレビューは別々に開閉できます/);
+  assert.match(sectionsSource, /const \[imagePreviewOpen, setImagePreviewOpen\] = React\.useState\(true\)/);
+  assert.match(sectionsSource, /className: "piece-art-preview-live"/);
   assert.match(beginnerTutorial, /\*\*駒\*\* タブ/);
   assert.match(beginnerTutorial, /\*\*盤面\*\* と \*\*編集画面\*\*/);
   assert.match(beginnerTutorial, /tutorial-captures\/ccfolia-board-desktop\.webp/);
   assert.match(beginnerTutorial, /tutorial-captures\/ccfolia-editor-mobile\.webp/);
-  assert.doesNotMatch(beginnerTutorial, /基本タブ内の \*\*出力プレビュー\*\*/);
-  assert.doesNotMatch(sectionsSource, /BasicCcfOutputPreview|basic-ccfolia-preview|piece-art-frame/);
   assert.match(captureScript, /ccfolia-preview-closed-/);
   assert.match(captureScript, /Collapsed Basic workspace still contains preview content/);
   assert.match(captureScript, /\.preview-tabs \.preview-tab/);
 });
 
-test("CCFOLIAガイドの段落区切りはMarkdownの実改行で保持し、エスケープ文字を表示しない", () => {
-  assert.ok(beginnerTutorial.includes("JSONをコピーするときも、別の簡易プレビューへ移動する必要はありません。\n\n右側プレビューは"));
+test("立ち絵とCCFOLIAプレビューの説明は独立した段落で読み分けられる", () => {
+  assert.ok(beginnerTutorial.includes("右側パネルを格納すると、そのパネル全体が閉じます。基本タブ内の立ち絵プレビューを隠す操作とは連動しません。"));
+  assert.ok(beginnerTutorial.includes("tutorial-preview-controls.svg"));
+  assert.ok(beginnerTutorial.includes("<summary>PC版：基本タブ内の立ち絵プレビュー</summary>"));
+  assert.ok(beginnerTutorial.includes("右側プレビューは現在のキャラクター状態から生成したJSONを使います。"));
+  assert.ok(beginnerTutorial.includes("プレビューを隠す"));
   assert.ok(!beginnerTutorial.includes("\\n\\nこの画面に画像URL"));
 });
 
@@ -213,7 +234,24 @@ test("アカウント管理の入口とローカル保存・削除注意が案�
   assert.match(appSource, /データはキャラクターごとに分かれ/);
   assert.match(appSource, /最後の1件は削除できません/);
   /* 削除はごみ箱対応（直近1件だけUndo可）になったため、その注意も案内する。 */
-  assert.match(appSource, /削除は直近1件だけ「元に戻す」ができます/);
+  assert.match(appSource, /削除後は直近1件だけごみ箱に残り、「元に戻す」で復元できます/);
+  assert.match(appSource, /ごみ箱の「完全に削除」も取り消せません/);
+});
+
+test("オンライン保全の案内は復旧キー方式の現行UIと一致し、OAuthを案内しない", () => {
+  assert.match(appSource, /オンライン保全（復旧キー方式）/);
+  assert.match(appSource, /復旧キーを発行して保全/);
+  assert.match(appSource, /クラウドの内容でこの端末を復元/);
+  assert.match(appSource, /この端末の内容でクラウドを更新/);
+  assert.match(appSource, /title\.includes\("オンライン保全"\)\) return "save"/);
+  assert.match(appSource, /Google／Xなどの外部ログインは使いません/);
+  assert.match(beginnerTutorial, /オンライン保全（復旧キー方式）/);
+  assert.match(beginnerTutorial, /復旧キーは再発行できず/);
+  assert.match(beginnerTutorial, /optional-account-cloud-backup\.md/);
+  assert.doesNotMatch(readmeSource, /Google \/ XのOAuth認証はSupabase側のプロバイダー設定が必要/);
+  assert.match(readmeSource, /Google／Xなどの外部ログインは使いません/);
+  assert.match(readmeTextSource, /schemaVersion 5/);
+  assert.doesNotMatch(readmeTextSource, /schemaVersion 2/);
 });
 
 test("初心者向けMarkdownには実際のSVGフローチャートを埋め込み、図の代替テキストを用意する", () => {
@@ -225,7 +263,7 @@ test("初心者向けMarkdownには実際のSVGフローチャートを埋め込
   assert.ok(beginnerTutorial.includes("tutorial-captures/persona-import-desktop.webp"));
   assert.ok(beginnerTutorial.includes("tutorial-captures/result-text-import-desktop.webp"));
   assert.ok(beginnerTutorial.includes("tutorial-captures/roster-import-desktop.webp"));
-  assert.match(beginnerTutorial, /!\[保存、バックアップ、所持ライブラリ、共有の違い\]\(tutorial-save-share\.svg\)/);
+  assert.match(beginnerTutorial, /!\[自動保存・作業状態・所持ライブラリ・オンライン保全・共有・CCFOLIA出力の違い\]\(tutorial-save-share\.svg\)/);
   for (const diagram of tutorialDiagrams) {
     assert.ok(diagram.source.includes("<svg "), diagram.name + " はSVG図である");
     assert.ok(diagram.source.includes("<title"), diagram.name + " にタイトルがある");
@@ -238,6 +276,10 @@ test("取り込み後の確認、データ適用範囲、保存形式の違い�
   assert.match(beginnerTutorial, /適用するカテゴリを確認/);
   assert.match(beginnerTutorial, /バックアップファイルの代用ではありません/);
   assert.match(beginnerTutorial, /同じ端末・同じブラウザー/);
+  assert.match(beginnerTutorial, /LBT共有リンクから移行/);
+  assert.match(beginnerTutorial, /サポートパッシブ・E\.G\.O・精神・強化・アイテム・所持情報は取り込みません/);
+  assert.match(beginnerTutorial, /設定 → アカウントを切替・管理/);
+  assert.match(beginnerTutorial, /前のごみ箱は完全に削除されます/);
   assert.match(beginnerTutorial, /Ctrl\+K/);
 });
 
@@ -247,7 +289,7 @@ test("使い方画面の初期表示をPC／スマホで記録し、QA画像を�
   assert.ok(captureScript.includes('await clickNav(page, "使い方")'));
   assert.ok(captureScript.includes('"help-index-" + mode + ".png"'));
   assert.ok(captureWorkflow.includes('if png.stem.startswith("help-index-"):'));
-  assert.ok(captureWorkflow.includes('Expected 18 WebP screenshots'));
+  assert.ok(captureWorkflow.includes('Expected 20 WebP screenshots'));
   assert.ok(captureWorkflow.includes("permissions:\n  contents: read"));
   assert.ok(!captureWorkflow.includes("git push origin"));
   assert.ok(!captureWorkflow.includes("github-actions[bot]"),
@@ -292,4 +334,22 @@ test("主要な取り込み操作は、実際のUIラベルを示す個別配置
   assert.ok(guideCss.includes(".guide-ui-locator-image"));
   assert.ok(tutorialDiagrams.some((diagram) => diagram.name === "tutorial-save-share.svg"));
   assert.ok(!appSource.includes('image: "docs/tutorial-persona-import-ui.svg"'));
+});
+
+
+test("アプリ内ヘルプの全項目に専用の操作図と該当項目の実画面図が表示される",()=>{
+ const block=appSource.match(/const HELP_ITEMS = \[([\s\S]*?)\n\];/);assert.ok(block);
+ const titles=[...block[1].matchAll(/title: "([^"]+)"/g)].map(m=>m[1]);assert.equal(titles.length,27);
+ const mapping=appSource.match(/const GUIDE_ITEM_FLOW_KINDS = (\{[\s\S]*?\n\});/);assert.ok(mapping);
+ const flows=JSON.parse(mapping[1]);assert.equal(Object.keys(flows).length,titles.length);assert.equal(new Set(Object.values(flows)).size,titles.length);
+ for(const title of titles)assert.ok(flows[title],title+" has a diagram");
+ for(const name of Object.values(flows))assert.ok(appSource.includes('"'+name+'": {'));
+ assert.match(appSource,/const getFlowKind = \(item\) => GUIDE_ITEM_FLOW_KINDS\[item\.title\] \|\| null/);
+ assert.match(appSource,/flowKind \? h\(GuideFlowDiagram, \{ kind: flowKind \}\) : null/);
+ assert.match(appSource,/locatorKind \? h\(GuideUiLocator, \{ kind: locatorKind \}\) : null/);
+});
+test("はじめてガイドの操作節に対応するSVG図を同梱する",()=>{
+ const names=["tutorial-preview-controls.svg","tutorial-persona-text-import.svg","tutorial-result-text-import.svg","tutorial-roster-text-import.svg","tutorial-account-lifecycle.svg","tutorial-state-restore.svg","tutorial-cloud-recovery.svg","tutorial-owned-library.svg","tutorial-quick-search.svg","tutorial-owned-filter.svg","tutorial-ego-analysis.svg","tutorial-manual-persona-edit.svg","tutorial-reorder.svg","tutorial-ccfolia-preview-help.svg","tutorial-portrait-preview-help.svg","tutorial-support-equipment.svg","tutorial-ledger-review.svg","tutorial-manual-expense.svg","tutorial-troubleshooting.svg"];
+ for(const name of names){const content=readFileSync(new URL("../docs/"+name,import.meta.url),"utf8");assert.ok(content.includes("<svg"),name);assert.ok(content.includes("<title"),name);assert.ok(beginnerTutorial.includes(name),name+" referenced");}
+ assert.ok(beginnerTutorial.includes("tutorial-account-management.svg"));
 });

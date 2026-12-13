@@ -420,6 +420,26 @@ async function captureCcfFoliaPreview(page, mode) {
   const imageUrl = "http://" + HOST + ":" + PORT + "/tests/fixtures/ccfolia-preview-sample.svg";
   await imageField.fill(imageUrl + "\n" + imageUrl + "?face=1");
 
+  // Closing the URL editor commits the normalized URL list into the visible
+  // left-workspace portrait preview. Capture that state separately from the
+  // right-side CCFOLIA preview so the two preview surfaces cannot be confused.
+  await disclosure.click();
+  const portraitFrame = page.locator("#piece-art-preview-live .piece-url-preview-featured-frame").first();
+  await portraitFrame.waitFor({ state: "visible", timeout: 12000 });
+  await page.waitForFunction(() => {
+    const image = document.querySelector("#piece-art-preview-live .piece-url-preview-featured img");
+    return Boolean(image?.complete && image?.naturalWidth > 0 && image?.naturalHeight > 0);
+  }, { timeout: 12000 });
+  const portraitImages = await page.locator("#piece-art-preview-live .piece-url-preview-featured img").count();
+  if (portraitImages !== 1) throw new Error("Expected one featured portrait image, got " + portraitImages);
+  await annotateAndSave(
+    page,
+    portraitFrame,
+    "portrait-preview-" + mode,
+    "基本タブの立ち絵プレビュー",
+    "URL編集欄を閉じると基本画像と差分が表示されます"
+  );
+
   const toggleSelector = mode === "mobile" ? ".preview-mobile-toggle" : "#lbt-preview-edge-toggle";
   const toggle = page.locator(toggleSelector);
   await toggle.waitFor({ state: "visible", timeout: 12000 });
