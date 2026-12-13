@@ -296,10 +296,75 @@ const TICKET_KIND_LABEL = {
     if (kind !== "pack") return base;
     return pack ? `〈${pack}〉抽出チケット` : "特定抽出パック";
   };
+/* 人格キーワードの分類規則。状態名の部分一致ではなく、付与・消費・量条件などの
+   操作文脈で本文に現れる場合だけを根拠とする（ランダム列挙文と「扱われる」等の
+   メタ文は除く）。tools/persona-keyword-audit.mjs の classifyPersonaKeywords と
+   同一規則であり、tests/keyword-filter-audit.test.mjs が実DB全件で一致を検証する。 */
+const KW_FALLBACK_ORDER = [
+  "パワー", "忍耐", "クイック", "保護", "充電", "呼吸", "ダメージ量増加",
+  "虚弱", "武装解除", "束縛", "脆弱", "火傷", "沈潜", "出血", "恐慌", "破裂", "振動", "ダメージ量減少", "毒", "麻痺",
+  "バリア", "弾丸"
+];
+function keywordClassifyOrder() {
+  const order = Array.isArray(window.LBT_PDF_KEYWORD_ORDER) && window.LBT_PDF_KEYWORD_ORDER.length
+    ? [...window.LBT_PDF_KEYWORD_ORDER] : [...KW_FALLBACK_ORDER];
+  if (!order.includes("煙")) order.push("煙");
+  return order;
+}
+const kwEscape = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const KW_VERB = "(?:付与|消費|得る|得て|獲得|回復|解除|変換|吸収|蓄積|与える|受ける|持続|発動|削除|除去)";
+const KW_EXCLUDE_SENTENCE = /扱われ|ランダム(?:で|に)[^。\n]{0,40}(?:のうち|の中から|いずれか)|のうちランダムに|ランダムに1種/;
+const kwRuleCache = new Map();
+function keywordRulesFor(keyword) {
+  if (kwRuleCache.has(keyword)) return kwRuleCache.get(keyword);
+  const e = kwEscape(keyword);
+  const rules = [
+    new RegExp(e + "(?:状態)?(?:\\s*(?:を\\s*)?(?:全て|すべて|[0-9０-９]+)?\\s*(?:を\\s*)?" + KW_VERB + ")", "u"),
+    new RegExp(e + "(?:状態)?(?:[0-9０-９]+)?(?:を|が|の)?[^。\\n]{0,6}?" + KW_VERB, "u"),
+    new RegExp(e + ".{0,12}(?:ごとに|[0-9０-９]+以上|[0-9０-９]+以下|[0-9０-９]+未満|なら|の数|数値|参照|条件|保有|共鳴|付与量|消費量|ダメージ量|マッチ威力|クリティカル|に応じて|必要|変換|獲得|消費|付与|合計|がある|があれば|につき)", "u"),
+    new RegExp(e + "状態.{0,12}(?:対象|ダメージ|与える|増加|減少|強化|条件|敵|味方|との|への|なら)", "u"),
+    new RegExp(e + "(?:-|付与量|保護|脆弱|爆発)", "u"),
+    new RegExp(e + "[0-9０-９]+[^。\\n]{0,40}(?:、|，)[^。\\n]{0,40}(?:を得る|を付与|を獲得)", "u"),
+    new RegExp(e + "した(?:対象|味方|敵)", "u"),
+    new RegExp("(?:だけ|ごとに)\\s*" + e + "(?=（最大|を|と|、|。|$|）)", "u"),
+    new RegExp(e + "(?:[0-9０-９]+)?と[^。\\n]{0,14}(?:を得る|を付与|を獲得)", "u")
+  ];
+  kwRuleCache.set(keyword, rules);
+  return rules;
+}
+function keywordEvidenceFields(persona) {
+  if (!persona || typeof persona !== "object") return [];
+  const rows = [];
+  const add = (value) => { if (typeof value === "string" && value.trim()) rows.push(value); };
+  add(persona.passive_cond); add(persona.passive_always); add(persona.passive_effect);
+  (Array.isArray(persona.skills) ? persona.skills : []).forEach((skill) => {
+    add(skill?.effect);
+    (Array.isArray(skill?.dice) ? skill.dice : []).forEach((die) => add(die?.effect));
+  });
+  (Array.isArray(persona.unique_buffs) ? persona.unique_buffs : []).forEach((buff) => { add(buff?.name); add(buff?.desc); });
+  return rows.map((text) => text.split(/[。\n]/).filter((sentence) => !KW_EXCLUDE_SENTENCE.test(sentence)).join("。"));
+}
+function classifyPersonaKeywords(persona) {
+  if (!persona || typeof persona !== "object") return [];
+  const order = keywordClassifyOrder();
+  const hits = new Set();
+  const self = Array.isArray(persona.self_status) ? persona.self_status : [];
+  for (const keyword of order) if (self.includes(keyword)) hits.add(keyword);
+  if (persona.bullets && !["×", "x", "X"].includes(String(persona.bullets))) hits.add("弾丸");
+  const fields = keywordEvidenceFields(persona);
+  for (const keyword of order) {
+    if (hits.has(keyword)) continue;
+    const rules = keywordRulesFor(keyword);
+    if (fields.some((text) => rules.some((pattern) => pattern.test(text)))) hits.add(keyword);
+  }
+  return order.filter((keyword) => hits.has(keyword));
+}
+window.LBT_classifyPersonaKeywords = classifyPersonaKeywords;
 function inferPersonaKeywords(persona, secondaryPassive) {
-  const evidence = [personaKeywordEvidence(persona), secondaryPassive?.always, secondaryPassive?.effect].filter(Boolean).join("\n");
   const existing = Array.isArray(persona?.keywords) ? persona.keywords.filter(Boolean) : [];
-  return [...new Set([...existing, ...(window.LBT_PDF_KEYWORD_ORDER || []).filter((keyword) => evidence.includes(keyword))])];
+  const fromSecondary = secondaryPassive
+    ? classifyPersonaKeywords({ passive_always: secondaryPassive.always, passive_effect: secondaryPassive.effect }) : [];
+  return [...new Set([...existing, ...classifyPersonaKeywords(persona), ...fromSecondary])];
 }
 window.LBT_inferPersonaKeywords = inferPersonaKeywords;
 window.LBT_TICKET_KINDS = TICKET_KINDS;
@@ -316,10 +381,9 @@ function enrichPersonaKeywords(database) {  const keywords = window.LBT_PDF_KEYW
   groups.forEach((group) => {
     (database?.[group] || []).forEach((persona) => {
       total += 1;
-      const evidence = personaKeywordEvidence(persona);
       const current = Array.isArray(persona.keywords) ? persona.keywords.filter(Boolean) : [];
       const known = new Set(current);
-      const missing = keywords.filter((keyword) => evidence.includes(keyword) && !known.has(keyword));
+      const missing = classifyPersonaKeywords(persona).filter((keyword) => keywords.includes(keyword) && !known.has(keyword));
       if (!missing.length) return;
       persona.keywords = [...current, ...missing];
       updated.push({ group, no: persona.no, name: persona.name, missing });
@@ -349,10 +413,14 @@ function enrichEgoKeywords(database) {
   let total = 0;
   (database?.egos || []).forEach((ego) => {
     total += 1;
-    const evidence = egoKeywordEvidence(ego);
+    const pseudo = {
+      passive_effect: ego?.passive_effect,
+      unique_buffs: ego?.unique_buff ? [{ name: "", desc: ego.unique_buff }] : [],
+      skills: [ego?.kakusei, ego?.shinshoku, ...(ego?.sub_skills || [])].filter(Boolean)
+    };
     const current = Array.isArray(ego.keywords) ? ego.keywords.filter(Boolean) : [];
     const known = new Set(current);
-    const missing = keywords.filter((keyword) => evidence.includes(keyword) && !known.has(keyword));
+    const missing = classifyPersonaKeywords(pseudo).filter((keyword) => keywords.includes(keyword) && !known.has(keyword));
     if (!missing.length) return;
     ego.keywords = [...current, ...missing];
     updated.push({ rank: ego.rank, no: ego.no, name: ego.name, missing });

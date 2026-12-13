@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { auditPersonaKeywords, detectPersonaKeywordCandidates, loadPersonaDb } from "../tools/persona-keyword-audit.mjs";
+import { auditPersonaKeywords, classifyPersonaKeywords, CLASSIFY_KEYWORD_ORDER, detectPersonaKeywordCandidates, loadPersonaDb } from "../tools/persona-keyword-audit.mjs";
 
 /* Windows では new URL().pathname が /C:/... を返し resolve で C:\C:\ に壊れる。
    fileURLToPath が正しい絶対パスを返すので全プラットフォームでこれを使う。 */
@@ -53,6 +53,60 @@ test("audit distinguishes uncovered candidates from tagged rows lacking strong t
   assert.equal(report.byKeyword["煙"].tagged, 4);
   assert.equal(report.missingTagCandidates.some((row) => row.keyword === "煙"), false);
   assert.ok(Array.isArray(report.taggedWithoutStrongEvidence));
+});
+
+/* 夜明事務所代表（tokui #20）の旧DBタグ ["出血","振動","沈潜","火傷","破裂"] は
+   PDF p241 原文に無い語まで含んでいた（原文の状態は火傷のみ）。
+   DBの keywords は全人格について生産分類器（classifyPersonaKeywords）の
+   出力と一致しなければならず、根拠のないタグが再混入しないことをガードする。 */
+test("DB keywords equal the production classifier output for every persona", () => {
+  const offenders = [];
+  for (const persona of personas) {
+    const expected = classifyPersonaKeywords(persona);
+    const actual = (persona.keywords || []).filter((keyword) => CLASSIFY_KEYWORD_ORDER.includes(keyword));
+    if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+      offenders.push(persona.name + " db=" + JSON.stringify(actual) + " classified=" + JSON.stringify(expected));
+    }
+    const fullText = [
+      persona?.passive_name, persona?.passive_cond, persona?.passive_always, persona?.passive_effect,
+      ...(persona?.unique_buffs || []).flatMap((buff) => [buff?.name, buff?.desc]),
+      ...(persona?.skills || []).flatMap((skill) => [
+        skill?.name, skill?.effect,
+        ...(skill?.dice || []).flatMap((die) => [die?.roll, die?.effect])
+      ])
+    ].filter(Boolean).join("\n");
+    for (const keyword of (persona.keywords || [])) {
+      if (!CLASSIFY_KEYWORD_ORDER.includes(keyword) && !fullText.includes(keyword)) {
+        offenders.push(persona.name + " custom[" + keyword + "]");
+      }
+    }
+  }
+  assert.deepEqual(offenders, []);
+});
+
+test("夜明事務所代表 keeps only evidence-backed keywords", () => {
+  const persona = db.tokui_personas.find((entry) => entry.no === 20 && entry.name === "夜明事務所代表");
+  assert.ok(persona, "fixture exists: 夜明事務所代表");
+  assert.deepEqual(persona.keywords, ["保護", "脆弱", "火傷"]);
+  assert.deepEqual(persona.self_status, []);
+});
+
+test("no self_status entry lacks any textual evidence", () => {
+  const offenders = [];
+  for (const persona of personas) {
+    const text = [
+      persona?.passive_name, persona?.passive_cond, persona?.passive_always, persona?.passive_effect,
+      ...(persona?.unique_buffs || []).flatMap((buff) => [buff?.name, buff?.desc]),
+      ...(persona?.skills || []).flatMap((skill) => [
+        skill?.name, skill?.effect,
+        ...(skill?.dice || []).flatMap((die) => [die?.roll, die?.effect])
+      ])
+    ].filter(Boolean).join("\n");
+    for (const status of (persona.self_status || [])) {
+      if (!text.includes(status)) offenders.push(persona.name + " [" + status + "]");
+    }
+  }
+  assert.deepEqual(offenders, []);
 });
 
 test("filter UI does not truncate tags and exposes OR/AND and affiliation controls", () => {
