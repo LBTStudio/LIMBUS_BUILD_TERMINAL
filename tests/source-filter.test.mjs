@@ -45,30 +45,41 @@ test("db.json の source は検出台帳（three-book-audit.json）と一致す�
   }
   const audit = JSON.parse(readFileSync(auditPath, "utf8"));
   const nfkc = (s) => String(s == null ? "" : s).normalize("NFKC").replace(/[\s　]+/g, "");
-  const byName = new Map();
+  const byKind = new Map();
   for (const c of audit.candidates) {
-    if (c.kind !== "support_passives") continue;
+    if (!["support_passives", "spirits"].includes(c.kind)) continue;
+    if (!byKind.has(c.kind)) byKind.set(c.kind, new Map());
+    const map = byKind.get(c.kind);
     const n = nfkc(c.data && c.data.name);
-    if (n && !byName.has(n)) byName.set(n, c.source);
+    if (n && !map.has(n)) map.set(n, c.source);
   }
-  assert.ok(byName.size > 0, "台帳にサポートパッシブの候補があること");
 
-  let checked = 0;
-  const mismatch = [];
-  for (const entry of db.support_passives) {
-    const expected = byName.get(nfkc(entry.name));
-    if (!expected) continue;
-    checked++;
-    if (expected !== sourceOf(entry)) mismatch.push(`${entry.name}: db=${sourceOf(entry)} / 台帳=${expected}`);
+  for (const [kind, minChecked] of [["support_passives", 300], ["spirits", 40]]) {
+    const byName = byKind.get(kind) || new Map();
+    assert.ok(byName.size > 0, `台帳に${kind}の候補があること`);
+    let checked = 0;
+    const mismatch = [];
+    for (const entry of db[kind] || []) {
+      const expected = byName.get(nfkc(entry.name));
+      if (!expected) continue;
+      checked++;
+      if (expected !== sourceOf(entry)) mismatch.push(`${entry.name}: db=${sourceOf(entry)} / 台帳=${expected}`);
+    }
+    assert.ok(checked >= minChecked, `${kind}: 台帳と照合できた件数が十分あること（実際 ${checked}）`);
+    assert.deepEqual(mismatch, [], `${kind} の db.json source が台帳と一致すること`);
   }
-  assert.ok(checked >= 300, `台帳と照合できた件数が十分あること（実際 ${checked}）`);
-  assert.deepEqual(mismatch, [], "db.json の source が台帳と一致すること");
 });
 
 test("提供PDFの精神の種類54〜55頁に掲載された7件をサプリメント由来として区別できる", () => {
   const names = ["快撃", "潜撃", "指令崩壊の危機", "狂奔", "時代遅れの芸術", "もっといい存在に成れるという希望", "生き続けるという勇気"];
   const supplements = (db.spirits || []).filter((entry) => sourceOf(entry) === "supplement");
   assert.deepEqual(supplements.map((entry) => entry.name), names);
+});
+
+test("特定抽出パック225頁の精神5件をパック由来として区別できる", () => {
+  const names = ["存在意味に対する期待", "破砕痕", "孤独", "青い砂", "眩惑"];
+  const pack1 = (db.spirits || []).filter((entry) => sourceOf(entry) === "pack1");
+  assert.deepEqual(pack1.map((entry) => entry.name), names);
 });
 
 test("サポートパッシブの並びは PDF の掲載順になっている", (t) => {

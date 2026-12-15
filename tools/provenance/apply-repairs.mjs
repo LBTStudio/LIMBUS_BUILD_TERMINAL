@@ -43,6 +43,13 @@ function resolveTarget(entry) {
     return { owner: support, key: t.field };
   }
 
+  /* 精神も独立した一覧。出典（source）の付け替えなどに使う。 */
+  if (t.kind === "spirit") {
+    const spirit = (db.spirits || []).find((row) => row?.name === entry.spirit);
+    if (!spirit) return { error: `精神が見つかりません: ${entry.spirit}` };
+    return { owner: spirit, key: t.field };
+  }
+
   /* E.G.Oは人格に属さない独立したレコードなので、人格の解決より先に扱う。
      覚醒（kakusei）・侵蝕（shinshoku）の効果とダイス、固有バフを対象にする。 */
   if (t.kind === "ego" || t.kind === "egoDice" || t.kind === "egoSub") {
@@ -162,6 +169,7 @@ const label = (e) => {
   if (t.kind === "egoDice") return `E.G.O ${e.ego} :: ${t.form}/ダイス${t.index}`;
   if (t.kind === "egoSub") return `E.G.O ${e.ego} :: 同化${t.index}「${t.name}」/${t.field}`;
   if (t.kind === "support") return `\u652F\u63F4\u30D1\u30C3\u30B7\u30D6 ${e.support} :: ${t.field}`;
+  if (t.kind === "spirit") return `精神 ${e.spirit} :: ${t.field}`;
   if (t.kind === "persona") return `${e.persona} :: ${t.field}`;
   if (t.kind === "buff") return `${e.persona} :: 固有バフ「${t.name}」`;
   if (t.kind === "dice") return `${e.persona} :: ${t.rank}「${t.name}」/ダイス${t.index}`;

@@ -3318,6 +3318,61 @@
       "reason": "紙面の折り返しが「対象の」の直後で割れて改行が残った。「対象のHPが33％未満なら…」は一文なので連結する。",
       "before": "マッチ勝利時、対象に4の嫉妬ダメージを与える。対象の\nHPが33％未満なら虚弱1を付与（重複付与不可）",
       "after": "マッチ勝利時、対象に4の嫉妬ダメージを与える。対象のHPが33％未満なら虚弱1を付与（重複付与不可）"
+    },
+    {
+      "spirit": "存在意味に対する期待",
+      "target": {
+        "kind": "spirit",
+        "field": "source"
+      },
+      "source": "pack1 p.225",
+      "reason": "台帳では特定抽出パック225頁の候補だが、DBでは core に分類され出典フィルタ（特定抽出パック）で表示されなかった。台帳の source へ合わせる。",
+      "before": "core",
+      "after": "pack1"
+    },
+    {
+      "spirit": "破砕痕",
+      "target": {
+        "kind": "spirit",
+        "field": "source"
+      },
+      "source": "pack1 p.225",
+      "reason": "台帳では特定抽出パック225頁の候補だが、DBでは core に分類され出典フィルタ（特定抽出パック）で表示されなかった。台帳の source へ合わせる。",
+      "before": "core",
+      "after": "pack1"
+    },
+    {
+      "spirit": "孤独",
+      "target": {
+        "kind": "spirit",
+        "field": "source"
+      },
+      "source": "pack1 p.225",
+      "reason": "台帳では特定抽出パック225頁の候補だが、DBでは core に分類され出典フィルタ（特定抽出パック）で表示されなかった。台帳の source へ合わせる。",
+      "before": "core",
+      "after": "pack1"
+    },
+    {
+      "spirit": "青い砂",
+      "target": {
+        "kind": "spirit",
+        "field": "source"
+      },
+      "source": "pack1 p.225",
+      "reason": "台帳では特定抽出パック225頁の候補だが、DBでは core に分類され出典フィルタ（特定抽出パック）で表示されなかった。台帳の source へ合わせる。",
+      "before": "core",
+      "after": "pack1"
+    },
+    {
+      "spirit": "眩惑",
+      "target": {
+        "kind": "spirit",
+        "field": "source"
+      },
+      "source": "pack1 p.225",
+      "reason": "台帳では特定抽出パック225頁の候補だが、DBでは core に分類され出典フィルタ（特定抽出パック）で表示されなかった。台帳の source へ合わせる。",
+      "before": "core",
+      "after": "pack1"
     }
   ]
 }
