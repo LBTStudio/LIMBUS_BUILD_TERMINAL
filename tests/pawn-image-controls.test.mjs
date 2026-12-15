@@ -91,14 +91,15 @@ test("立ち絵URL編集欄の開閉はReactで制御し、入力時にdetails�
   assert.match(other, /const \[editOpen, setEditOpen\] = React\.useState\(false\)/);
 });
 
-test("立ち絵URL入力は生テキストの改行を保持し、編集中は部分URLをプレビュー読込しない", () => {
+test("立ち絵URL入力は生テキストの改行を保持し、編集中もプレビューを即時同期する", () => {
   assert.match(other, /const imgUrlsDraftSource = typeof state\.imgUrls === "string"\s*\? state\.imgUrls/);
   assert.match(other, /React\.useState\(imgUrlsDraftSource\)/);
   assert.match(other, /setImgUrlsDraft\(imgUrlsDraftSource\);\s*\}, \[imgUrlsDraftSource\]\)/);
   assert.match(other, /value: imgUrlsDraft/);
   assert.match(other, /onChange: \(event\) => updateImageUrlsDraft\(event\.target\.value\)/);
   assert.match(other, /const \[previewImgList, setPreviewImgList\] = React\.useState\(imgList\)/);
-  assert.match(other, /if \(!editOpen\) setPreviewImgList\(imgList\);\s*\}, \[imgUrlsDraftSource, editOpen\]\)/);
+  assert.match(other, /setPreviewImgList\(imgList\);\s*\}, \[imgUrlsDraftSource\]\)/);
+  assert.doesNotMatch(other, /if \(!editOpen\) setPreviewImgList/);
   assert.match(other, /const selectedImageIndex = previewImgList\.length/);
   assert.match(other, /previewImgList\.map\(\(src, index\) =>/);
   assert.match(other, /\}, \[previewImgUrlsKey\]\)/, "入力中の文字単位で画像エラー状態をリセットしない");
