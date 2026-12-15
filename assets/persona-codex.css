@@ -387,6 +387,27 @@
   color: var(--tx-mute);
   pointer-events: none;
 }
+.codex-search-clear {
+  position: absolute;
+  right: 6px; top: 50%; transform: translateY(-50%);
+  width: 24px; height: 24px;
+  display: grid; place-items: center;
+  padding: 0;
+  border: none; border-radius: 999px;
+  background: transparent;
+  color: var(--tx-dim);
+  font-size: 14px; line-height: 1;
+  cursor: pointer;
+  transition-property: background-color, color, scale;
+  transition-duration: 150ms;
+  transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+.codex-search-clear:hover { color: var(--err); background: color-mix(in oklab, var(--err) 12%, transparent); }
+.codex-search-clear:active { scale: 0.96; }
+.codex-search-clear:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+@media (pointer: coarse) {
+  .codex-search input { font-size: 16px; }
+}
 
 .codex-count {
   font-family: var(--f-display);
