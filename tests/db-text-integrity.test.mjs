@@ -166,3 +166,75 @@ test("固有バフの上限は効果文から判別してDBに明示する（未
     for (const row of rows) assert.equal(row.max, max, `${name} の上限は効果文から判別した値`);
   }
 });
+
+test("折り返しに割れた文の途中の改行が残っていない（括弧補足・助詞・語の分断）", () => {
+  /* 紙面の折り返し位置で改行が入ると、画面では一文が途中で切れて見える。
+     検出した型は tools/provenance/repairs.json へ記録して修正済み（2026-12 の全件監査）。
+       - 行頭の括弧補足（「（最大6）。…」「（戦闘中1回）。…」）が前文と割れている
+       - 読点・助詞（から／まで／ごとに）の直後で割れている
+       - 状態名などの語の途中で割れている（「代行／[ヘルメス]」「指令の加／護」）
+       - 「対象の／HP」のように連体修飾が次行へ送られている
+     条項ごとの改行（前行が用言や句読点で終わり、次行が見出し・条件で始まる）は
+     DB の通常の書き方なので、そちらは問題にしない。 */
+  const texts = [];
+  const collect = (where, text) => { if (typeof text === "string" && text.includes("\n")) texts.push([where, text]); };
+  for (const [label, persona] of allPersonas) {
+    collectTexts(persona).forEach(([l, text]) => collect(`${label}/${persona.name}/${l}`, text));
+  }
+  const walkStrings = (value, where) => {
+    if (typeof value === "string") collect(where, value);
+    else if (Array.isArray(value)) value.forEach((v, i) => walkStrings(v, `${where}[${i}]`));
+    else if (value && typeof value === "object") Object.entries(value).forEach(([k, v]) => walkStrings(v, `${where}.${k}`));
+  };
+  walkStrings(db.egos || [], "E.G.O");
+  walkStrings(db.support_passives || [], "サポート");
+
+  const terminator = /[。：；…」』）)!?】\]]$/;
+  const timingHead = /^(使用時|攻撃後|攻撃前|攻撃時|一方攻撃時|戦闘開始時|R開始時|R終了時|マッチ勝利時|マッチ敗北時|的中時|被ダメージ時|敵討伐時|クリティカル成功時)[：、]/;
+  const problems = [];
+  for (const [where, text] of texts) {
+    if (text.includes("、、")) problems.push(`${where}: 二重の読点`);
+    const lines = text.split("\n");
+    for (let i = 0; i < lines.length - 1; i++) {
+      const prev = lines[i].trimEnd();
+      const next = lines[i + 1];
+      if (!next || terminator.test(prev)) continue;
+      if (next.startsWith("（")) problems.push(`${where}: 括弧補足の行頭分断 …${prev.slice(-24)} ⏎ ${next.slice(0, 24)}`);
+      else if (prev.endsWith("、")) problems.push(`${where}: 読点直後の分断 …${prev.slice(-24)} ⏎ ${next.slice(0, 24)}`);
+      else if (/(から|まで|ごとに|によって|により)$/.test(prev) && !timingHead.test(next)) problems.push(`${where}: 助詞直後の分断 …${prev.slice(-24)} ⏎ ${next.slice(0, 24)}`);
+      else if (prev.endsWith("の") && /^[0-9A-Za-z]/.test(next)) problems.push(`${where}: 連体修飾の分断 …${prev.slice(-24)} ⏎ ${next.slice(0, 24)}`);
+    }
+  }
+  assert.deepEqual(problems, []);
+
+  // 語の分断: バフ・状態・スキル名や括弧付き状態名が、改行を跨いで割れていないか。
+  const terms = new Set();
+  const addTerm = (t) => { if (typeof t === "string" && t.trim().length >= 3) terms.add(t.trim()); };
+  for (const [, persona] of allPersonas) {
+    addTerm(persona.passive_name);
+    (persona.unique_buffs || []).forEach((b) => addTerm(b.name));
+    (persona.self_status || []).forEach((b) => addTerm(b.name));
+    (persona.skills || []).forEach((s) => addTerm(s.name));
+  }
+  const joined = texts.map(([, t]) => t).join("\n");
+  for (const m of joined.matchAll(/\[([^\]\n]{1,24})\]/g)) addTerm(m[1]);
+  for (const m of joined.matchAll(/【([^】\n]{1,24})】/g)) addTerm(m[1]);
+  const splitTerms = [];
+  for (const [where, text] of texts) {
+    const lines = text.split("\n");
+    for (let i = 0; i < lines.length - 1; i++) {
+      const prev = lines[i].trimEnd();
+      const next = lines[i + 1];
+      if (!next || terminator.test(prev)) continue;
+      for (const term of terms) {
+        for (let k = 1; k < term.length; k++) {
+          if (prev.endsWith(term.slice(0, k)) && next.startsWith(term.slice(k))) {
+            splitTerms.push(`${where}: 語「${term}」が分断 …${prev.slice(-20)} ⏎ ${next.slice(0, 20)}`);
+            break;
+          }
+        }
+      }
+    }
+  }
+  assert.deepEqual(splitTerms, []);
+});
