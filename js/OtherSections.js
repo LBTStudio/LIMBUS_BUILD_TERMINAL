@@ -24,6 +24,17 @@ const EgoResourceChips = ({ resources, className = "" }) => {
   if (!entries.length) return null;
   return React.createElement("div", { className: `ego-resource-chips ${className}`.trim(), "aria-label": `消費資源: ${resources}` }, ...entries.map((entry, index) => React.createElement("span", { key: `${entry.sin}-${entry.count}-${index}`, className: "ego-resource-chip", "data-sin": entry.sin }, React.createElement("span", { className: "ego-resource-chip-name" }, entry.sin), React.createElement("b", { className: "ego-resource-chip-count" }, entry.sin === "特殊" ? entry.count : `×${entry.count}`))));
 };
+/* 立ち絵URLの1行を正規化する（プレビュー一覧の表記に合わせる）。 */
+const normalizePortraitLine = (line) => {
+  let url = String(line ?? "").trim();
+  if (!url) return "";
+  if (url.startsWith("<") && url.endsWith(">")) url = url.slice(1, -1).trim();
+  const markdownImage = url.match(/^!?\[[^\]]*\]\((.+)\)$/);
+  if (markdownImage) url = markdownImage[1].trim().replace(/^<|>$/g, "");
+  return url.replace(/&amp;/gi, "&");
+};
+/* 一覧の1項目に対応する行をすべて取り除く（重複URLは正規化で1項目になるため）。 */
+const removePortraitLinesByUrl = (imgUrls, url) => String(imgUrls || "").split("\n").filter((line) => normalizePortraitLine(line) !== url).join("\n");
 const BaseSection = ({ state, dispatch }) => {
   const setF = (field, value) => dispatch({ type: "SET_FIELD", field, value });
   const imgList = window.LBT_gen?.normalizeImageUrls
@@ -44,13 +55,13 @@ const BaseSection = ({ state, dispatch }) => {
   React.useEffect(() => {
     setImgUrlsDraft(imgUrlsDraftSource);
   }, [imgUrlsDraftSource]);
-  /* URL入力中は部分文字列を画像として読み込まない。編集欄を閉じた時点で
-     正規化済みの一覧をプレビューへ反映し、入力中の404連打と画像エラーの
-     誤記録を防ぐ。 */
+  /* プレビューは入力に合わせて即時反映する。入力途中の部分文字列や不正なURLは
+     safeImagePreviewUrl が弾いてフォールバック表示になるため、読み込み自体は
+     正規化済みのURLに限られ、失敗も previewImgUrlsKey の変化でリセットされる。 */
   const [previewImgList, setPreviewImgList] = React.useState(imgList);
   React.useEffect(() => {
-    if (!editOpen) setPreviewImgList(imgList);
-  }, [imgUrlsDraftSource, editOpen]);
+    setPreviewImgList(imgList);
+  }, [imgUrlsDraftSource]);
   const previewImgUrlsKey = previewImgList.join("\n");
   const updateImageUrlsDraft = (value) => {
     setImgUrlsDraft(value);
@@ -72,8 +83,15 @@ const BaseSection = ({ state, dispatch }) => {
   const [activeImageIndex, setActiveImageIndex] = React.useState(0);
   React.useEffect(() => {
     setFailedImageUrls([]);
-    setActiveImageIndex(0);
   }, [previewImgUrlsKey]);
+  /* 差分一覧の×ボタン: URL欄の該当行も取り除く（表示と実データの双方向連動）。 */
+  const removePreviewImage = (index) => {
+    const src = previewImgList[index];
+    if (!src) return;
+    updateImageUrlsDraft(removePortraitLinesByUrl(imgUrlsDraft, src));
+    if (index < activeImageIndex) setActiveImageIndex(activeImageIndex - 1);
+    else if (index === activeImageIndex) setActiveImageIndex(0);
+  };
   const safeImagePreviewUrl = (value) => {
     let raw = String(value ?? "").trim();
     if (!raw) return "";
@@ -362,6 +380,7 @@ const BaseSection = ({ state, dispatch }) => {
                       },
                         selectedImagePreviewUrl && !selectedImageFailed
                           ? React.createElement("img", {
+                              key: selectedImagePreviewUrl,
                               src: selectedImagePreviewUrl,
                               alt: (selectedImageIndex === 0 ? "基本画像" : "差分 " + selectedImageIndex) + "の大きなプレビュー",
                               draggable: false,
@@ -420,8 +439,8 @@ const BaseSection = ({ state, dispatch }) => {
                         const safeSrc = safeImagePreviewUrl(src);
                         const failed = !safeSrc || failedImageUrls.includes(src);
                         const label = index === 0 ? "基本画像" : "差分 " + index;
-                        return React.createElement("button", {
-                          key: index + ":" + src,
+                        return React.createElement("span", { key: index + ":" + src, className: "piece-url-preview-wrap" },
+                        React.createElement("button", {
                           type: "button",
                           className: "piece-url-preview-item" + (selectedImageIndex === index ? " is-active" : "") + (index === 0 ? " is-primary" : ""),
                           "aria-pressed": selectedImageIndex === index,
@@ -446,6 +465,14 @@ const BaseSection = ({ state, dispatch }) => {
                                 }, failedImageUrls.includes(src) ? "読込失敗" : "URL確認")
                           ),
                           React.createElement("span", { className: "piece-url-preview-caption" }, label)
+                        ),
+                        React.createElement("button", {
+                          type: "button",
+                          className: "piece-url-preview-del",
+                          onClick: () => removePreviewImage(index),
+                          title: label + "を削除",
+                          "aria-label": label + "を削除"
+                        }, React.createElement("span", { "aria-hidden": true }, "×"))
                         );
                       })
                     )
@@ -496,7 +523,7 @@ const BaseSection = ({ state, dispatch }) => {
               )
             ),
             React.createElement("div", { className: "piece-hint", id: "piece-image-urls-help" },
-              "Enterで次の行へ進み、1行目が基本画像、2行目以降が表情・差分になります。「次のURL欄を追加」でも入力行を作れます。複数URLの貼り付けも改行区切りで使えます。プレビューは編集欄を閉じると更新されます。実際のココフォリア画像は、ルームへアップロードしたうえでキャラクター編集画面から選択してください。クリップボード出力だけでは外部画像を登録できません。"
+              "Enterで次の行へ進み、1行目が基本画像、2行目以降が表情・差分になります。「次のURL欄を追加」でも入力行を作れます。複数URLの貼り付けも改行区切りで使えます。プレビューは入力に合わせて更新されます。実際のココフォリア画像は、ルームへアップロードしたうえでキャラクター編集画面から選択してください。クリップボード出力だけでは外部画像を登録できません。"
             ),
 
           ),

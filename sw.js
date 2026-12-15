@@ -21,7 +21,7 @@
 "use strict";
 
 /* ==== GENERATED (tools/sync-asset-versions.mjs) ==== */
-const CACHE_NAME = "lbt-81b04ba7";
+const CACHE_NAME = "lbt-d7deb588";
 const PRECACHE_URLS = [
   "index.html",
   "share.html",
@@ -50,7 +50,7 @@ const PRECACHE_URLS = [
   "assets/v68-interaction-a11y.css?v=84ac6219",
   "assets/v69-mobile-ui-audit.css?v=50d098f5",
   "assets/v70-preview-controls.css?v=ef27f951",
-  "assets/v71-unified-visual.css?v=28bc57fd",
+  "assets/v71-unified-visual.css?v=8ee58105",
   "assets/v73-ledger-workbench.css?v=6cae8d48",
   "assets/v74-ledger-multicolumn.css?v=4cc4ad82",
   "assets/v75-ledger-classification.css?v=662f1a50",
@@ -66,7 +66,7 @@ const PRECACHE_URLS = [
   "js/InlineEffectGlossary.js?v=b6e306c8",
   "js/ItemCodex.js?v=3c394422",
   "js/LivePreview.js?v=69b4d6d2",
-  "js/OtherSections.js?v=3a93563f",
+  "js/OtherSections.js?v=088f8c26",
   "js/PersonaCodex.js?v=f3a1690f",
   "js/SkillDeck.js?v=f01e2426",
   "js/accounts-ui.js?v=1e977a5b",
