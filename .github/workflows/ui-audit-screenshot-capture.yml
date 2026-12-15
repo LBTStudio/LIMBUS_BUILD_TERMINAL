@@ -1,6 +1,20 @@
 name: UI interaction audit screenshots
 
 on:
+  # main への直接pushでも幾何監査を走らせる（PRを経ない反映で層が抜けるのを防ぐ）。
+  push:
+    branches: [main]
+    paths:
+      - "tools/ui/capture-ui-audit.mjs"
+      - "tools/ui/verify-persona-filters.mjs"
+      - "tools/ui/axe-detail.mjs"
+      - "tools/ui/axe-scan.mjs"
+      - "tools/ui/axe-share-view.mjs"
+      - "tools/ui/harness.mjs"
+      - ".github/workflows/ui-audit-screenshot-capture.yml"
+      - "js/**"
+      - "assets/**"
+      - "index.html"
   pull_request:
     paths:
       - "tools/ui/capture-ui-audit.mjs"

@@ -32,15 +32,22 @@
   pointer-events: auto;
 }
 .base-info-panel .piece-url-preview-zoom-controls {
+  display: flex;
   justify-content: space-between;
   gap: 6px;
   margin-top: 5px;
   padding-inline: 2px;
 }
 .base-info-panel .piece-url-preview-zoom-help {
+  flex: 1 1 auto;
   margin-right: auto;
   min-width: 0 !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 10px !important;
+}
+.base-info-panel .piece-url-preview-zoom-reset {
+  flex: none;
 }
 .base-info-panel .piece-url-preview-item {
   min-height: 72px !important;
@@ -95,13 +102,13 @@
     box-sizing: border-box;
     padding-inline: 0;
   }
-  .base-info-panel .piece-url-preview-zoom-help {
+  .base-info-panel .piece-url-preview-zoom-controls > .piece-url-preview-zoom-help {
     display: block;
-    width: 100%;
-    max-width: 100%;
+    width: 100% !important;
+    max-width: 100% !important;
     min-width: 0 !important;
     margin: 0;
-    white-space: normal;
+    white-space: normal !important;
     overflow-wrap: anywhere;
     line-height: 1.35;
   }

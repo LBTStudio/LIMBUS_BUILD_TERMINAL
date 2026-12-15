@@ -21,7 +21,7 @@
 "use strict";
 
 /* ==== GENERATED (tools/sync-asset-versions.mjs) ==== */
-const CACHE_NAME = "lbt-71654f48";
+const CACHE_NAME = "lbt-d8b7718d";
 const PRECACHE_URLS = [
   "index.html",
   "share.html",
@@ -34,7 +34,7 @@ const PRECACHE_URLS = [
   "assets/fonts/corporate-logo-medium-subset.woff2?v=dbbdb67e",
   "assets/inline-effect-glossary.css?v=f14d3776",
   "assets/items.css?v=1465d658",
-  "assets/pawn-image-controls.css?v=3f4a1604",
+  "assets/pawn-image-controls.css?v=90dcd65c",
   "assets/persona-codex.css?v=d072cfd0",
   "assets/persona-filter-refinement.css?v=129f7828",
   "assets/sections.css?v=6b30af0e",

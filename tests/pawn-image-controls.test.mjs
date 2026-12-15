@@ -62,7 +62,8 @@ test("スマホのズーム説明と全体表示リセットは同じ行に収�
   assert.match(css, /\.piece-url-preview-zoom-controls \{[\s\S]*?grid-template-columns: minmax\(0, 1fr\) auto/);
   assert.match(css, /\.piece-url-preview-zoom-help \{[\s\S]*?white-space: normal/);
   assert.match(css, /\.piece-url-preview-zoom-reset \{[\s\S]*?min-height: 44px !important[\s\S]*?white-space: nowrap/);
-  assert.match(audit, /zoomResetLayout\.button\.right > zoomResetLayout\.viewportWidth/);
+  assert.match(audit, /zoomResetLayout\.button\.right > zoomResetLayout\.controls\.right/);
+  assert.match(audit, /zoomResetLayout\.help\.right > zoomResetLayout\.controls\.right/);
   assert.match(audit, /zoomResetLayout\.help\.scrollWidth > zoomResetLayout\.help\.clientWidth/);
   assert.match(audit, /zoomReset\.scrollIntoViewIfNeeded\(\)/);
 });
