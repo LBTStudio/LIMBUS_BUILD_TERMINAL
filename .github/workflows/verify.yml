@@ -33,6 +33,8 @@ jobs:
       # snapshot with the same Ubuntu/PyMuPDF environment used by this CI job.
       - name: Refresh stale three-book audit snapshot for PR #639
         if: github.event_name == 'pull_request' && github.event.pull_request.number == 639 && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           git fetch origin "refs/heads/${GITHUB_HEAD_REF}:refs/remotes/origin/${GITHUB_HEAD_REF}"
@@ -70,7 +72,8 @@ jobs:
             git -C /tmp/lbt-audit-refresh config user.name "github-actions[bot]"
             git -C /tmp/lbt-audit-refresh config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git -C /tmp/lbt-audit-refresh commit -m "chore(provenance): refresh three-book audit snapshot"
-            git -C /tmp/lbt-audit-refresh push origin "HEAD:refs/heads/${GITHUB_HEAD_REF}"
+            auth_header="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 --wrap=0)"
+            git -C /tmp/lbt-audit-refresh -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth_header" push origin "HEAD:refs/heads/${GITHUB_HEAD_REF}"
             cp /tmp/lbt-audit-refresh/data/provenance/three-book-audit.json "$GITHUB_WORKSPACE/data/provenance/three-book-audit.json"
           else
             echo "Three-book audit snapshot is already current."
