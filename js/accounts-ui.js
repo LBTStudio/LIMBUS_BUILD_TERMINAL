@@ -121,7 +121,9 @@ function backupKindLabel(kind) {
   return {
     accountBackup: "上書き前の退避",
     accountCorrupt: "壊れたデータの退避",
+    accountTrash: "削除済みアカウント（ごみ箱）",
     legacyBackup: "移行時のバックアップ",
+    legacyCorrupt: "壊れた旧形式データ",
     legacy: "旧方式の保存データ"
   }[kind] || "バックアップ";
 }
@@ -529,35 +531,42 @@ const AccountSwitcher = ({ open, onClose, initialEditId, existingResults = [] })
       location.reload();
     }, prefersReducedMotion() ? 0 : 180);
   };
-  const doRemove = (entry) => {
+  const doRemove = async (entry) => {
     if (!confirm(`アカウント「${entry.name}」を削除しますか？\n削除後も直近1件だけ「元に戻す」ができます（次の削除で古いごみ箱は完全に消えます）。\n他のアカウントと旧データのバックアップには影響しません。`)) return;
-    if (window.LBT_accounts?.delete?.(entry.id)) {
-      /* リロード後も Undo の入口を知らせる（2026-12-09 ユーザビリティレビュー F1:
-         ごみ箱帯はスイッチャーを再オープンしない限り見えないため）。 */
+    const deleted = window.LBT_accounts?.deleteAsync
+      ? await window.LBT_accounts.deleteAsync(entry.id)
+      : window.LBT_accounts?.delete?.(entry.id);
+    if (deleted) {
+      /* リロード後も Undo の入口を知らせる（ごみ箱帯を再オープンせず表示）。 */
       try { sessionStorage.setItem("lbt_deleted_account_name", entry.name); } catch (_) {}
       announceAccountsChanged(); location.reload();
-    }
-    else if (info.accounts.length <= 1) toast("最後のアカウントは削除できません", "assertive");
-    else toast("アカウントを削除できませんでした（保存領域が使用できない可能性があります）", "assertive");
+    } else if (info.accounts.length <= 1) toast("最後のアカウントは削除できません", "assertive");
+    else toast("アカウントを削除できませんでした（保存領域が使用できない可能性があります）。別タブの処理中なら、他タブを閉じて再試行してください", "assertive");
   };
   /* 削除のごみ箱。直近1件だけ元に戻せる（state.js のソフト削除）。 */
-  const doUndoDelete = () => {
-    if (!window.LBT_accounts?.undoDelete?.()) {
-      toast("元に戻せませんでした", "assertive");
+  const doUndoDelete = async () => {
+    const restored = window.LBT_accounts?.undoDeleteAsync
+      ? await window.LBT_accounts.undoDeleteAsync()
+      : window.LBT_accounts?.undoDelete?.();
+    if (!restored) {
+      toast("元に戻せませんでした。ごみ箱の内容は保持されています。", "assertive");
       return;
     }
     announceAccountsChanged();
     toast("削除を取り消しました。アカウント一覧に戻っています。");
   };
-  const doPurgeTrash = () => {
+  const doPurgeTrash = async () => {
     const meta = info.trash;
     if (!meta) return;
     if (!confirm(`ごみ箱のアカウント「${meta.name}」を完全に削除しますか？\nこの操作は取り消せません。`)) return;
-    if (window.LBT_accounts?.purgeTrash?.()) {
+    const purged = window.LBT_accounts?.purgeTrashAsync
+      ? await window.LBT_accounts.purgeTrashAsync()
+      : window.LBT_accounts?.purgeTrash?.();
+    if (purged) {
       announceAccountsChanged();
       toast("ごみ箱を空にしました");
     } else {
-      toast("完全に削除できませんでした（保存領域が使用できない可能性があります）", "assertive");
+      toast("完全に削除できませんでした（別タブの処理中、または保存領域の問題）", "assertive");
     }
   };
 
@@ -724,9 +733,11 @@ const AccountGate = ({ onEditAccount }) => {
   };
   /* 退避しておいた保存データをアカウントへ戻す。戻す前の現在の本体は
      state 側で退避してから置き換える。 */
-  const restore = (entry) => {
-    const result = window.LBT_accounts?.restoreBackup?.(entry.key);
-    if (!result?.accountId) { toast("バックアップから復旧できませんでした", "assertive"); return; }
+  const restore = async (entry) => {
+    const result = window.LBT_accounts?.restoreBackupAsync
+      ? await window.LBT_accounts.restoreBackupAsync(entry.key)
+      : window.LBT_accounts?.restoreBackup?.(entry.key);
+    if (!result?.accountId) { toast("バックアップから復旧できませんでした。原本は残しています。", "assertive"); return; }
     toast("バックアップから復旧しました");
     choose(result.accountId);
   };
@@ -864,9 +875,9 @@ const AccountGate = ({ onEditAccount }) => {
           ))
         ) : null
               ),
-        accounts.length > 0 ? h("aside", { className: "acct-panel-cloud", "aria-label": "オンライン保全・復元" },
+        h("aside", { className: "acct-panel-cloud", "aria-label": "オンライン保全・復元" },
           h(window.LBTCloudBackupPanel || "div", { compact: true })
-        ) : null
+        )
       ),
       h("footer", { className: "acct-panel-foot" },
         h("span", null, accounts.length > 0 ? `${accounts.length}件のキャラクター・この端末内に保存` : "キャラクター名だけで開始できます"),
