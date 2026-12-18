@@ -11,7 +11,7 @@ on:
   pull_request:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   tests:
@@ -28,56 +28,6 @@ jobs:
           python-version: "3.12"
       - name: Install pinned PDF extraction dependency
         run: python -m pip install --disable-pip-version-check -r tools/provenance/requirements.txt
-      # One-time repair for PR #639: DB text was corrected after the last
-      # three-book report refresh (2026-12-15). Regenerate the tracked evidence
-      # snapshot with the same Ubuntu/PyMuPDF environment used by this CI job.
-      - name: Refresh stale three-book audit snapshot for PR #639
-        if: github.event_name == 'pull_request' && github.event.pull_request.number == 639 && github.event.pull_request.head.repo.full_name == github.repository
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          git fetch origin "refs/heads/${GITHUB_HEAD_REF}:refs/remotes/origin/${GITHUB_HEAD_REF}"
-          git worktree add /tmp/lbt-audit-refresh "refs/remotes/origin/${GITHUB_HEAD_REF}"
-          git -C /tmp/lbt-audit-refresh show HEAD:data/provenance/three-book-audit.json > /tmp/lbt-three-book-audit-before.json
-          set +e
-          (cd /tmp/lbt-audit-refresh && python tools/provenance/audit_three_books.py --write-report) > /tmp/lbt-three-book-audit-run.txt 2>&1
-          audit_status=$?
-          set -e
-          cat /tmp/lbt-three-book-audit-run.txt
-          if [ "$audit_status" -gt 1 ] || ! grep -q '^differences=' /tmp/lbt-three-book-audit-run.txt; then
-            echo "Three-book audit could not produce a report."
-            exit 1
-          fi
-          python - <<'PY'
-          import json
-          from pathlib import Path
-          before = json.loads(Path("/tmp/lbt-three-book-audit-before.json").read_text(encoding="utf-8"))
-          after = json.loads(Path("/tmp/lbt-audit-refresh/data/provenance/three-book-audit.json").read_text(encoding="utf-8"))
-          for key in ("scope", "sources", "counts", "normalization"):
-              if before.get(key) != after.get(key):
-                  raise SystemExit(f"Refusing snapshot refresh: stable audit metadata changed at {key}")
-          print("Three-book audit snapshot comparison:")
-          for key in ("differences", "unresolved", "candidates", "glossary_definitions", "layout_differences"):
-              old_count = len(before.get(key, []))
-              new_count = len(after.get(key, []))
-              print(f"  {key}: {old_count} -> {new_count}")
-          old_diffs = {(x.get("kind"), x.get("name"), x.get("path"), x.get("code")) for x in before.get("differences", [])}
-          new_diffs = {(x.get("kind"), x.get("name"), x.get("path"), x.get("code")) for x in after.get("differences", [])}
-          print("  added difference identities:", sorted(new_diffs - old_diffs)[:30])
-          print("  removed difference identities:", sorted(old_diffs - new_diffs)[:30])
-          PY
-          git -C /tmp/lbt-audit-refresh add data/provenance/three-book-audit.json
-          if ! git -C /tmp/lbt-audit-refresh diff --cached --quiet; then
-            git -C /tmp/lbt-audit-refresh config user.name "github-actions[bot]"
-            git -C /tmp/lbt-audit-refresh config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git -C /tmp/lbt-audit-refresh commit -m "chore(provenance): refresh three-book audit snapshot"
-            auth_header="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 --wrap=0)"
-            git -C /tmp/lbt-audit-refresh -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth_header" push origin "HEAD:refs/heads/${GITHUB_HEAD_REF}"
-            cp /tmp/lbt-audit-refresh/data/provenance/three-book-audit.json "$GITHUB_WORKSPACE/data/provenance/three-book-audit.json"
-          else
-            echo "Three-book audit snapshot is already current."
-          fi
       - name: Verify asset version hashes and Service Worker precache
         run: node tools/sync-asset-versions.mjs --check
       - name: Verify deployed Pages smoke-test syntax
