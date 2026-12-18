@@ -8508,8 +8508,23 @@ h("details", { className: "settings-major", "data-settings-category": "share" },
         h("details", { className: "settings-major settings-major--danger", "data-settings-category": "danger" },
           sectionSummary("危険な操作", "作業状態・保存データの削除"),
           h("div", { className: "settings-major-body settings-local-actions is-danger" },
-            h(Button, { size: "md", variant: "danger", icon: "trash", onClick: () => { if (confirm("全ての入力をクリアしますか？（所持・お気に入り・履歴は保持）")) { dispatch({ type: "RESET" }); toast("入力をクリアしました"); } } }, "作業状態をクリア"),
-            h(Button, { size: "md", variant: "danger", icon: "trash", onClick: () => { if (confirm("このアカウントの保存済みデータを完全に削除しますか？（他アカウントと旧バックアップには影響しません）")) { if (window.LBT_accounts?.resetActive?.()) location.reload(); else toast("保存データを削除できませんでした"); } } }, "このアカウントを完全削除")
+            h(Button, { size: "md", variant: "danger", icon: "trash", onClick: () => {
+              if (!confirm("キャラクター設定・入力欄を初期化します。所持人格/E.G.O/精神、所持品、通帳、抽選記録、お気に入り、履歴は保持されます。作業前の状態も端末内バックアップへ退避します。続けますか？")) return;
+              if (!window.LBT_accounts?.backupActive?.(state, window.__LBT_BOOT_ACCOUNT_ID || undefined)) {
+                toast("作業前バックアップを作成できなかったため、クリアを中止しました");
+                return;
+              }
+              dispatch({ type: "RESET" });
+              toast("入力欄を初期化しました。所持・通帳・履歴は保持されています");
+            } }, "作業状態をクリア"),
+            h(Button, { size: "md", variant: "danger", icon: "trash", onClick: async () => {
+              if (!confirm("このアカウントの保存済みデータを完全に削除しますか？作業前データは端末内バックアップへ退避します。別タブで編集中の場合は中止されます。")) return;
+              const reset = window.LBT_accounts?.resetActiveAsync
+                ? await window.LBT_accounts.resetActiveAsync()
+                : window.LBT_accounts?.resetActive?.();
+              if (reset) location.reload();
+              else toast("事前バックアップまたは削除を完了できませんでした。元データは保持されています");
+            } }, "このアカウントを完全削除")
           )
         )
       )

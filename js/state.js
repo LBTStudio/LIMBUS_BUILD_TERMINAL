@@ -3309,9 +3309,14 @@ const ACCOUNT_PREFIX = "lbt_account_";
 const ACCOUNT_ACTIVE_KEY = "lbt_account_active";
 const ACCOUNT_ICONS_KEY = "lbt_accounts_icons";
 const ACCOUNT_EPOCH_PREFIX = "lbt_epoch_account_";
+const ACCOUNT_REVISION_PREFIX = "lbt_revision_account_";
+const ACCOUNT_WRITE_LOCK_PREFIX = "lbt_write_lock_account_";
+const ACCOUNT_INDEX_LOCK_KEY = "lbt_accounts_index_write_lock";
 const BOOT_ACCOUNT_EPOCHS = new Map();
+const BOOT_ACCOUNT_REVISIONS = new Map();
+const ACTIVE_ACCOUNT_LOCKS = new Map();
 const LEGACY_BACKUP_PREFIX = `${STORAGE_KEY}.backup.`;
-const ACCOUNT_BACKUP_KEEP = 3;
+const ACCOUNT_BACKUP_KEEP = 10;
 const sessionBackedUpAccounts = new Set();
 const ACCOUNT_NAME_MAX = 40;
 /* アイコンは索引とは別キーに置く。索引は毎回の一覧描画で読むため、
@@ -3351,8 +3356,15 @@ function readStorageRaw(key) {
 function readAccountEpoch(id) {
   return readStorageRaw(ACCOUNT_EPOCH_PREFIX + id) ?? "";
 }
-function captureBootAccountEpoch(id) {
-  if (id && !BOOT_ACCOUNT_EPOCHS.has(id)) BOOT_ACCOUNT_EPOCHS.set(id, readAccountEpoch(id));
+function captureBootAccountEpoch(id, refresh = false) {
+  if (id && (refresh || !BOOT_ACCOUNT_EPOCHS.has(id))) BOOT_ACCOUNT_EPOCHS.set(id, readAccountEpoch(id));
+}
+function readAccountRevision(id) {
+  const value = Number(readStorageRaw(ACCOUNT_REVISION_PREFIX + id) || 0);
+  return Number.isSafeInteger(value) && value >= 0 ? value : 0;
+}
+function captureBootAccountRevision(id, refresh = false) {
+  if (id && (refresh || !BOOT_ACCOUNT_REVISIONS.has(id))) BOOT_ACCOUNT_REVISIONS.set(id, readAccountRevision(id));
 }
 function makeAccountEpoch(previous) {
   let next = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
@@ -3382,7 +3394,8 @@ function announceBackupSourceChanged(key, operation) {
     || name === "lbt_account_active"
     || name === "lbt_accounts_icons"
     || name.startsWith("lbt_account_")
-    || name.startsWith("lbt_epoch_account_");
+    || name.startsWith("lbt_epoch_account_")
+    || name.startsWith("lbt_revision_account_");
   if (!isBackupData || typeof window.dispatchEvent !== "function" || typeof CustomEvent === "undefined") return;
   try {
     window.dispatchEvent(new CustomEvent("lbt:backup-source-changed", { detail: { key: name, operation } }));
@@ -3467,8 +3480,8 @@ function recoverAccountsFromStorage() {
     if (typeof key !== "string"
       || !key.startsWith(ACCOUNT_PREFIX)
       || key === ACCOUNT_ACTIVE_KEY
-      || key.startsWith(ACCOUNT_TRASH_PREFIX)
-      || key === ACCOUNT_TRASH_KEY
+      || key.startsWith("lbt_account_trash_")
+      || key === "lbt_account_trash"
       || key.includes(".corrupt.")
       || key.includes(".backup.")) continue;
     const id = key.slice(ACCOUNT_PREFIX.length);
@@ -3511,7 +3524,9 @@ function writeAccountsIndex(accounts) {
      ここを唯一の書き込み境界にして、別の呼び出し元からの上書きも防ぐ。 */
   if (existing != null && !accountsIndexRawIsUsable(existing)
     && !preserveUnreadable(ACCOUNTS_INDEX_KEY, existing)) return false;
-  return writeStorageRaw(ACCOUNTS_INDEX_KEY, JSON.stringify({ version: 1, accounts }));
+  const serialized = JSON.stringify({ version: 1, accounts });
+  if (!writeStorageRaw(ACCOUNTS_INDEX_KEY, serialized)) return false;
+  return readStorageRaw(ACCOUNTS_INDEX_KEY) === serialized;
 }
 function readAccountsIndex() {
   const raw = readStorageRaw(ACCOUNTS_INDEX_KEY);
@@ -3566,6 +3581,16 @@ function readAccountsIndex() {
       return { version: 1, accounts: merged };
     }
     preserveUnreadable(ACCOUNTS_INDEX_KEY, raw);
+  }
+  /* A valid index can still be stale after another tab wrote a body but failed
+     before its index update. Reattach every surviving primary body on read. */
+  const recovered = recoverAccountsFromStorage();
+  const knownIds = new Set(accounts.map((entry) => entry.id));
+  const missing = recovered.filter((entry) => !knownIds.has(entry.id));
+  if (missing.length) {
+    const merged = [...accounts, ...missing];
+    writeAccountsIndex(merged);
+    return { version: 1, accounts: merged };
   }
   return { version: 1, accounts };
 }
@@ -3655,7 +3680,7 @@ function migrateLegacyAccounts() {
   const latestOthers = latestIndex.accounts.filter((entry) => entry.id !== id);
   const mergedAccounts = [...latestOthers, account];
   if (!writeAccountsIndex(mergedAccounts)) {
-    removeStorageRaw(ACCOUNT_PREFIX + id);
+    /* Keep the primary body: the next index scan can reattach it safely. */
     return { accounts: latestIndex.accounts, activeId: readStorageRaw(ACCOUNT_ACTIVE_KEY) };
   }
   writeStorageRaw(ACCOUNT_ACTIVE_KEY, id);
@@ -3668,20 +3693,53 @@ function listAccounts() {
 function getActiveAccountId() {
   const id = migrateLegacyAccounts().activeId;
   captureBootAccountEpoch(id);
+  captureBootAccountRevision(id);
   return id;
 }
 function loadActiveAccountState() {
   const { activeId } = migrateLegacyAccounts();
   if (!activeId) return null;
+  captureBootAccountEpoch(activeId);
+  captureBootAccountRevision(activeId);
   const key = ACCOUNT_PREFIX + activeId;
   const raw = readStorageRaw(key);
   if (raw == null) return null;
   try {
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      preserveUnreadable(key, raw);
+      return null;
+    }
+    return parsed;
   } catch (_) {
     preserveUnreadable(key, raw);
     return null;
   }
+}
+function hasAccountBody(id) {
+  return !!id && readStorageRaw(ACCOUNT_PREFIX + id) != null;
+}
+function backupActiveAccountState(state, accountId) {
+  const id = accountId || migrateLegacyAccounts().activeId;
+  if (!id || !readAccountsIndex().accounts.some((entry) => entry.id === id)) return false;
+  let raw;
+  try {
+    raw = JSON.stringify(state);
+    if (typeof raw !== "string") return false;
+    JSON.parse(raw);
+  } catch (_) {
+    return false;
+  }
+  return preserveAccountBackup(id, raw);
+}
+function rebaseActiveAccountAfterRestore(accountId = null) {
+  const id = accountId || migrateLegacyAccounts().activeId;
+  if (!id) { clearSaveBlock(); return true; }
+  captureBootAccountEpoch(id, true);
+  captureBootAccountRevision(id, true);
+  sessionBackedUpAccounts.delete(id);
+  clearSaveBlock();
+  return true;
 }
 /* accountId を明示すると、そのアカウントへ束縛して書き込む。
    切替（activeの書換+再読込）直後に旧画面のデバウンス保存が発火しても、
@@ -3689,53 +3747,202 @@ function loadActiveAccountState() {
    アカウントへ旧キャラの状態が混入する競合が構造的に起きない。
    また索引に存在しないIDへは書きません（削除済みアカウントの蘇生防止）。 */
 function saveActiveAccountState(state, accountId) {
-  let targetId = accountId || null;
-  const index = readAccountsIndex();
-  if (targetId) {
-    if (!index.accounts.some((entry) => entry.id === targetId)) return false;
-  } else {
-    targetId = migrateLegacyAccounts().activeId;
-    if (!targetId) return false;
+  let targetId = accountId || migrateLegacyAccounts().activeId;
+  if (!targetId) return false;
+
+  const lockKey = ACCOUNT_WRITE_LOCK_PREFIX + targetId;
+  const lockToken = ACTIVE_ACCOUNT_LOCKS.get(targetId) || null;
+  const lockMarker = readStorageRaw(lockKey);
+  if (lockMarker && lockMarker !== lockToken) {
+    const lockedAt = Number(String(lockMarker).split("|")[0]) || 0;
+    if (!lockedAt || Date.now() - lockedAt < 30000) return false;
+    removeStorageRaw(lockKey); // reclaim an abandoned lease after a crashed/frozen tab
   }
-  /* 起動後に同じアカウントが完全リセットされた場合、旧画面が残した state を
-     保存すると削除済みデータが復活する。世代が変わった save は拒否する。 */
-  if (BOOT_ACCOUNT_EPOCHS.has(targetId)
-    && readAccountEpoch(targetId) !== BOOT_ACCOUNT_EPOCHS.get(targetId)) return false;
+
+  const index = readAccountsIndex();
+  if (!index.accounts.some((entry) => entry.id === targetId)) return false;
   if (saveBlockedFor(targetId)) return false;
-  let serialized = "";
+  if (BOOT_ACCOUNT_EPOCHS.has(targetId)
+    && readAccountEpoch(targetId) !== BOOT_ACCOUNT_EPOCHS.get(targetId)) {
+    blockSaveForLoadFailure(targetId, "account-epoch-conflict");
+    return false;
+  }
+
+  let serialized;
   try {
     serialized = JSON.stringify(state);
+    if (typeof serialized !== "string") return false;
   } catch (_) {
     return false;
   }
+
   const key = ACCOUNT_PREFIX + targetId;
   const existing = readStorageRaw(key);
-  if (existing != null) {
-    try {
-      JSON.parse(existing);
-    } catch (_) {
-      /* バックアップを確保できないなら、唯一の壊れた原本を上書きしない。 */
-      if (!preserveUnreadable(key, existing)) return false;
-    }
-  }
-  /* この起動で最初に保存する前に、既存の本体を退避しておく。
-     後続の保存で上書きされても、ゲートのバックアップ一覧から戻せる。 */
-  if (!sessionBackedUpAccounts.has(targetId)) {
-    sessionBackedUpAccounts.add(targetId);
-    if (existing != null && existing !== serialized) preserveAccountBackup(targetId, existing);
-  }
-  if (!writeStorageRaw(key, serialized)) return false;
-  /* 別タブが保存中にアカウントを作成すると、開始時の index は古くなる。
-     保存本体を書いた後に索引を読み直し、後から追加された保存領域を落とさない。 */
-  const latestIndex = readAccountsIndex();
-  if (!latestIndex.accounts.some((entry) => entry.id === targetId)) {
-    /* 他タブの削除が先に完了していた場合、孤立本体を残して復旧時に蘇生させない。 */
-    removeStorageRaw(key);
+  if (existing == null) {
+    blockSaveForLoadFailure(targetId, "missing-body");
     return false;
   }
-  const accounts = latestIndex.accounts.map((entry) => entry.id === targetId ? { ...entry, updatedAt: Date.now() } : entry);
-  if (accounts.some((entry) => entry.id === targetId)) writeAccountsIndex(accounts);
+  try {
+    const parsed = JSON.parse(existing);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      if (!preserveUnreadable(key, existing)) {
+        blockSaveForLoadFailure(targetId, "backup-failed");
+        return false;
+      }
+      blockSaveForLoadFailure(targetId, "invalid-body");
+      return false;
+    }
+  } catch (_) {
+    if (!preserveUnreadable(key, existing)) {
+      blockSaveForLoadFailure(targetId, "backup-failed");
+      return false;
+    }
+    blockSaveForLoadFailure(targetId, "corrupt-body");
+    return false;
+  }
+
+  const currentRevision = readAccountRevision(targetId);
+  const expectedRevision = BOOT_ACCOUNT_REVISIONS.has(targetId)
+    ? BOOT_ACCOUNT_REVISIONS.get(targetId) : currentRevision;
+  if (expectedRevision !== currentRevision) {
+    blockSaveForLoadFailure(targetId, "cross-tab-conflict");
+    return false;
+  }
+
+  if (!sessionBackedUpAccounts.has(targetId)) {
+    if (existing !== serialized && !preserveAccountBackup(targetId, existing)) {
+      blockSaveForLoadFailure(targetId, "backup-failed");
+      return false;
+    }
+    sessionBackedUpAccounts.add(targetId);
+  }
+
+  /* Fence old tabs before replacing the primary state. */
+  const nextRevision = currentRevision + 1;
+  const revisionKey = ACCOUNT_REVISION_PREFIX + targetId;
+  if (!writeStorageRaw(revisionKey, String(nextRevision))
+    || readAccountRevision(targetId) !== nextRevision) {
+    blockSaveForLoadFailure(targetId, "revision-write-failed");
+    return false;
+  }
+  const bodyWriteOk = writeStorageRaw(key, serialized);
+  const bodyAfterWrite = readStorageRaw(key);
+  if (!bodyWriteOk || bodyAfterWrite !== serialized) {
+    const revisionRolledBack = readAccountRevision(targetId) === nextRevision
+      && writeStorageRaw(revisionKey, String(currentRevision))
+      && readAccountRevision(targetId) === currentRevision;
+    if (bodyAfterWrite === existing && revisionRolledBack) {
+      BOOT_ACCOUNT_REVISIONS.set(targetId, currentRevision);
+      return false;
+    }
+    blockSaveForLoadFailure(targetId, "storage-write-failed");
+    return false;
+  }
+  if (BOOT_ACCOUNT_EPOCHS.has(targetId)
+    && readAccountEpoch(targetId) !== BOOT_ACCOUNT_EPOCHS.get(targetId)) {
+    blockSaveForLoadFailure(targetId, "account-epoch-conflict");
+    return false;
+  }
+  BOOT_ACCOUNT_REVISIONS.set(targetId, nextRevision);
+
+  const latestIndex = readAccountsIndex();
+  if (latestIndex.accounts.some((entry) => entry.id === targetId)) {
+    const accounts = latestIndex.accounts.map((entry) => entry.id === targetId
+      ? { ...entry, updatedAt: Date.now() } : entry);
+    writeAccountsIndex(accounts);
+  }
   return true;
+}
+function acquireStorageLease(key) {
+  const existing = readStorageRaw(key);
+  if (existing) {
+    const lockedAt = Number(String(existing).split("|")[0]) || 0;
+    if (!lockedAt || Date.now() - lockedAt < 30000) return null;
+    removeStorageRaw(key);
+  }
+  const marker = `${Date.now()}|${Math.random().toString(36).slice(2)}`;
+  if (!writeStorageRaw(key, marker) || readStorageRaw(key) !== marker) return null;
+  return marker;
+}
+function withAccountIndexWriteLockAsync(operation) {
+  if (typeof operation !== "function") return Promise.resolve(false);
+  const run = () => {
+    const marker = acquireStorageLease(ACCOUNT_INDEX_LOCK_KEY);
+    if (!marker) return false;
+    try { return operation(); }
+    finally { if (readStorageRaw(ACCOUNT_INDEX_LOCK_KEY) === marker) removeStorageRaw(ACCOUNT_INDEX_LOCK_KEY); }
+  };
+  const locks = window.navigator && window.navigator.locks;
+  if (!locks || typeof locks.request !== "function") {
+    try { return Promise.resolve(run()); } catch (_) { return Promise.resolve(false); }
+  }
+  return locks.request("lbt-accounts-index", { mode: "exclusive" }, run).catch(() => false);
+}
+function withAccountWriteLockAsync(accountId, operation) {
+  const id = String(accountId || "");
+  if (!id || typeof operation !== "function") return Promise.resolve(false);
+  const run = () => {
+    const indexMarker = acquireStorageLease(ACCOUNT_INDEX_LOCK_KEY);
+    if (!indexMarker) return false;
+    const accountKey = ACCOUNT_WRITE_LOCK_PREFIX + id;
+    const accountMarker = acquireStorageLease(accountKey);
+    if (!accountMarker) {
+      if (readStorageRaw(ACCOUNT_INDEX_LOCK_KEY) === indexMarker) removeStorageRaw(ACCOUNT_INDEX_LOCK_KEY);
+      return false;
+    }
+    ACTIVE_ACCOUNT_LOCKS.set(id, accountMarker);
+    try { return operation(); }
+    finally {
+      ACTIVE_ACCOUNT_LOCKS.delete(id);
+      if (readStorageRaw(accountKey) === accountMarker) removeStorageRaw(accountKey);
+      if (readStorageRaw(ACCOUNT_INDEX_LOCK_KEY) === indexMarker) removeStorageRaw(ACCOUNT_INDEX_LOCK_KEY);
+    }
+  };
+  const locks = window.navigator && window.navigator.locks;
+  if (!locks || typeof locks.request !== "function") {
+    try { return Promise.resolve(run()); } catch (_) { return Promise.resolve(false); }
+  }
+  /* Global index first, then per-account, always in the same order. */
+  return locks.request("lbt-accounts-index", { mode: "exclusive" }, () =>
+    locks.request(`lbt-account-save:${id}`, { mode: "exclusive" }, run)
+  ).catch((error) => {
+    blockSaveForLoadFailure(id, error?.name || "account-lock-failed");
+    return false;
+  });
+}
+function createAccountAsync(name, purpose) {
+  return withAccountIndexWriteLockAsync(() => createAccount(name, purpose));
+}
+function updateAccountAsync(id, patch) {
+  return withAccountWriteLockAsync(id, () => updateAccount(id, patch));
+}
+function switchAccountAsync(id) {
+  return withAccountWriteLockAsync(id, () => switchAccount(id));
+}
+function saveActiveAccountStateAsync(state, accountId) {
+  const targetId = accountId || migrateLegacyAccounts().activeId;
+  if (!targetId) return Promise.resolve(false);
+  return withAccountWriteLockAsync(targetId, () => saveActiveAccountState(state, targetId));
+}
+function deleteAccountAsync(id) {
+  return withAccountWriteLockAsync(id, () => deleteAccount(id));
+}
+function undoDeleteAccountAsync() {
+  const meta = readAccountTrash();
+  return meta ? withAccountWriteLockAsync(meta.id, undoDeleteAccount) : Promise.resolve(false);
+}
+function purgeTrashedAccountAsync() {
+  const meta = readAccountTrash();
+  return meta ? withAccountWriteLockAsync(meta.id, purgeTrashedAccount) : Promise.resolve(true);
+}
+function restoreBackupRecordAsync(key) {
+  const record = listBackupRecords().find((entry) => entry.key === key);
+  const id = record?.accountId || newAccountId();
+  return id ? withAccountWriteLockAsync(id, () => restoreBackupRecord(key, id)) : Promise.resolve(null);
+}
+function resetActiveAccountAsync() {
+  const id = migrateLegacyAccounts().activeId;
+  return id ? withAccountWriteLockAsync(id, () => resetActiveAccount(id)) : Promise.resolve(false);
 }
 /* 無料（price 0）の精神は最初から持っているものとして数える。
    「初期選択可」は選ぶかどうかの表示ではなく、初めからあるもの。
@@ -3799,7 +4006,7 @@ function createAccount(name, purpose) {
      ないので除いて、フォームから入力された正式な名前・用途を持つ account を足す。 */
   const latestOthers = latestIndex.accounts.filter((entry) => entry.id !== account.id);
   if (!writeAccountsIndex([...latestOthers, account])) {
-    removeStorageRaw(ACCOUNT_PREFIX + account.id);
+    /* Keep the primary body: a later index scan can reattach it safely. */
     return null;
   }
   return account;
@@ -3867,35 +4074,66 @@ function purgeTrashedAccount() {
 function undoDeleteAccount() {
   const meta = readAccountTrash();
   if (!meta) return false;
-  /* ごみ箱メタと退避本体の不一致（手書き改変・部分的な破損）では復元しない。
-     本体が無いまま索引だけ戻すと、データの無い幽霊アカウントが一覧に現れる
-     （2026-12-08 攻撃的レビュー P53）。壊れたJSON（本体は在るが読めない）は
-     削除時点でも読めていないので、索引のみの復元を許容する。 */
-  const blob = readStorageRaw(ACCOUNT_TRASH_PREFIX + meta.id);
+  const trashKey = ACCOUNT_TRASH_PREFIX + meta.id;
+  const blob = readStorageRaw(trashKey);
   if (blob == null) return false;
+
+  let envelope = null;
+  try { envelope = JSON.parse(blob); } catch (_) { return false; }
+  const stateRaw = typeof envelope?.state === "string" ? envelope.state : null;
+  if (stateRaw == null) return false;
+
+  const bodyKey = ACCOUNT_PREFIX + meta.id;
+  let existing = readStorageRaw(bodyKey);
+  if (existing != null && existing !== stateRaw) {
+    /* A different primary version exists. Never delete the trash copy or silently
+       choose between divergent versions; expose it as a recovery record instead. */
+    return false;
+  }
+
+  if (existing == null) {
+    const previousRevision = readAccountRevision(meta.id);
+    const nextRevision = previousRevision + 1;
+    const revisionKey = ACCOUNT_REVISION_PREFIX + meta.id;
+    if (!writeStorageRaw(revisionKey, String(nextRevision))
+      || readAccountRevision(meta.id) !== nextRevision) return false;
+    if (!writeStorageRaw(bodyKey, stateRaw) || readStorageRaw(bodyKey) !== stateRaw) {
+      writeStorageRaw(revisionKey, String(previousRevision));
+      return false;
+    }
+  }
+
+  /* The primary bytes must be present and verified before the index or trash
+     metadata is allowed to move. The source trash remains available on failure. */
+  if (readStorageRaw(bodyKey) !== stateRaw) return false;
   const index = readAccountsIndex();
-  if (index.accounts.some((entry) => entry.id === meta.id)) {
-    /* 異常（復元済みなのにごみ箱が残存）: ごみ箱だけ片付ける。 */
-    removeStorageRaw(ACCOUNT_TRASH_PREFIX + meta.id);
-    removeStorageRaw(ACCOUNT_TRASH_KEY);
-    return false;
+  let accounts = index.accounts;
+  const at = accounts.findIndex((entry) => entry.id === meta.id);
+  if (at < 0) {
+    accounts = [...accounts];
+    accounts.splice(Math.max(0, Math.min(Number(meta.position) || accounts.length, accounts.length)), 0, {
+      id: meta.id,
+      name: meta.name,
+      purpose: meta.purpose,
+      createdAt: Number(meta.deletedAt) || Date.now(),
+      updatedAt: Number(meta.deletedAt) || Date.now()
+    });
+  } else {
+    accounts = accounts.map((entry) => entry.id === meta.id
+      ? { ...entry, name: meta.name || entry.name, purpose: meta.purpose || entry.purpose }
+      : entry);
   }
-  /* 索引を先に戻す（ここが失敗した場合は何も変わらない）。 */
-  const restored = [...index.accounts];
-  restored.splice(Math.max(0, Math.min(Number(meta.position) || restored.length, restored.length)), 0, {
-    id: meta.id, name: meta.name, purpose: meta.purpose,
-    createdAt: Number(meta.deletedAt) || Date.now(), updatedAt: Number(meta.deletedAt) || Date.now()
-  });
-  if (!writeAccountsIndex(restored)) return false;
-  /* 本体をごみ箱から元のキーへ。この書込が失敗したら索引を戻す。 */
-  let state = null;
-  try { state = JSON.parse(blob || "null")?.state ?? null; } catch (_) {}
-  if (state != null && !writeStorageRaw(ACCOUNT_PREFIX + meta.id, state)) {
-    writeAccountsIndex(index.accounts);
-    return false;
-  }
-  removeStorageRaw(ACCOUNT_TRASH_PREFIX + meta.id);
-  removeStorageRaw(ACCOUNT_TRASH_KEY);
+  if (!writeAccountsIndex(accounts)) return false;
+  const verifiedIndex = readAccountsIndex();
+  if (!verifiedIndex.accounts.some((entry) => entry.id === meta.id)
+    || readStorageRaw(bodyKey) !== stateRaw) return false;
+
+  captureBootAccountEpoch(meta.id, true);
+  captureBootAccountRevision(meta.id, true);
+  sessionBackedUpAccounts.delete(meta.id);
+  /* Cleanup is intentionally last and best-effort. If it fails, the verified
+     primary plus the duplicate recovery copy are both safe and readable. */
+  if (removeStorageRaw(trashKey)) removeStorageRaw(ACCOUNT_TRASH_KEY);
   return true;
 }
 function restoreAccountIndexAfterFailedDelete(entry, originalPosition) {
@@ -3970,22 +4208,31 @@ function deleteAccount(id) {
       return false;
     }
     if (!removeStorageRaw(storageKey)) {
-      removeStorageRaw(ACCOUNT_TRASH_PREFIX + id);
+      /* Keep the trash unless the exact primary bytes are confirmed to remain. */
+      if (readStorageRaw(storageKey) === previousState) removeStorageRaw(ACCOUNT_TRASH_PREFIX + id);
       restoreAccountIndexAfterFailedDelete(originalEntry, originalPosition);
       if (wasActive) writeStorageRaw(ACCOUNT_ACTIVE_KEY, previousActiveId);
       return false;
     }
-    if (!writeStorageRaw(ACCOUNT_TRASH_KEY, JSON.stringify({
+    const trashMeta = JSON.stringify({
       id, name: originalEntry.name, purpose: originalEntry.purpose || "",
       position: originalPosition, deletedAt: trashedAt
-    }))) {
-      /* ごみ箱メタの書込に失敗: 本体を復旧し、失敗として扱う。 */
-      writeStorageRaw(storageKey, previousState);
-      removeStorageRaw(ACCOUNT_TRASH_PREFIX + id);
+    });
+    if (!writeStorageRaw(ACCOUNT_TRASH_KEY, trashMeta)
+      || readStorageRaw(ACCOUNT_TRASH_KEY) !== trashMeta) {
+      /* Meta failure: only discard the duplicate after byte-for-byte primary verification. */
+      const restoredBody = writeStorageRaw(storageKey, previousState)
+        && readStorageRaw(storageKey) === previousState;
+      if (restoredBody) removeStorageRaw(ACCOUNT_TRASH_PREFIX + id);
       restoreAccountIndexAfterFailedDelete(originalEntry, originalPosition);
       if (wasActive) writeStorageRaw(ACCOUNT_ACTIVE_KEY, previousActiveId);
       return false;
     }
+    /* Re-read after the body moved out of the primary namespace. This also
+       removes a row another stale tab may have reattached during the delete. */
+    const afterTrash = readAccountsIndex();
+    const withoutDeleted = afterTrash.accounts.filter((entry) => entry.id !== id);
+    if (!writeAccountsIndex(withoutDeleted)) return false;
     /* アイコンはごみ箱の間は保持する（Undoでそのまま復帰）。完全削除の
        ときに removeAccountIcon する。 */
     return true;
@@ -4042,14 +4289,19 @@ function removeAccountIcon(id) {
   return writeAccountIcons(icons);
 }
 /* 「保存データを完全削除」用。旧キーには触れず、現アカウントだけ空へ戻す。 */
-function resetActiveAccount() {
-  const { activeId } = migrateLegacyAccounts();
-  if (!activeId) return false;
+function resetActiveAccount(accountId = null) {
+  const activeId = accountId || migrateLegacyAccounts().activeId;
+  if (!activeId || !readAccountsIndex().accounts.some((entry) => entry.id === activeId)) return false;
   if (BOOT_ACCOUNT_EPOCHS.has(activeId)
     && readAccountEpoch(activeId) !== BOOT_ACCOUNT_EPOCHS.get(activeId)) return false;
   captureBootAccountEpoch(activeId);
+  captureBootAccountRevision(activeId);
   const key = ACCOUNT_PREFIX + activeId;
+  const currentRaw = readStorageRaw(key);
+  if (currentRaw == null || !preserveAccountBackup(activeId, currentRaw)) return false;
   const epochKey = ACCOUNT_EPOCH_PREFIX + activeId;
+  const revisionKey = ACCOUNT_REVISION_PREFIX + activeId;
+  const previousRevision = readAccountRevision(activeId);
   const previousEpoch = readStorageRaw(epochKey);
   const storage = lbtStorage();
   if (!storage || typeof storage.key !== "function") return false;
@@ -4087,12 +4339,25 @@ function resetActiveAccount() {
     restoreSnapshots();
     return false;
   }
-  if (!writeStorageRaw(key, JSON.stringify({ schemaVersion: SAVE_SCHEMA_VERSION }))) {
+  const nextRevision = previousRevision + 1;
+  if (!writeStorageRaw(revisionKey, String(nextRevision))
+    || readAccountRevision(activeId) !== nextRevision) {
     if (previousEpoch == null) removeStorageRaw(epochKey);
     else writeStorageRaw(epochKey, previousEpoch);
     restoreSnapshots();
     return false;
   }
+  const blankState = JSON.stringify({ schemaVersion: SAVE_SCHEMA_VERSION });
+  if (!writeStorageRaw(key, blankState) || readStorageRaw(key) !== blankState) {
+    if (previousEpoch == null) removeStorageRaw(epochKey);
+    else writeStorageRaw(epochKey, previousEpoch);
+    writeStorageRaw(revisionKey, String(previousRevision));
+    restoreSnapshots();
+    return false;
+  }
+  BOOT_ACCOUNT_EPOCHS.set(activeId, readAccountEpoch(activeId));
+  BOOT_ACCOUNT_REVISIONS.set(activeId, nextRevision);
+  sessionBackedUpAccounts.delete(activeId);
   return true;
 }
 /* 上書き前の本体を退避する。1アカウントあたり直近 ACCOUNT_BACKUP_KEEP 件だけ残す。 */
@@ -4105,7 +4370,7 @@ function pruneAccountBackups(accountId) {
     for (let i = 0; i < storage.length; i += 1) {
       const key = storage.key(i);
       if (typeof key === "string" && key.startsWith(prefix)) {
-        found.push({ key, at: Number(key.slice(prefix.length)) || 0 });
+        found.push({ key, at: Number(key.slice(prefix.length).split(".")[0]) || 0 });
       }
     }
   } catch (_) { return; }
@@ -4114,13 +4379,28 @@ function pruneAccountBackups(accountId) {
 }
 function preserveAccountBackup(accountId, raw) {
   if (!accountId || raw == null) return false;
-  if (!writeStorageRaw(`${ACCOUNT_PREFIX}${accountId}.backup.${Date.now()}`, raw)) return false;
+  let backupKey = null;
+  for (let attempt = 0; attempt < 32; attempt += 1) {
+    const nonce = Math.random().toString(36).slice(2, 10) || String(attempt);
+    const candidate = `${ACCOUNT_PREFIX}${accountId}.backup.${Date.now()}.${nonce}.${attempt}`;
+    if (readStorageRaw(candidate) == null) { backupKey = candidate; break; }
+  }
+  if (!backupKey) return false;
+  if (!writeStorageRaw(backupKey, raw) || readStorageRaw(backupKey) !== raw) {
+    removeStorageRaw(backupKey);
+    return false;
+  }
   pruneAccountBackups(accountId);
   return true;
 }
-function backupRecordMeta(raw) {
+function backupRecordMeta(raw, kind) {
   let parsed = null;
-  try { parsed = JSON.parse(raw); } catch (_) { parsed = null; }
+  try {
+    const outer = JSON.parse(raw);
+    parsed = kind === "accountTrash"
+      ? JSON.parse(typeof outer?.state === "string" ? outer.state : "null")
+      : outer;
+  } catch (_) { parsed = null; }
   const valid = !!parsed && typeof parsed === "object" && !Array.isArray(parsed);
   return {
     valid,
@@ -4130,8 +4410,8 @@ function backupRecordMeta(raw) {
     results: valid && Array.isArray(parsed.results) ? parsed.results.length : 0
   };
 }
-/* ゲートの「バックアップから復旧」で参照する退避記録。
-   対象: 上書き前退避 / 破損退避 / 移行時バックアップ / 旧方式の保存データ。 */
+/* Include every local recovery source: legacy corrupt values and the deleted-account
+   trash body may be the only remaining copy of a character. */
 function listBackupRecords() {
   const storage = lbtStorage();
   if (!storage || typeof storage.key !== "function") return [];
@@ -4147,9 +4427,16 @@ function listBackupRecords() {
     let at = null;
     if (key === STORAGE_KEY) {
       kind = "legacy";
+    } else if (key.startsWith(`${STORAGE_KEY}.corrupt.`)) {
+      kind = "legacyCorrupt";
+      at = Number(key.slice(`${STORAGE_KEY}.corrupt.`.length).split(".")[0]) || null;
     } else if (key.startsWith(LEGACY_BACKUP_PREFIX)) {
       kind = "legacyBackup";
       accountId = key.slice(LEGACY_BACKUP_PREFIX.length) || null;
+    } else if (key.startsWith(ACCOUNT_TRASH_PREFIX)) {
+      kind = "accountTrash";
+      accountId = key.slice(ACCOUNT_TRASH_PREFIX.length) || null;
+      try { at = Number(JSON.parse(readStorageRaw(key) || "{}")?.deletedAt) || null; } catch (_) {}
     } else if (key.startsWith(ACCOUNT_PREFIX)) {
       const rest = key.slice(ACCOUNT_PREFIX.length);
       const corruptAt = rest.indexOf(".corrupt.");
@@ -4157,51 +4444,68 @@ function listBackupRecords() {
       if (corruptAt > 0) {
         kind = "accountCorrupt";
         accountId = rest.slice(0, corruptAt);
-        at = Number(rest.slice(corruptAt + ".corrupt.".length)) || null;
+        at = Number(rest.slice(corruptAt + ".corrupt.".length).split(".")[0]) || null;
       } else if (backupAt > 0) {
         kind = "accountBackup";
         accountId = rest.slice(0, backupAt);
-        at = Number(rest.slice(backupAt + ".backup.".length)) || null;
+        at = Number(rest.slice(backupAt + ".backup.".length).split(".")[0]) || null;
       }
     }
     if (!kind) continue;
     const raw = readStorageRaw(key);
     if (raw == null) continue;
-    records.push({ key, kind, accountId, at, bytes: raw.length, ...backupRecordMeta(raw) });
+    records.push({ key, kind, accountId, at, bytes: raw.length, ...backupRecordMeta(raw, kind) });
   }
   records.sort((a, b) => ((b.at ?? -1) - (a.at ?? -1)) || a.key.localeCompare(b.key));
   return records;
 }
-/* 選んだ退避記録を、元の（または新規の）アカウントへ戻す。
-   置き換え前に現在の本体を退避するので、復旧自体も巻き戻せる。 */
-function restoreBackupRecord(key) {
+function restoreBackupRecord(key, targetIdOverride = null) {
   const record = listBackupRecords().find((entry) => entry.key === key);
   if (!record || !record.valid) return null;
-  const raw = readStorageRaw(key);
+  let targetId = targetIdOverride || record.accountId;
+  if (!targetId) targetId = newAccountId();
+  if (!targetId) return null;
+
+  let raw = readStorageRaw(key);
   if (raw == null) return null;
   let parsed = null;
-  try { parsed = JSON.parse(raw); } catch (_) { return null; }
-  let targetId = record.accountId;
-  if (!targetId) {
-    targetId = newAccountId();
-  }
-  const currentRaw = readStorageRaw(ACCOUNT_PREFIX + targetId);
-  if (currentRaw != null && currentRaw !== raw) preserveAccountBackup(targetId, currentRaw);
-  if (!writeStorageRaw(ACCOUNT_PREFIX + targetId, raw)) return null;
-  captureBootAccountEpoch(targetId);
+  try {
+    parsed = JSON.parse(raw);
+    if (record.kind === "accountTrash") {
+      raw = typeof parsed?.state === "string" ? parsed.state : null;
+      parsed = raw == null ? null : JSON.parse(raw);
+    }
+  } catch (_) { return null; }
+  if (typeof raw !== "string" || !parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+
+  const bodyKey = ACCOUNT_PREFIX + targetId;
+  const currentRaw = readStorageRaw(bodyKey);
+  if (currentRaw != null && currentRaw !== raw && !preserveAccountBackup(targetId, currentRaw)) return null;
+  if (!writeStorageRaw(bodyKey, raw) || readStorageRaw(bodyKey) !== raw) return null;
+
   const index = readAccountsIndex();
   let accounts = index.accounts;
   if (!accounts.some((entry) => entry.id === targetId)) {
     accounts = [...accounts, normalizeAccountEntry({
       id: targetId,
-      name: parsed?.charName || parsed?.personaSrc?.name || "",
+      name: parsed.charName || parsed.personaSrc?.name || "復旧したアカウント",
       purpose: "",
       createdAt: Date.now(),
       updatedAt: Date.now()
     }, accounts.length)];
   }
-  writeAccountsIndex(accounts.map((entry) => entry.id === targetId ? { ...entry, updatedAt: Date.now() } : entry));
+  const nextIndex = accounts.map((entry) => entry.id === targetId
+    ? { ...entry, updatedAt: Date.now() } : entry);
+  if (!writeAccountsIndex(nextIndex)) {
+    /* Keep the restored primary body and original source; the next index scan
+       can reattach this body without deleting the only recovery source. */
+    return null;
+  }
+  if (!readAccountsIndex().accounts.some((entry) => entry.id === targetId)) return null;
   writeStorageRaw(ACCOUNT_ACTIVE_KEY, targetId);
+  captureBootAccountEpoch(targetId, true);
+  captureBootAccountRevision(targetId, true);
+  sessionBackedUpAccounts.delete(targetId);
   clearSaveBlock();
   return { accountId: targetId };
 }
@@ -4210,7 +4514,19 @@ window.LBT_accounts = {
   storageAvailable: () => lbtStorage() !== null,
   getActiveId: getActiveAccountId,
   loadActive: loadActiveAccountState,
+  backupActive: backupActiveAccountState,
+  rebaseAfterRestore: rebaseActiveAccountAfterRestore,
+  getRevision: readAccountRevision,
   saveActive: saveActiveAccountState,
+  saveActiveAsync: saveActiveAccountStateAsync,
+  createAsync: createAccountAsync,
+  updateAsync: updateAccountAsync,
+  switchAsync: switchAccountAsync,
+  deleteAsync: deleteAccountAsync,
+  undoDeleteAsync: undoDeleteAccountAsync,
+  purgeTrashAsync: purgeTrashedAccountAsync,
+  restoreBackupAsync: restoreBackupRecordAsync,
+  resetActiveAsync: resetActiveAccountAsync,
   icons: readAccountIcons,
   setIcon: setAccountIcon,
   removeIcon: removeAccountIcon,
@@ -5041,18 +5357,40 @@ function appReducer(state, action) {
     case "PATCH_SPIRIT":
       return { ...state, ...action.patch };
     case "RESET":
-      return {
+      /* Reset character-sheet inputs only. Ownership, ledger and pull history are
+         separate persistent collections and must survive this command. */
+      return normalizeStateShape({
+        ...state,
         ...INIT_STATE,
+        roster: state.roster,
+        tickets: state.tickets,
+        results: state.results,
+        entries: state.entries,
+        draws: state.draws,
+        appliedDrawBatchIds: state.appliedDrawBatchIds,
+        inventory: state.inventory,
+        initialItems: state.initialItems,
+        customItems: state.customItems,
+        gachaLog: state.gachaLog,
         favorites: state.favorites,
         historyRecent: state.historyRecent,
         ui: state.ui
-      };
+      });
     /* アカウント選択ゲートで別アカウントを選んだとき、ページを再読込せずに
        そのアカウントの保存領域を読み直す。再読込にすると常時ゲートと競合して
        「選んでもう一度ゲート」のループになるため、state 差し替えで対応する。 */
     case "RELOAD_ACCOUNT": {
       const accountId = window.LBT_accounts?.getActiveId?.() || window.__LBT_BOOT_ACCOUNT_ID || null;
+      if (accountId) {
+        captureBootAccountEpoch(accountId, true);
+        captureBootAccountRevision(accountId, true);
+        sessionBackedUpAccounts.delete(accountId);
+      }
       const loaded = window.LBT_accounts?.loadActive?.() || null;
+      if (!loaded && accountId && !hasAccountBody(accountId)) {
+        blockSaveForLoadFailure(accountId, "missing-body");
+        return { ...cloneJSON(INIT_STATE), ui: state.ui };
+      }
       if (!loaded && accountId && readStorageRaw(ACCOUNT_PREFIX + accountId) != null) {
         blockSaveForLoadFailure(accountId, "corrupt-body");
         return { ...cloneJSON(INIT_STATE), ui: state.ui };
@@ -8082,6 +8420,7 @@ function useAppState() {
          へ書き込む競合が生じ得る。 */
       const bootAccountId = window.LBT_accounts?.getActiveId?.() || null;
       window.__LBT_BOOT_ACCOUNT_ID = bootAccountId;
+      captureBootAccountRevision(bootAccountId);
       const saved = window.LBT_accounts?.loadActive?.();
       if (saved) {
         try {
@@ -8114,6 +8453,32 @@ function useAppState() {
   const sealsRef = React.useRef([]);
   const skipHistoryRef = React.useRef(false);
   const [saveStatus, setSaveStatus] = React.useState({ phase: "saving", savedAt: null, error: "" });
+  const resetHistory = React.useCallback(() => {
+    historyRef.current = { past: [], future: [] };
+    sealsRef.current = [];
+    skipHistoryRef.current = false;
+  }, []);
+  React.useEffect(() => {
+    const onStorage = (event) => {
+      const id = window.__LBT_BOOT_ACCOUNT_ID || null;
+      if (!id || !event || typeof event.key !== "string") return;
+      const bodyKey = ACCOUNT_PREFIX + id;
+      const revisionKey = ACCOUNT_REVISION_PREFIX + id;
+      const epochKey = ACCOUNT_EPOCH_PREFIX + id;
+      if (event.key !== bodyKey && event.key !== revisionKey && event.key !== epochKey) return;
+      const expectedRevision = BOOT_ACCOUNT_REVISIONS.get(id);
+      const expectedEpoch = BOOT_ACCOUNT_EPOCHS.get(id);
+      const conflict = event.key === bodyKey
+        || (expectedRevision != null && readAccountRevision(id) !== expectedRevision)
+        || (expectedEpoch != null && readAccountEpoch(id) !== expectedEpoch);
+      if (conflict) {
+        blockSaveForLoadFailure(id, "cross-tab-conflict");
+        setSaveStatus({ phase: "error", savedAt: null, error: "cross-tab-conflict" });
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
   React.useEffect(() => {
     setSaveStatus((previous) => ({ phase: "saving", savedAt: previous.savedAt, error: "" }));
     const persist = (options = {}) => {
@@ -8121,9 +8486,10 @@ function useAppState() {
         if (!options.silent) setSaveStatus({ phase: "error", savedAt: null, error: window.__LBT_SAVE_BLOCKED__?.reason || "load-failed" });
         return;
       }
+      let payload;
       try {
         const { ui, ...rest } = state;
-        const saved = window.LBT_accounts?.saveActive?.({
+        payload = {
           ...rest,
           ui: {
             previewTab: ui.previewTab,
@@ -8133,14 +8499,23 @@ function useAppState() {
             codexExpanded: ui.codexExpanded,
             previewCollapsed: ui.previewCollapsed || {}
           }
-        }, window.__LBT_BOOT_ACCOUNT_ID || undefined);
-        if (!saved) throw new Error("storage-error");
-        if (!options.silent) setSaveStatus({ phase: "saved", savedAt: Date.now(), error: "" });
+        };
       } catch (e) {
-        // private browsing, quota exceeded, blocked storage等では保存済みと見せず、
-        // UIに回復経路（ファイル保存）を示せる状態だけを渡す。
-        if (!options.silent) setSaveStatus({ phase: "error", savedAt: null, error: e?.name || "storage-error" });
+        if (!options.silent) setSaveStatus({ phase: "error", savedAt: null, error: e?.name || "serialization-error" });
+        return;
       }
+      /* Routine saves use Web Locks + a revision fence. The synchronous exit flush
+         remains as a best-effort fallback and is rejected if another tab owns the key. */
+      const result = options.silent
+        ? window.LBT_accounts?.saveActive?.(payload, window.__LBT_BOOT_ACCOUNT_ID || undefined)
+        : window.LBT_accounts?.saveActiveAsync?.(payload, window.__LBT_BOOT_ACCOUNT_ID || undefined)
+          ?? window.LBT_accounts?.saveActive?.(payload, window.__LBT_BOOT_ACCOUNT_ID || undefined);
+      Promise.resolve(result).then((saved) => {
+        if (!saved) throw new Error("storage-error-or-conflict");
+        if (!options.silent) setSaveStatus({ phase: "saved", savedAt: Date.now(), error: "" });
+      }).catch((e) => {
+        if (!options.silent) setSaveStatus({ phase: "error", savedAt: null, error: e?.name || e?.message || "storage-error" });
+      });
     };
     const t = setTimeout(persist, 400);
     /* 400ms debounce の間にタブを閉じる・再読込すると最終編集が無音で失われる
@@ -8210,7 +8585,7 @@ function useAppState() {
   }, [state]);
   const canUndo = historyRef.current.past.length > 0;
   const canRedo = historyRef.current.future.length > 0;
-  return [state, wrappedDispatch, { undo, redo, canUndo, canRedo, saveStatus }];
+  return [state, wrappedDispatch, { undo, redo, canUndo, canRedo, saveStatus, resetHistory }];
 }
 window.useAppState = useAppState;
 window.appReducer = appReducer;
