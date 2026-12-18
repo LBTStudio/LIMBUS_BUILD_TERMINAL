@@ -204,18 +204,12 @@ async function createDisposableAccount(page,profile) {
   const zoomDragReset = page.getByRole("button", { name: "立ち絵を全体表示に戻す" });
   const dragZoomBox = await portraitFrame.boundingBox();
   if (!dragZoomBox) throw new Error(profile.name + ": portrait frame has no bounding box for zoom and pan");
-  const oneWheelZoom = await portraitFrame.evaluate(frame => {
-    const rect = frame.getBoundingClientRect();
-    const event = new WheelEvent("wheel", {
-      deltaY: -160,
-      clientX: rect.left + rect.width / 2,
-      clientY: rect.top + rect.height / 2,
-      bubbles: true,
-      cancelable: true
-    });
-    frame.dispatchEvent(event);
-    return { defaultPrevented: event.defaultPrevented };
-  });
+  await page.mouse.move(dragZoomBox.x + dragZoomBox.width / 2, dragZoomBox.y + dragZoomBox.height / 2);
+  const wheelObserved = portraitFrame.evaluate(frame => new Promise(resolve => {
+    frame.addEventListener("wheel", event => resolve({ defaultPrevented: event.defaultPrevented }), { once: true });
+  }));
+  await page.mouse.wheel(0, -160);
+  const oneWheelZoom = await wheelObserved;
   await page.waitForFunction(() => {
     const image = document.querySelector(".piece-url-preview-featured-frame > img");
     return image && new DOMMatrixReadOnly(getComputedStyle(image).transform).a > 1.1;
