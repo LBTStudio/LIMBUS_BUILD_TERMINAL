@@ -1301,11 +1301,14 @@ const acquirePicked = () => {
         }
       } },
       { type: "act", label: "\u73FE\u5728\u306E\u4F5C\u696D\u72B6\u614B\u3092\u4FDD\u5B58", keywords: ["\u72B6\u614B\u3092\u30A8\u30AF\u30B9\u30DD\u30FC\u30C8", "\u30A8\u30AF\u30B9\u30DD\u30FC\u30C8", "\u4FDD\u5B58"], kbd: "", run: () => exportState(state) },
-      { type: "act", label: "\u3059\u3079\u3066\u30AF\u30EA\u30A2", kbd: "", run: () => {
-        if (confirm("\u5165\u529B\u5185\u5BB9\u3092\u3059\u3079\u3066\u30AF\u30EA\u30A2\u3057\u307E\u3059\u304B\uFF1F")) {
-          dispatch({ type: "RESET" });
-          toast("\u30AF\u30EA\u30A2\u3057\u307E\u3057\u305F");
+      { type: "act", label: "作業入力をクリア", kbd: "", run: () => {
+        if (!confirm("キャラクター設定・入力欄を初期化します。所持品・購入／収支記録・抽選記録・お気に入り・履歴は保持されます。作業前の状態も端末内バックアップへ退避します。続けますか？")) return;
+        if (!window.LBT_accounts?.backupActive?.(state, window.__LBT_BOOT_ACCOUNT_ID || undefined)) {
+          toast("作業前バックアップを作成できなかったため、クリアを中止しました");
+          return;
         }
+        dispatch({ type: "RESET" });
+        toast("入力欄を初期化しました。所持・収支記録・履歴は保持されています");
       } }
     ];
     const personaHits = [];
@@ -2471,7 +2474,7 @@ const ImportRouterDialog = ({ onClose, onSelect }) => {
 
 const App = () => {
   const [importRouterOpen, setImportRouterOpen] = React.useState(false);
-  const [state, dispatch, { undo, redo, canUndo, canRedo, saveStatus }] = useAppState();
+  const [state, dispatch, { undo, redo, canUndo, canRedo, saveStatus, resetHistory }] = useAppState();
   const latestStateRef = React.useRef(state);
   latestStateRef.current = state;
   const [cpOpen, setCpOpen] = React.useState(false);
@@ -2713,7 +2716,11 @@ const App = () => {
   React.useEffect(() => {
     const onAccountsEntered = (event) => {
       const id = event.detail?.id || window.LBT_accounts?.getActiveId?.() || null;
+      /* Undo/Redo snapshots belong to the previous account. Never hydrate one
+         into the account selected by this event (including cloud restore). */
+      resetHistory();
       window.__LBT_BOOT_ACCOUNT_ID = id;
+      window.LBT_accounts?.rebaseAfterRestore?.(id);
       dispatch({ type: "RELOAD_ACCOUNT" });
       setAccountGateOpen(false);
     };

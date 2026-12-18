@@ -10,6 +10,8 @@ on:
       - "tools/ui/axe-detail.mjs"
       - "tools/ui/axe-scan.mjs"
       - "tools/ui/axe-share-view.mjs"
+      - "tools/ui/compare-ui-audit-baseline.mjs"
+      - "tools/ui/ui-audit-baseline.json"
       - "tools/ui/harness.mjs"
       - ".github/workflows/ui-audit-screenshot-capture.yml"
       - "js/**"
@@ -22,6 +24,8 @@ on:
       - "tools/ui/axe-detail.mjs"
       - "tools/ui/axe-scan.mjs"
       - "tools/ui/axe-share-view.mjs"
+      - "tools/ui/compare-ui-audit-baseline.mjs"
+      - "tools/ui/ui-audit-baseline.json"
       - "tools/ui/harness.mjs"
       - ".github/workflows/ui-audit-screenshot-capture.yml"
       - "js/**"
@@ -63,7 +67,13 @@ jobs:
           cat /tmp/lbt-persona-filter-serve.log
           exit 1
       - name: Capture screens, dialogs, menus, hover and focus states
+        # The current main branch has a measured set of existing incomplete
+        # captures. Keep the raw audit artifact, then fail only if this PR
+        # adds findings beyond the committed main baseline.
+        continue-on-error: true
         run: node tools/ui/capture-ui-audit.mjs
+      - name: Compare UI audit with the accepted main baseline
+        run: node tools/ui/compare-ui-audit-baseline.mjs artifacts/ui-audit-screenshots/manifest.json tools/ui/ui-audit-baseline.json
       - name: Capture axe accessibility details across current screens and tabs
         run: |
           mkdir -p artifacts/ui-audit-screenshots

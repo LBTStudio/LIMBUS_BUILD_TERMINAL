@@ -36,13 +36,15 @@ test("作成・名前変更はインラインフォームで行い prompt に依
   assert.doesNotMatch(ui, /prompt\(/, "prompt は入力のために文脈を消すので使わない");
   assert.match(ui, /acct-card--form/, "フォームはカード化する");
   assert.match(ui, /setDraft\(\{ \.\.\.draft, name: event\.target\.value \}\)/);
-  assert.match(ui, /window\.LBT_accounts\?\.update\?\.\(editingId/, "名前・用途の保存は update");
+  assert.match(ui, /window\.LBT_accounts\?\.updateAsync/ , "名前・用途の保存は索引ロック付き updateAsync を使う");
   const saveEdit = ui.slice(ui.indexOf("const saveEdit ="), ui.indexOf("const saveCreate ="));
-  assert.ok(saveEdit.includes("const updated = window.LBT_accounts?.update?.("), "更新結果を確認する");
+  assert.ok(saveEdit.includes("const updated = window.LBT_accounts?.updateAsync"), "更新結果を確認する");
+  assert.ok(saveEdit.includes("await window.LBT_accounts.updateAsync"), "更新完了を待ってからフォームを閉じる");
   assert.ok(saveEdit.includes("if (!updated)"), "保存失敗を検知する");
   assert.ok(saveEdit.includes("アカウントを更新できませんでした"), "失敗理由を表示する");
   assert.ok(saveEdit.indexOf("if (!updated)") < saveEdit.indexOf("cancelForm()"), "失敗時はフォームを閉じない");
-  assert.match(ui, /window\.LBT_accounts\?\.create\?\.\(draft\.name\.trim\(\)/, "作成後にそのアカウントへ切替");
+  assert.match(ui, /window\.LBT_accounts\?\.createAsync/, "作成は索引ロック付き createAsync を使う");
+  assert.match(ui, /window\.LBT_accounts\?\.switchAsync/, "切替は索引ロック付き switchAsync を使う");
   assert.doesNotMatch(sections, /prompt\("新しいアカウント名/, "アカウント作成の prompt を残さない");
   assert.doesNotMatch(sections, /prompt\("アカウント名", acc\.name/, "アカウント改名の prompt を残さない");
   assert.doesNotMatch(sections, /doSwitchAccount|doCreateAccount|doRenameAccount|doDeleteAccount/, "古いインライン実装の変数を残さない");
@@ -75,15 +77,15 @@ test("アイコン保存・解除に失敗したとき成功扱いせず、通�
   assert.match(switcher, /const iconSaved = !pendingIcon \|\| window\.LBT_accounts\?\.setIcon\?\./);
   assert.match(switcher, /アカウントは作成されましたが、アイコンを保存できませんでした/);
   assert.match(switcher, /アカウントは作成されましたが、切替に失敗しました/);
-  assert.ok(switcher.indexOf("if (!iconSaved)") < switcher.indexOf("window.LBT_accounts?.switch?."), "アイコン保存失敗時はリロード前に通知する");
+  assert.ok(switcher.indexOf("if (!iconSaved)") < switcher.indexOf("window.LBT_accounts?.switchAsync"), "アイコン保存失敗時はロック付き切替の前に通知する");
 });
 
 test("削除は確認つきで、最後の1件は削除できない", () => {
   assert.match(ui, /if \(!confirm\(`アカウント「\$\{entry\.name\}」を削除しますか？/, "削除は confirm を通す");
-  assert.match(ui, /window\.LBT_accounts\?\.delete\?\.\(entry\.id\)/);
+  assert.match(ui, /window\.LBT_accounts\?\.deleteAsync/, "削除もアカウント索引ロック下で行う");
   assert.match(ui, /canRemove: total > 1/, "最後の1件には削除ボタンを出さない");
   assert.match(ui, /最後のアカウントは削除できません/, "最後の1件は削除できない");
-  assert.match(ui, /アカウントを削除できませんでした（保存領域が使用できない可能性があります）/, "保存失敗を最後の1件と誤案内しない");
+  assert.match(ui, /アカウントを削除できませんでした（別タブの保存中、または保存領域の問題）/, "保存失敗を最後の1件と誤案内しない");
 });
 
 test("モーダル規約: role/aria-modal/Esc/フォーカストラップ/初期フォーカス", () => {
@@ -189,14 +191,14 @@ test("アクセス時のアカウント選択ゲートは毎回出て、選ん�
      競合して「選んでもう一度ゲート」のループになるので使わない。 */
   const gateSource = ui.slice(ui.indexOf("const AccountGate"));
   assert.match(ui, /const ACCOUNTS_ENTERED_EVENT = "lbt:accounts-entered";/);
-  assert.match(gateSource, /const choose = \(id\) => \{[\s\S]*?window\.LBT_accounts\?\.switch\?\.\(id\)[\s\S]*?window\.dispatchEvent\(new CustomEvent\(ACCOUNTS_ENTERED_EVENT, \{ detail: \{ id \} \}\)\)/, "選択は切替+通知");
+  assert.match(gateSource, /const choose = async \(id\) => \{[\s\S]*?window\.LBT_accounts\?\.switchAsync[\s\S]*?window\.dispatchEvent\(new CustomEvent\(ACCOUNTS_ENTERED_EVENT, \{ detail: \{ id \} \}\)\)/, "選択はロック付き切替完了後に通知");
   assert.match(gateSource, /CustomEvent\(ACCOUNTS_ENTERED_EVENT, \{ detail: \{ id: created\.id \} \}\)/, "作成も切替+通知");
   assert.match(gateSource, /最初のキャラクターを作る/, "初回は何をする画面かを日本語で案内");
   assert.match(gateSource, /名前だけで始められます/, "初回作成に任意項目を要求しない");
   assert.match(gateSource, /className: "acct-first-run-note"/, "作成後の流れを見せる");
   assert.match(gateSource, /className: "acct-optional-settings"/, "用途タグとアイコンを折りたたむ");
   assert.match(gateSource, /placeholder: "キャラクター名"/, "入力対象を明示する");
-  assert.match(gateSource, /accounts\.length > 0 \? h\("aside", \{ className: "acct-panel-cloud"/, "初回はクラウド保全設定よりキャラクター作成を優先する");
+  assert.match(gateSource, /h\("aside", \{ className: "acct-panel-cloud"/, "アカウントが0件でもクラウド復元へ進める入口を残す");
   assert.doesNotMatch(gateSource, /location\.reload\(\)/, "ゲート内で再読込に逃げない（常時ゲートとループする）");
   /* App は通知を受けて state を作り直し、保存の束縛先も差し替える。 */
   assert.match(app, /window\.addEventListener\("lbt:accounts-entered", onAccountsEntered\)/);

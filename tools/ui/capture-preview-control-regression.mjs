@@ -202,20 +202,48 @@ async function createDisposableAccount(page,profile) {
       && portraitFit.transform === "matrix(1, 0, 0, 1, 0, 0)",
     portraitFit);
   const zoomDragReset = page.getByRole("button", { name: "立ち絵を全体表示に戻す" });
-  const dragZoomBox = await portraitFrame.boundingBox();
-  if (!dragZoomBox) throw new Error(profile.name + ": portrait frame has no bounding box for drag zoom");
-  await page.mouse.move(dragZoomBox.x + dragZoomBox.width / 2, dragZoomBox.y + dragZoomBox.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(dragZoomBox.x + dragZoomBox.width / 2, dragZoomBox.y + dragZoomBox.height / 2 - 48, { steps: 6 });
-  await page.mouse.up();
+  await portraitFrame.scrollIntoViewIfNeeded();
+  /* React installs the non-passive wheel handler in an effect after the image
+     preview mounts. Probe it with a zero-delta event first: this is consumed,
+     but cannot change the 1x zoom state. */
+  const wheelHandlerReady = await page.waitForFunction(() => {
+    const frame = document.querySelector(".piece-url-preview-featured-frame");
+    if (!frame) return false;
+    const rect = frame.getBoundingClientRect();
+    const probe = new WheelEvent("wheel", {
+      deltaY: 0,
+      clientX: rect.left + rect.width / 2,
+      clientY: rect.top + rect.height / 2,
+      bubbles: true,
+      cancelable: true
+    });
+    frame.dispatchEvent(probe);
+    return probe.defaultPrevented;
+  }, null, { timeout: 5000 }).then(() => true).catch(() => false);
+  if (!wheelHandlerReady) throw new Error(profile.name + ": portrait wheel handler was not attached");
+  const oneWheelZoom = await portraitFrame.evaluate(frame => {
+    const rect = frame.getBoundingClientRect();
+    const event = new WheelEvent("wheel", {
+      deltaY: -160,
+      clientX: rect.left + rect.width / 2,
+      clientY: rect.top + rect.height / 2,
+      bubbles: true,
+      cancelable: true
+    });
+    frame.dispatchEvent(event);
+    return { defaultPrevented: event.defaultPrevented };
+  });
   await page.waitForFunction(() => {
     const image = document.querySelector(".piece-url-preview-featured-frame > img");
     return image && new DOMMatrixReadOnly(getComputedStyle(image).transform).a > 1.1;
   }, null, { timeout: 5000 });
-  const dragZoomScale = await portraitImage.evaluate(image => new DOMMatrixReadOnly(getComputedStyle(image).transform).a);
-  recordCheck(profile.name + ": dragging vertically at 1x zooms the portrait without a click",
-    dragZoomScale > 1.1 && dragZoomScale <= 4,
-    { dragZoomScale });
+  const zoomAfterWheel = await portraitImage.evaluate(image => {
+    const matrix = new DOMMatrixReadOnly(getComputedStyle(image).transform);
+    return { scale: matrix.a, x: matrix.e, y: matrix.f };
+  });
+  recordCheck(profile.name + ": wheel zooms the full portrait within the 4x cap",
+    oneWheelZoom.defaultPrevented && zoomAfterWheel.scale > 1.1 && zoomAfterWheel.scale <= 4,
+    { oneWheelZoom, zoomAfterWheel });
   await zoomDragReset.click();
   await page.waitForFunction(() => {
     const image = document.querySelector(".piece-url-preview-featured-frame > img");

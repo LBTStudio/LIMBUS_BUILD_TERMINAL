@@ -46,8 +46,8 @@ try {
       const input = await openBaseEditor(page, profile.width);
       const baseUrl = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='48'%3E%3Crect width='32' height='48' fill='%23875cbd'/%3E%3C/svg%3E";
       const faceUrl = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='48'%3E%3Crect width='32' height='48' fill='%235c9bbd'/%3E%3C/svg%3E";
-      const previewSourcesBeforeEdit = await page.locator(".piece-url-preview-item img")
-        .evaluateAll((images) => images.map((image) => image.getAttribute("src")));
+      const partialDataUrl = "data:image/svg+xml";
+      const previewImages = page.locator(".piece-url-preview-item img");
 
       // Enter must preserve the trailing blank line, allowing the next URL to be typed.
       await input.fill(baseUrl);
@@ -55,7 +55,13 @@ try {
       await input.focus();
       await page.keyboard.press("End");
       await page.keyboard.press("Enter");
-      await page.keyboard.type(faceUrl);
+      await page.keyboard.type(partialDataUrl);
+      await page.waitForFunction((base) => {
+        const sources = [...document.querySelectorAll(".piece-url-preview-item img")]
+          .map((image) => image.getAttribute("src"));
+        return sources.length === 1 && sources[0] === base;
+      }, baseUrl, { timeout: 3000 });
+      await page.keyboard.type(faceUrl.slice(partialDataUrl.length));
       const expected = baseUrl + "\n" + faceUrl;
       assert.equal(await input.inputValue(), expected, profile.name + ": Enterで2件目を入力できる");
       assert.deepEqual(
@@ -71,17 +77,27 @@ try {
       await activate(page, addLine, profile.width);
       await page.waitForFunction(() => document.activeElement?.id === "piece-image-urls", null, { timeout: 3000 });
       if (!(await input.isVisible())) throw new Error(profile.name + ": 追加ボタンでも編集欄を開いたままにする");
-      await page.keyboard.type(faceUrl);
+      await page.keyboard.type(partialDataUrl);
+      await page.waitForFunction((base) => {
+        const sources = [...document.querySelectorAll(".piece-url-preview-item img")]
+          .map((image) => image.getAttribute("src"));
+        return sources.length === 1 && sources[0] === base;
+      }, baseUrl, { timeout: 3000 });
+      await page.keyboard.type(faceUrl.slice(partialDataUrl.length));
       assert.equal(await input.inputValue(), expected, profile.name + ": 追加ボタンから2件目を入力できる");
       assert.deepEqual(
         await page.evaluate((value) => window.LBT_gen.normalizeImageUrls(value), await input.inputValue()),
         [baseUrl, faceUrl]
       );
+      await page.waitForFunction((expectedSources) => {
+        const sources = [...document.querySelectorAll(".piece-url-preview-item img")]
+          .map((image) => image.getAttribute("src"));
+        return JSON.stringify(sources) === JSON.stringify(expectedSources);
+      }, [baseUrl, faceUrl], { timeout: 3000 });
       assert.deepEqual(
-        await page.locator(".piece-url-preview-item img")
-          .evaluateAll((images) => images.map((image) => image.getAttribute("src"))),
-        previewSourcesBeforeEdit,
-        profile.name + ": 編集中はプレビューを既存URLのまま維持し、部分URLを読み込まない"
+        await previewImages.evaluateAll((images) => images.map((image) => image.getAttribute("src"))),
+        [baseUrl, faceUrl],
+        profile.name + ": 有効なURLは編集中も即時反映し、不完全なdata URLは読み込まない"
       );
       await activate(page, page.locator(".piece-image-details > summary").first(), profile.width);
       const featured = page.locator(".piece-url-preview-featured-frame > img");

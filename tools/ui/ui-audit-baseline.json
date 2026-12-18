@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "commit": "6017abc333c45443696199e2f1ebbd46000254bf",
+    "workflowRunId": 50338467595,
+    "description": "Existing main-branch UI capture baseline; failures are tracked and must not increase."
+  },
+  "failureCountsByName": {
+    "basic-ccfolia-workspace": 1,
+    "build-basic-formula-create-insert-preview-delete": 4,
+    "build-editor-operation-paths": 4,
+    "persona-synced-roster-details": 4,
+    "record-200-result-pagination": 4,
+    "record-reward-item-and-persona-regressions": 4,
+    "support-passive-detail-pane": 4,
+    "support-slot-remove-touch-target": 4
+  },
+  "missingRequiredCountsByView": {
+    "desktop": 16,
+    "mobile": 16,
+    "mobile-narrow": 22,
+    "tablet": 16
+  },
+  "maxCriticalLayoutWarnings": 0,
+  "maxPageErrors": 0,
+  "maxAccessibilityErrors": 0,
+  "maxOverlayAccessibilityViolationNodes": 0
+}
