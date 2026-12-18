@@ -541,7 +541,7 @@ const AccountSwitcher = ({ open, onClose, initialEditId, existingResults = [] })
       try { sessionStorage.setItem("lbt_deleted_account_name", entry.name); } catch (_) {}
       announceAccountsChanged(); location.reload();
     } else if (info.accounts.length <= 1) toast("最後のアカウントは削除できません", "assertive");
-    else toast("アカウントを削除できませんでした（別タブの保存中、または保存領域の問題）", "assertive");
+    else toast("アカウントを削除できませんでした（保存領域が使用できない可能性があります）。別タブの処理中なら、他タブを閉じて再試行してください", "assertive");
   };
   /* 削除のごみ箱。直近1件だけ元に戻せる（state.js のソフト削除）。 */
   const doUndoDelete = async () => {

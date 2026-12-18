@@ -41,7 +41,9 @@ test("クラウドへ送るスナップショットはアカウント保存キ�
 });
 
 test("クラウド復元・JSON復元はいずれも現在のデータを確認して保護する", () => {
-  assert.match(client, /現在の端末にもデータがあります[\s\S]*?JSONファイルとしてダウンロード/);
+  assert.match(client, /復元前に現在の全アカウントデータをJSONファイルとしてダウンロード/);
+  assert.match(client, /現在の全アカウントデータをJSONファイルへ退避します/);
+  assert.match(client, /同じIDの現在データは端末内バックアップにも退避します/);
   assert.match(client, /downloadSnapshot\(local, "before-cloud-restore"\)/);
   assert.match(client, /downloadSnapshot\(local, "before-json-restore"\)/);
   assert.match(client, /async function restoreWithKey/);

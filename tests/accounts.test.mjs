@@ -427,8 +427,9 @@ test("壊れたアカウントJSONは上書き前に .corrupt. キーへ退避�
   assert.equal(preserved.length, 1, "壊れた本文が退避されている");
   assert.equal(storage.getItem(preserved[0]), corrupt);
 
-  assert.equal(accounts.saveActive({ charName: "復旧後" }), true, "退避後は上書きできる");
-  assert.equal(accounts.loadActive().charName, "復旧後");
+  assert.equal(accounts.saveActive({ charName: "復旧後" }), false, "破損した本体は初期状態で上書きしない");
+  assert.equal(storage.getItem(ACCOUNT_PREFIX + activeId), corrupt, "唯一の破損原本を保持");
+  assert.equal(storage.getItem(preserved[0]), corrupt, "破損退避も保持");
   assert.equal(storage.getItem(LEGACY_KEY), legacyStateJson(), "旧キーは最後まで無傷");
 });
 
@@ -942,7 +943,7 @@ test("通常保存は退避に失敗した場合に唯一の本体を上書き�
   assert.equal(storage.getItem(ACCOUNT_PREFIX + id), original);
 });
 
-test("作業入力RESETは所持・通帳・抽選記録・お気に入り・履歴を保持する", () => {
+test("作業入力RESETは所持・収支記録・抽選記録・お気に入り・履歴を保持する", () => {
   const rt = loadRuntime(createStorage());
   const seed = JSON.parse(JSON.stringify(rt.window.INIT_STATE));
   seed.charName = "消去対象";
@@ -956,17 +957,41 @@ test("作業入力RESETは所持・通帳・抽選記録・お気に入り・履
   seed.inventory = [{ id: "item-1", count: 3 }];
   seed.initialItems = [{ id: "initial-1" }];
   seed.customItems = [{ id: "custom-1" }];
+  seed.enhancements = [{ id: "enhancement-1" }];
+  seed.customStatuses = [{ id: "custom-status-1" }];
+  seed.defaultStatuses = [{ id: "default-status-1" }];
+  seed.selfStatusCandidates = [{ id: "candidate-1" }];
+  seed.formulas = [{ id: "formula-1" }];
+  seed.builtinFormulasOverride = { sample: "customized" };
   seed.gachaLog = [{ id: "gacha-1" }];
   seed.favorites = ["persona:1"];
   seed.historyRecent = ["n:1"];
+
   const normalizedSeed = rt.__normalizeStateShape(seed);
   const result = rt.window.appReducer(normalizedSeed, { type: "RESET" });
   assert.equal(result.charName, "");
-  for (const key of ["roster", "tickets", "results", "entries", "draws",
-    "appliedDrawBatchIds", "inventory", "initialItems", "customItems",
-    "gachaLog", "favorites", "historyRecent"]) {
-    assert.equal(JSON.stringify(result[key]), JSON.stringify(normalizedSeed[key]), key + " must survive");
-  }
+  assert.equal(result.roster.personas[0].uid, "p1");
+  assert.equal(result.roster.egos[0].uid, "e1");
+  assert.equal(result.tickets[0].id, "ticket-1");
+  assert.equal(result.results.length, 1, "ledger rows survive");
+  assert.equal(result.results[0].id, "result-1");
+  assert.equal(result.results[0].name, "抽選結果");
+  assert.equal(result.entries[0].id, "ledger-1");
+  assert.equal(result.entries[0].amount, 100);
+  assert.equal(result.draws[0].id, "draw-1");
+  assert.deepEqual(result.appliedDrawBatchIds, ["batch-1"]);
+  assert.equal(result.inventory[0].id, "item-1");
+  assert.equal(result.initialItems[0].id, "initial-1");
+  assert.equal(result.customItems[0].id, "custom-1");
+  assert.equal(result.enhancements[0].id, "enhancement-1");
+  assert.equal(result.customStatuses[0].id, "custom-status-1");
+  assert.equal(result.defaultStatuses[0].id, "default-status-1");
+  assert.equal(result.selfStatusCandidates[0].id, "candidate-1");
+  assert.equal(result.formulas[0].id, "formula-1");
+  assert.equal(result.builtinFormulasOverride.sample, "customized");
+  assert.equal(result.gachaLog[0].id, "gacha-1");
+  assert.deepEqual(result.favorites, ["persona:1"]);
+  assert.deepEqual(result.historyRecent, ["n:1"]);
 });
 
 test("明示的な作業入力クリア用バックアップは保存前の状態を復旧一覧へ残す", () => {
@@ -1039,7 +1064,7 @@ test("アカウント切替とクラウド復元は前アカウントのUndo/Red
 });
 
 test("作業状態クリアの確認文・操作は所持データ保持と事前バックアップを保証する", () => {
-  assert.match(sectionsSource, /所持人格\/E\.G\.O\/精神、所持品、通帳、抽選記録、お気に入り、履歴は保持されます/);
+  assert.match(sectionsSource, /所持人格\/E\.G\.O\/精神、所持品、収支記録、抽選記録、お気に入り、履歴は保持されます/);
   assert.match(sectionsSource, /backupActive\?\.\(state/);
   assert.match(sectionsSource, /作業前バックアップを作成できなかったため、クリアを中止しました/);
   assert.match(appSource, /label: "作業入力をクリア"/);

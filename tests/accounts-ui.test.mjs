@@ -80,7 +80,8 @@ test("アイコン保存・解除に失敗したとき成功扱いせず、通�
 
 test("削除は確認つきで、最後の1件は削除できない", () => {
   assert.match(ui, /if \(!confirm\(`アカウント「\$\{entry\.name\}」を削除しますか？/, "削除は confirm を通す");
-  assert.match(ui, /window\.LBT_accounts\?\.delete\?\.\(entry\.id\)/);
+  assert.match(ui, /window\.LBT_accounts\?\.deleteAsync[\s\S]*?window\.LBT_accounts\.deleteAsync\(entry\.id\)/, "削除はアカウント単位ロックを優先する");
+  assert.match(ui, /window\.LBT_accounts\?\.delete\?\.\(entry\.id\)/, "同期フォールバックも残す");
   assert.match(ui, /canRemove: total > 1/, "最後の1件には削除ボタンを出さない");
   assert.match(ui, /最後のアカウントは削除できません/, "最後の1件は削除できない");
   assert.match(ui, /アカウントを削除できませんでした（保存領域が使用できない可能性があります）/, "保存失敗を最後の1件と誤案内しない");
@@ -196,7 +197,9 @@ test("アクセス時のアカウント選択ゲートは毎回出て、選ん�
   assert.match(gateSource, /className: "acct-first-run-note"/, "作成後の流れを見せる");
   assert.match(gateSource, /className: "acct-optional-settings"/, "用途タグとアイコンを折りたたむ");
   assert.match(gateSource, /placeholder: "キャラクター名"/, "入力対象を明示する");
-  assert.match(gateSource, /accounts\.length > 0 \? h\("aside", \{ className: "acct-panel-cloud"/, "初回はクラウド保全設定よりキャラクター作成を優先する");
+  assert.match(gateSource, /h\("aside", \{ className: "acct-panel-cloud"/, "アカウント0件でもクラウド復旧を表示する");
+  assert.ok(gateSource.indexOf('className: "acct-card acct-card--add"') < gateSource.indexOf('className: "acct-panel-cloud"'),
+    "初回はキャラクター作成カードをクラウド復旧パネルより先に置く");
   assert.doesNotMatch(gateSource, /location\.reload\(\)/, "ゲート内で再読込に逃げない（常時ゲートとループする）");
   /* App は通知を受けて state を作り直し、保存の束縛先も差し替える。 */
   assert.match(app, /window\.addEventListener\("lbt:accounts-entered", onAccountsEntered\)/);

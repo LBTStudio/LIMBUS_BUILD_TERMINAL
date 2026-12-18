@@ -40,10 +40,10 @@
     state = { ...state, ...patch };
     state.hasRecoveryKey = Boolean(readRecoveryKey());
     state.syncEnabled = readStorage(ENABLED_KEY) === "1";
-    state.localMeaningful = hasCompleteMeaningfulAccountData();
+    state.localMeaningful = hasMeaningfulLocalData();
     try { window.dispatchEvent(new CustomEvent("lbt:cloud-backup-status", { detail: { ...state } })); } catch (_) {}
   }
-  function getStatus() { return { ...state, hasRecoveryKey: Boolean(readRecoveryKey()), syncEnabled: readStorage(ENABLED_KEY) === "1", localMeaningful: hasCompleteMeaningfulAccountData() }; }
+  function getStatus() { return { ...state, hasRecoveryKey: Boolean(readRecoveryKey()), syncEnabled: readStorage(ENABLED_KEY) === "1", localMeaningful: hasMeaningfulLocalData() }; }
   function readStorage(key) { try { return localStorage.getItem(key); } catch (_) { return null; } }
   function writeStorage(key, value) { try { localStorage.setItem(key, value); return true; } catch (_) { return false; } }
   function removeStorage(key) { try { localStorage.removeItem(key); } catch (_) {} }
@@ -52,7 +52,6 @@
     if (key === "lbt_accounts_index" || key === "lbt_account_active" || key === "lbt_accounts_icons") return true;
     if (key.startsWith("lbt_account_") && key !== "lbt_account_active" && key !== "lbt_accounts_icons" && !key.startsWith("lbt_cloud_")) return true;
     if (key.startsWith("lbt_epoch_account_")) return true;
-    if (key.startsWith("lbt_revision_account_")) return true;
     return false;
   }
   function collectLocalSnapshot({ enforceCloudLimit = true } = {}) {
@@ -128,40 +127,9 @@
     if (["personas", "egos", "supports", "spirits"].some((key) => Array.isArray(roster[key]) && roster[key].length > 0)) return true;
     if (Array.isArray(value.customPersonas) && value.customPersonas.length) return true;
     if (Array.isArray(value.customEgos) && value.customEgos.length) return true;
-    if (["entries", "results", "gachaLog", "tickets", "draws", "appliedDrawBatchIds",
-      "inventory", "initialItems", "customItems"].some((key) => Array.isArray(value[key]) && value[key].length)) return true;
+    if (Array.isArray(value.entries) && value.entries.length) return true;
+    if (Array.isArray(value.gachaLog) && value.gachaLog.length) return true;
     return false;
-  }
-  function hasCompleteMeaningfulAccountData(payload = null) {
-    let snap;
-    try { snap = payload || collectLocalSnapshot({ enforceCloudLimit: false }); } catch (_) { return false; }
-    const values = new Map((snap.entries || []).map((entry) => [entry.key, entry.value]));
-    let rows = [];
-    try {
-      const parsed = JSON.parse(values.get("lbt_accounts_index") || "null");
-      rows = Array.isArray(parsed?.accounts) ? parsed.accounts : Array.isArray(parsed) ? parsed : [];
-    } catch (_) { return false; }
-    if (!rows.length) {
-      const legacyRaw = values.get("lbt_v46_state");
-      if (typeof legacyRaw !== "string") return false;
-      try { return meaningfulState(JSON.parse(legacyRaw)); } catch (_) { return false; }
-    }
-    let meaningful = false;
-    const seen = new Set();
-    for (const row of rows) {
-      const id = String(row?.id || "");
-      if (!id || seen.has(id)) return false;
-      seen.add(id);
-      const raw = values.get("lbt_account_" + id);
-      if (typeof raw !== "string") return false;
-      let body;
-      try {
-        body = JSON.parse(raw);
-        if (!body || typeof body !== "object" || Array.isArray(body)) return false;
-      } catch (_) { return false; }
-      if (meaningfulState(body)) meaningful = true;
-    }
-    return meaningful;
   }
   function sameData(a, b) {
     if (!a || !b || !Array.isArray(a.entries) || !Array.isArray(b.entries)) return false;
@@ -321,8 +289,7 @@
     const prefix = "lbt_account_";
     for (const key of values.keys()) {
       if (!key.startsWith(prefix) || key === "lbt_account_active"
-        || key === "lbt_accounts_icons" || key === "lbt_account_trash"
-        || key.startsWith("lbt_account_trash_") || key.startsWith("lbt_cloud_")) continue;
+        || key === "lbt_accounts_icons" || key.startsWith("lbt_cloud_")) continue;
       const id = key.slice(prefix.length);
       if (!id || id.includes(".corrupt.") || id.includes(".backup.")) continue;
       if (!indexed.has(id)) indexed.set(id, { id, name: id });
@@ -358,8 +325,8 @@
       ? String(readStorage(BASELINE_HASH_KEY) || "").toLowerCase() : "";
     const baselineRevision = baselineHash ? Number(readStorage(REVISION_KEY) || 0) : 0;
     const remoteRevision = Number(remote.revision) || 0;
-    const localMeaningful = hasCompleteMeaningfulAccountData(local);
-    const cloudMeaningful = hasCompleteMeaningfulAccountData(remote.payload);
+    const localMeaningful = hasMeaningfulLocalData(local);
+    const cloudMeaningful = hasMeaningfulLocalData(remote.payload);
     let relation = "unknown";
     let title = "新旧を確定できません";
     let explanation = "前回同期した内容の比較基準がありません。世代番号だけでは端末側とクラウド側のどちらが新しいか証明できないため、アカウント単位の一致状況を見て選択してください。";
@@ -463,152 +430,41 @@
     emit({ message: "全アカウントのJSONバックアップを保存しました。クラウド停止時に備え、別の場所にも保管してください。", label: "JSONバックアップ作成済み" });
     return true;
   }
-  function parsedAccountIndex(entries) {
-    const raw = entries.get("lbt_accounts_index") || "";
-    try {
-      const parsed = JSON.parse(raw);
-      const rows = Array.isArray(parsed?.accounts) ? parsed.accounts : Array.isArray(parsed) ? parsed : [];
-      return rows.filter((row) => row && typeof row.id === "string" && row.id)
-        .map((row) => ({ ...row }));
-    } catch (_) { return []; }
-  }
-  function primaryAccountBodyKey(key) {
-    return typeof key === "string" && key.startsWith("lbt_account_")
-      && key !== "lbt_account_active" && key !== "lbt_accounts_icons"
-      && key !== "lbt_account_trash" && !key.startsWith("lbt_account_trash_")
-      && !key.includes(".backup.") && !key.includes(".corrupt.")
-      && !key.startsWith("lbt_cloud_");
-  }
-  function mergeSnapshotWithLocal(payload) {
-    const merged = new Map();
-    const localEntries = [];
-    for (let i = 0; i < localStorage.length; i += 1) {
-      const key = localStorage.key(i);
-      if (!key || !isBackupStorageKey(key)) continue;
-      const value = localStorage.getItem(key);
-      if (typeof value !== "string") continue;
-      merged.set(key, value);
-      localEntries.push({ key, value });
-    }
-    const localMap = new Map(localEntries.map((entry) => [entry.key, entry.value]));
-    const remoteMap = new Map(payload.entries.map((entry) => [entry.key, entry.value]));
-    const localIndexRows = parsedAccountIndex(localMap);
-    const remoteIndexRows = parsedAccountIndex(remoteMap);
-
-    /* Remote values win for identical keys; keys/accounts that exist only on
-       this device are retained instead of being deleted by an older snapshot. */
-    for (const item of payload.entries) merged.set(item.key, item.value);
-
-    const rows = [];
-    const seen = new Set();
-    for (const row of [...remoteIndexRows, ...localIndexRows]) {
-      if (!row.id || seen.has(row.id)) continue;
-      seen.add(row.id);
-      /* Keep indexed rows even when the body is missing. The incomplete state must
-         remain visible and block automatic sync/save until explicitly recovered. */
-      rows.push(row);
-    }
-    for (const key of merged.keys()) {
-      if (!primaryAccountBodyKey(key)) continue;
-      const id = key.slice("lbt_account_".length);
-      if (!id || seen.has(id)) continue;
-      let body = null;
-      try { body = JSON.parse(merged.get(key)); } catch (_) {}
-      rows.push({
-        id,
-        name: String(body?.charName || body?.personaSrc?.name || id),
-        purpose: "",
-        createdAt: Date.now(),
-        updatedAt: Date.now()
-      });
-      seen.add(id);
-    }
-    merged.set("lbt_accounts_index", JSON.stringify({ version: 1, accounts: rows }));
-
-    /* Account icons live outside account bodies; merge them by ID so an older
-       remote snapshot cannot drop icons belonging to local-only accounts. */
-    const parseIcons = (raw) => {
-      try {
-        const value = JSON.parse(raw || "{}");
-        return value && typeof value === "object" && !Array.isArray(value) ? value : {};
-      } catch (_) { return {}; }
-    };
-    const mergedIcons = {
-      ...parseIcons(localMap.get("lbt_accounts_icons")),
-      ...parseIcons(remoteMap.get("lbt_accounts_icons"))
-    };
-    if (Object.keys(mergedIcons).length) merged.set("lbt_accounts_icons", JSON.stringify(mergedIcons));
-
-    const activeRemote = remoteMap.get("lbt_account_active") || "";
-    const activeLocal = localMap.get("lbt_account_active") || "";
-    const validIds = new Set(rows.map((row) => row.id));
-    const active = validIds.has(activeRemote) ? activeRemote
-      : validIds.has(activeLocal) ? activeLocal : (rows[0]?.id || "");
-    if (active) merged.set("lbt_account_active", active);
-    else merged.delete("lbt_account_active");
-
-    return validateSnapshot({
-      format: "lbt-account-backup",
-      version: 1,
-      capturedAt: new Date().toISOString(),
-      entries: [...merged.entries()].map(([key, value]) => ({ key, value }))
-        .sort((x, y) => x.key.localeCompare(y.key))
-    }, { enforceCloudLimit: false });
-  }
-  function preserveOverwrittenPrimaryBodies(payload) {
-    const incoming = new Map(payload.entries.map((entry) => [entry.key, entry.value]));
-    const toPreserve = [];
-    for (const [key, value] of incoming) {
-      if (!primaryAccountBodyKey(key)) continue;
-      const previous = localStorage.getItem(key);
-      if (typeof previous === "string" && previous !== value) toPreserve.push({ key, value: previous });
-    }
-    for (const item of toPreserve) {
-      let backupKey = null;
-      for (let attempt = 0; attempt < 32; attempt += 1) {
-        const nonce = Math.random().toString(36).slice(2, 10) || String(attempt);
-        const candidate = `${item.key}.backup.restore.${Date.now()}.${nonce}.${attempt}`;
-        if (localStorage.getItem(candidate) == null) { backupKey = candidate; break; }
-      }
-      if (!backupKey) throw new Error("復元前バックアップのキーを確保できませんでした。");
-      localStorage.setItem(backupKey, item.value);
-      if (localStorage.getItem(backupKey) !== item.value) {
-        throw new Error("復元前バックアップを検証できませんでした。");
-      }
-    }
-  }
   function applySnapshot(payload, options = {}) {
     const valid = validateSnapshot(payload, { enforceCloudLimit: options.enforceCloudLimit !== false });
-    const merged = mergeSnapshotWithLocal(valid);
     restoring = true;
-    const previous = new Map();
-    const writes = [];
+    let previousEntries = [];
     try {
-      preserveOverwrittenPrimaryBodies(valid);
-      for (const item of merged.entries) {
-        previous.set(item.key, localStorage.getItem(item.key));
-        writes.push(item.key);
-        localStorage.setItem(item.key, item.value);
-        if (localStorage.getItem(item.key) !== item.value) throw new Error("保存内容を読み戻せませんでした。");
+      const keysToRemove = [];
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const key = localStorage.key(i);
+        if (key && isBackupStorageKey(key)) {
+          keysToRemove.push(key);
+          previousEntries.push({ key, value: localStorage.getItem(key) });
+        }
       }
+      keysToRemove.forEach((key) => localStorage.removeItem(key));
+      for (const item of valid.entries) localStorage.setItem(item.key, item.value);
       writeStorage(ENABLED_KEY, options.enableSync === false ? "0" : "1");
       if (Number.isSafeInteger(options.revision) && options.revision > 0) writeStorage(REVISION_KEY, String(options.revision));
     } catch (error) {
-      /* Roll back only keys written by this restore. Local-only keys were never removed. */
-      for (const key of writes.reverse()) {
-        try {
-          const before = previous.get(key);
-          if (before == null) localStorage.removeItem(key);
-          else localStorage.setItem(key, before);
-        } catch (_) {}
-      }
-      throw new Error("端末への復元に失敗しました。元のデータは可能な範囲で元に戻しました。保存容量またはブラウザーの設定を確認してください。 " + (error?.message || ""));
+      /* Roll back to the pre-restore snapshot if quota/privacy restrictions interrupt
+         the write. This keeps the old account set coherent instead of half-restored. */
+      try {
+        const partialKeys = [];
+        for (let i = 0; i < localStorage.length; i += 1) {
+          const key = localStorage.key(i);
+          if (key && isBackupStorageKey(key)) partialKeys.push(key);
+        }
+        partialKeys.forEach((key) => localStorage.removeItem(key));
+        previousEntries.forEach((item) => localStorage.setItem(item.key, item.value));
+      } catch (_) {}
+      throw new Error("端末への復元に失敗しました。元のデータは可能な範囲で元に戻しました。保存容量またはブラウザーの設定を確認してください。");
     } finally {
       restoring = false;
     }
-    window.LBT_accounts?.rebaseAfterRestore?.();
     try { window.dispatchEvent(new CustomEvent("lbt:accounts-changed")); } catch (_) {}
-    emit({ remoteExists: true, revision: Number(options.revision) || state.revision, conflict: false, label: "復元済み", message: "バックアップの内容を取り込みました。同じIDのアカウントは復元内容で更新し、端末にしかないアカウントは保持しています。" });
+    emit({ remoteExists: true, revision: Number(options.revision) || state.revision, conflict: false, label: "復元済み", message: "アカウントデータを復元しました。次回以降の編集は、オンライン同期が有効なら自動で保全されます。" });
     return true;
   }
   function getActiveAccountId() {
@@ -943,11 +799,8 @@
       emit({ comparison: null, label: "ローカルデータが変更されました", message: "比較後に端末内データが変わりました。再照合してください。" });
       throw new Error("ローカルデータが比較後に変更されています。再照合してください。");
     }
-    if (!selected.localMeaningful && !hasCompleteMeaningfulAccountData(local)) {
+    if (!selected.localMeaningful && !hasMeaningfulLocalData(local)) {
       throw new Error("この端末に有効なアカウントデータがないため、空の内容でクラウドを更新できません。");
-    }
-    if (!hasCompleteMeaningfulAccountData(local)) {
-      throw new Error("アカウント本体の欠落・破損または有効データ不足を検出したため、クラウド更新を中止しました。");
     }
     const result = await backupLocalToCloud({ force: true, recoveryKey: selected.key,
       comparedRevision: selected.revision, comparedHash: selected.remoteHash, comparedLocalHash: selected.localHash });
@@ -1022,9 +875,6 @@
   }
   async function backupLocalToCloud(options = {}) {
     const payload = collectLocalSnapshot();
-    if (!hasCompleteMeaningfulAccountData(payload)) {
-      throw new Error("端末内のアカウント本体が欠落・破損しているか、有効なデータが確認できないため、クラウドへの保存を中止しました。先に復旧してください。");
-    }
     const localHash = await hashSnapshot(payload);
     const key = validRecoveryKey(options.recoveryKey || readRecoveryKey());
     if (options.comparedLocalHash && options.comparedLocalHash !== localHash) {
@@ -1125,9 +975,6 @@
   async function createRecoveryKey() {
     if (readRecoveryKey()) throw new Error("この端末には復旧キーが設定済みです。既存キーを使ってください。");
     const payload = collectLocalSnapshot();
-    if (!hasCompleteMeaningfulAccountData(payload)) {
-      throw new Error("端末内のアカウント本体が欠落・破損しているか、有効なデータが確認できないため、空の保全庫は作成できません。先に復旧してください。");
-    }
     const localHash = await hashSnapshot(payload);
     if (!confirm("復旧キーを発行し、この端末の全アカウントデータをオンラインへ初回保存します。復旧キーのファイルは別の安全な場所に保管してください。データ更新でキーは変わりませんが、キーを紛失すると復元できません。続けますか？")) return false;
     const key = "LBT1-" + randomToken(32);
@@ -1210,7 +1057,7 @@
   async function restorePayload(payload, revision, recoveryKey = null, guard = null) {
     let local = collectLocalSnapshot({ enforceCloudLimit: false });
     let hasLocal = hasMeaningfulLocalData(local);
-    if (hasLocal && !confirm("復元前に現在の全アカウントデータをJSONファイルとしてダウンロードします。同じIDのアカウントはクラウドの内容に更新し、端末にだけある別アカウントは保持します。同じIDの現在データは端末内バックアップにも退避します。続けますか？")) return false;
+    if (hasLocal && !confirm("現在の端末にもデータがあります。復元前に現在の全アカウントデータをJSONファイルとしてダウンロードし、その後クラウドの内容で端末データを置き換えます。続けますか？")) return false;
     const valid = validateSnapshot(payload);
     if (guard && recoveryKey && guard.expectedLocalHash) {
       local = collectLocalSnapshot({ enforceCloudLimit: false });
@@ -1257,7 +1104,7 @@
     validateSnapshot(payload, { enforceCloudLimit: false });
     const local = collectLocalSnapshot({ enforceCloudLimit: false });
     const hasLocal = hasMeaningfulLocalData(local);
-    if (hasLocal && !confirm("現在の全アカウントデータをJSONファイルへ退避します。同じIDのアカウントは選んだバックアップの内容に更新し、端末にだけある別アカウントは保持します。同じIDの現在データは端末内バックアップにも退避します。続けますか？")) return false;
+    if (hasLocal && !confirm("現在の全アカウントデータをJSONファイルへ退避し、選んだバックアップで置き換えます。続けますか？")) return false;
     if (hasLocal) downloadSnapshot(local, "before-json-restore");
     applySnapshot(payload, { enableSync: false, enforceCloudLimit: false });
     removeStorage(ENABLED_KEY);
@@ -1293,10 +1140,6 @@
     syncPromise = (async () => {
       const payload = collectLocalSnapshot();
       const localHash = await hashSnapshot(payload);
-      if (!hasCompleteMeaningfulAccountData(payload)) {
-        emit({ conflict: true, label: "ローカル保存の欠落／空データを検出", message: "有効なアカウント本体がすべて読み取れる状態ではないため、自動同期を停止しました。クラウド側の保全データを上書きしません。復旧または手動照合を行ってください。" });
-        return;
-      }
       const current = await getRemote({ metadataOnly: true });
       if (!current.found) {
         emit({ label: "同期待ち", message: "オンラインバックアップが見つかりません。手動で初回保存を行ってください。復旧キーは変更されていません。" });
@@ -1305,8 +1148,8 @@
       const remoteHash = String(current.payloadHash || current.payload_hash || "");
       const known = Number(readStorage(REVISION_KEY) || 0);
       const same = remoteHash ? localHash === remoteHash : sameData(payload, current.payload);
-      if (!same && (!known || known !== Number(current.revision))) {
-        emit({ conflict: true, remoteExists: true, revision: Number(current.revision), label: "同期基準なし／競合あり", message: "前回同期した世代を確認できないか、クラウド側の更新が検出されました。自動上書きを停止しています。内容を照合してから手動で選択してください。" });
+      if (known && known !== Number(current.revision) && !same) {
+        emit({ conflict: true, remoteExists: true, revision: Number(current.revision), label: "同期競合あり", message: "クラウド側の更新を検出しました。ローカルデータは保存済みですが、上書きを停止しています。復旧キーは引き続き有効です。" });
         return;
       }
       if (same) {
