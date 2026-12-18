@@ -20,6 +20,7 @@ import test from "node:test";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const stateSource = readFileSync(new URL("../js/state.js", import.meta.url), "utf8");
 const sectionsSource = readFileSync(new URL("../js/OtherSections.js", import.meta.url), "utf8");
+const accountsUiSource = readFileSync(new URL("../js/accounts-ui.js", import.meta.url), "utf8");
 
 function createStorage(initial = {}) {
   const map = new Map(Object.entries(initial));
@@ -48,6 +49,40 @@ function loadAccounts(storage, overrides = {}) {
   vm.createContext(context);
   vm.runInContext(stateSource, context);
   return context.window.LBT_accounts;
+}
+
+/* useAppState / appReducer を実行するための最小ランタイム。
+   setTimeout は即時実行し、自動保存の発火を同期的に観測できるようにする。 */
+function loadRuntime(storage) {
+  const reactStub = {
+    useReducer: (reducer, init, initializer) => [initializer ? initializer(init) : init, () => {}],
+    useRef: (initial) => ({ current: initial }),
+    useState: (initial) => [typeof initial === "function" ? initial() : initial, () => {}],
+    useEffect: (fn) => { fn(); },
+    useCallback: (fn) => fn
+  };
+  const win = {
+    localStorage: storage,
+    DB: {
+      support_passives: [{ name: "ダミー" }], death_passives: [], normal_enhancements: [], special_enhancements: [],
+      spirits: [], egos: [], items: [], normal_personas: [], tokui_personas: []
+    },
+    addEventListener: () => {},
+    removeEventListener: () => {}
+  };
+  const context = {
+    window: win,
+    console,
+    React: reactStub,
+    document: { visibilityState: "visible", addEventListener: () => {}, removeEventListener: () => {} },
+    setTimeout: (fn) => { fn(); return 1; },
+    clearTimeout: () => {},
+    Blob, URL
+  };
+  context.globalThis = context;
+  vm.createContext(context);
+  vm.runInContext(stateSource + "\n;globalThis.__normalizeStateShape = normalizeStateShape;", context);
+  return context;
 }
 
 const LEGACY_KEY = "lbt_v46_state";
@@ -793,6 +828,65 @@ test("localStorage が使えない環境では安全に失敗し、何も書か�
 });
 
 /* ---- 静的保証: 旧キーを破壊する経路がコード上に存在しない ---- */
+
+test("初回保存前に既存の本体を退避し、バックアップ一覧から戻せる", () => {
+  const storage = createStorage({ [LEGACY_KEY]: legacyStateJson() });
+  const accounts = loadAccounts(storage);
+  const { activeId } = accounts.list();
+  const backupKeys = () => storage.keys().filter((key) => key.startsWith(`${ACCOUNT_PREFIX}${activeId}.backup.`));
+
+  assert.equal(accounts.saveActive({ schemaVersion: 5, charName: "v2", roster: { personas: [], egos: [] } }), true);
+  assert.equal(backupKeys().length, 1, "初回保存で移行直後の本体が退避される");
+  assert.equal(JSON.parse(storage.getItem(backupKeys()[0])).charName, "浮き輪のイセン");
+
+  assert.equal(accounts.saveActive({ schemaVersion: 5, charName: "v3", roster: { personas: [], egos: [] } }), true);
+  assert.equal(backupKeys().length, 1, "同一セッションの2回目以降は退避しない");
+
+  const records = accounts.listBackups();
+  const record = records.find((entry) => entry.key === backupKeys()[0]);
+  assert.ok(record, "退避記録が一覧に出る");
+  assert.equal(record.kind, "accountBackup");
+  assert.equal(record.valid, true);
+  assert.equal(record.charName, "浮き輪のイセン");
+
+  const restored = accounts.restoreBackup(record.key);
+  assert.equal(restored.accountId, activeId);
+  assert.equal(accounts.loadActive().charName, "浮き輪のイセン", "退避内容に戻せる");
+  assert.ok(backupKeys().some((key) => JSON.parse(storage.getItem(key)).charName === "v3"), "復旧前の本体（v3）も退避される");
+});
+
+test("壊れた本体を起動で読めなくても、初期状態で上書きしない", () => {
+  const corrupt = "{壊れた本体";
+  const storage = createStorage({
+    [INDEX_KEY]: JSON.stringify({ version: 1, accounts: [{ id: "acc-bad", name: "壊れたキャラ", purpose: "", createdAt: 1, updatedAt: 1 }] }),
+    [ACCOUNT_PREFIX + "acc-bad"]: corrupt,
+    [ACTIVE_KEY]: "acc-bad"
+  });
+  const rt = loadRuntime(storage);
+
+  rt.window.useAppState();
+  assert.equal(storage.getItem(ACCOUNT_PREFIX + "acc-bad"), corrupt, "自動保存が本体を上書きしない");
+  assert.equal(rt.window.__LBT_SAVE_BLOCKED__?.accountId, "acc-bad", "保存停止が立っている");
+  const records = rt.window.LBT_accounts.listBackups();
+  assert.ok(records.some((entry) => entry.kind === "accountCorrupt" && entry.accountId === "acc-bad"), "壊れた本体の退避が一覧に出る");
+});
+
+test("正規化は壊れた要素（null サポート等）で例外を投げず間引く", () => {
+  const rt = loadRuntime(createStorage());
+  const normalized = rt.__normalizeStateShape({
+    ...rt.window.INIT_STATE,
+    supports: [null, { name: "有効なサポート" }],
+    enhancements: [null, { name: "有効な強化" }]
+  });
+  assert.equal(normalized.supports.map((s) => s.name).join(","), "有効なサポート");
+  assert.equal(normalized.enhancements.map((e) => e.name).join(","), "有効な強化");
+});
+
+test("アカウントゲートに退避記録から復旧する入口がある", () => {
+  assert.match(accountsUiSource, /バックアップから復旧/, "ゲートに復旧見出しがある");
+  assert.match(accountsUiSource, /listBackups/, "ゲートが退避記録を読む");
+  assert.match(accountsUiSource, /restoreBackup/, "ゲートが退避記録を戻せる");
+});
 
 test("旧保存キーを削除するコード経路は存在しない", () => {
   assert.doesNotMatch(stateSource, /removeItem\(\s*STORAGE_KEY\s*\)/, "state.js が旧キーを削除しない");

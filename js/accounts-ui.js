@@ -117,6 +117,17 @@ function readAccountInfo() {
   const trash = window.LBT_accounts?.getTrash?.() || null;
   return { accounts: list.accounts || [], activeId: list.activeId || null, icons, trash };
 }
+function backupKindLabel(kind) {
+  return {
+    accountBackup: "上書き前の退避",
+    accountCorrupt: "壊れたデータの退避",
+    legacyBackup: "移行時のバックアップ",
+    legacy: "旧方式の保存データ"
+  }[kind] || "バックアップ";
+}
+function readBackupRecords() {
+  try { return window.LBT_accounts?.listBackups?.() || []; } catch (_) { return []; }
+}
 function announceAccountsChanged() {
   window.dispatchEvent(new CustomEvent(ACCOUNTS_CHANGED_EVENT));
 }
@@ -679,6 +690,7 @@ try {
 const AccountGate = ({ onEditAccount }) => {
 
   const [info, setInfo] = React.useState(readAccountInfo);
+  const [backups, setBackups] = React.useState(readBackupRecords);
   const [creating, setCreating] = React.useState(false);
   const [draft, setDraft] = React.useState({ name: "", purpose: "" });
   const [pendingIcon, setPendingIcon] = React.useState("");
@@ -687,7 +699,7 @@ const AccountGate = ({ onEditAccount }) => {
 
 
   React.useEffect(() => {
-    const onChange = () => setInfo(readAccountInfo());
+    const onChange = () => { setInfo(readAccountInfo()); setBackups(readBackupRecords()); };
     window.addEventListener(ACCOUNTS_CHANGED_EVENT, onChange);
     return () => window.removeEventListener(ACCOUNTS_CHANGED_EVENT, onChange);
   }, []);
@@ -709,6 +721,14 @@ const AccountGate = ({ onEditAccount }) => {
       selectionTimer.current = null;
       window.dispatchEvent(new CustomEvent(ACCOUNTS_ENTERED_EVENT, { detail: { id } }));
     }, prefersReducedMotion() ? 0 : 180);
+  };
+  /* 退避しておいた保存データをアカウントへ戻す。戻す前の現在の本体は
+     state 側で退避してから置き換える。 */
+  const restore = (entry) => {
+    const result = window.LBT_accounts?.restoreBackup?.(entry.key);
+    if (!result?.accountId) { toast("バックアップから復旧できませんでした", "assertive"); return; }
+    toast("バックアップから復旧しました");
+    choose(result.accountId);
   };
   /* アイコンは「選ぶ → 円形エディタで構図を決める → 決定後に圧縮して保存」。 */
   const iconEditor = useAccountIconEditor((stored) => {
@@ -827,6 +847,22 @@ const AccountGate = ({ onEditAccount }) => {
           h("span", null, accounts.length === 0 ? "キャラクターを作成する" : "キャラクターを追加")
         ) : null
       ),
+        backups.length > 0 ? h("section", { className: "acct-backups", "aria-label": "バックアップから復旧" },
+          h("div", { className: "acct-backups-head" },
+            h("h2", { className: "acct-backups-title" }, "バックアップから復旧"),
+            h("p", { className: "acct-backups-note" }, "上書き前に退避した保存データです。戻すときは現在のデータを退避してから置き換えます。")
+          ),
+          backups.map((entry) => h("div", { key: entry.key, className: "acct-backup-row" },
+            h("div", { className: "acct-backup-meta" },
+              h("span", { className: "acct-backup-kind" }, backupKindLabel(entry.kind)),
+              h("span", { className: "acct-backup-when" }, entry.at ? new Date(entry.at).toLocaleString("ja-JP") : "日付なし"),
+              entry.valid
+                ? h("span", { className: "acct-backup-detail" }, [entry.charName || entry.personaName || "名前なし", entry.personas ? `人格${entry.personas}件` : "", entry.results ? `リザルト${entry.results}件` : ""].filter(Boolean).join("・"))
+                : h("span", { className: "acct-backup-invalid" }, "読めないデータ")
+            ),
+            h("button", { type: "button", className: "btn btn--quiet", disabled: !entry.valid, onClick: () => restore(entry) }, "この内容で復旧")
+          ))
+        ) : null
               ),
         accounts.length > 0 ? h("aside", { className: "acct-panel-cloud", "aria-label": "オンライン保全・復元" },
           h(window.LBTCloudBackupPanel || "div", { compact: true })

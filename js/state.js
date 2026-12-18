@@ -1241,7 +1241,8 @@ function refreshDBReferencedData(next) {
   if (Array.isArray(next.supports)) {
     const spDB = window.DB.support_passives || [];
     next.supports = next.supports.map((s) => {
-      const db = spDB.find((d) => d.name === s.name);
+      if (!s || typeof s !== "object") return s;
+      const db = spDB.find((d) => d && d.name === s.name);
       if (!db) return s;
       return { ...s, cond: db.cond, effect: db.effect, lp: db.lp, type: db.type || s.type };
     });
@@ -1258,7 +1259,8 @@ function refreshDBReferencedData(next) {
   if (Array.isArray(next.enhancements)) {
     const enhDB = [...(window.DB.normal_enhancements || []), ...(window.DB.special_enhancements || [])];
     next.enhancements = next.enhancements.map((e) => {
-      const db = enhDB.find((d) => d.name === e.name);
+      if (!e || typeof e !== "object") return e;
+      const db = enhDB.find((d) => d && d.name === e.name);
       if (!db) return e;
       return { ...e, effect: db.effect || e.effect };
     });
@@ -1966,6 +1968,8 @@ function normalizeStateShape(raw) {
   next.selfStatusCandidates = [];
   if (!Array.isArray(next.gachaLog)) next.gachaLog = [];
   if (!Array.isArray(next.supports)) next.supports = [];
+  next.supports = next.supports.filter((s) => s && typeof s === "object");
+  if (Array.isArray(next.enhancements)) next.enhancements = next.enhancements.filter((e) => e && typeof e === "object");
   if (next.deathSupport === void 0) next.deathSupport = null;
   // Older saves could contain more than one death-only passive in the normal
   // build array. Keep one selection for the single death slot, but preserve all
@@ -3307,6 +3311,8 @@ const ACCOUNT_ICONS_KEY = "lbt_accounts_icons";
 const ACCOUNT_EPOCH_PREFIX = "lbt_epoch_account_";
 const BOOT_ACCOUNT_EPOCHS = new Map();
 const LEGACY_BACKUP_PREFIX = `${STORAGE_KEY}.backup.`;
+const ACCOUNT_BACKUP_KEEP = 3;
+const sessionBackedUpAccounts = new Set();
 const ACCOUNT_NAME_MAX = 40;
 /* アイコンは索引とは別キーに置く。索引は毎回の一覧描画で読むため、
    画像を埋め込むと読む量がアカウント数倍に膨らむ。 */
@@ -3352,6 +3358,18 @@ function makeAccountEpoch(previous) {
   let next = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
   if (next === previous) next += "-next";
   return next;
+}
+/* 読込／正規化に失敗したアカウントへは、初期状態を上書きしない。
+   失敗は window.__LBT_SAVE_BLOCKED__ に残し、成功した再読込で解除する。 */
+function blockSaveForLoadFailure(accountId, reason) {
+  window.__LBT_SAVE_BLOCKED__ = { accountId: accountId || null, reason: String(reason || "load-failed") };
+}
+function clearSaveBlock() {
+  window.__LBT_SAVE_BLOCKED__ = null;
+}
+function saveBlockedFor(accountId) {
+  const blocked = window.__LBT_SAVE_BLOCKED__;
+  return !!blocked && (!blocked.accountId || !accountId || blocked.accountId === accountId);
 }
 /* Online account backup subscribes to local-data writes but remains a no-op unless
    the user has explicitly enabled sync. Credentials and cloud settings are excluded. */
@@ -3451,7 +3469,8 @@ function recoverAccountsFromStorage() {
       || key === ACCOUNT_ACTIVE_KEY
       || key.startsWith(ACCOUNT_TRASH_PREFIX)
       || key === ACCOUNT_TRASH_KEY
-      || key.includes(".corrupt.")) continue;
+      || key.includes(".corrupt.")
+      || key.includes(".backup.")) continue;
     const id = key.slice(ACCOUNT_PREFIX.length);
     if (!id || seenIds.has(id)) continue;
     seenIds.add(id);
@@ -3682,6 +3701,7 @@ function saveActiveAccountState(state, accountId) {
      保存すると削除済みデータが復活する。世代が変わった save は拒否する。 */
   if (BOOT_ACCOUNT_EPOCHS.has(targetId)
     && readAccountEpoch(targetId) !== BOOT_ACCOUNT_EPOCHS.get(targetId)) return false;
+  if (saveBlockedFor(targetId)) return false;
   let serialized = "";
   try {
     serialized = JSON.stringify(state);
@@ -3697,6 +3717,12 @@ function saveActiveAccountState(state, accountId) {
       /* バックアップを確保できないなら、唯一の壊れた原本を上書きしない。 */
       if (!preserveUnreadable(key, existing)) return false;
     }
+  }
+  /* この起動で最初に保存する前に、既存の本体を退避しておく。
+     後続の保存で上書きされても、ゲートのバックアップ一覧から戻せる。 */
+  if (!sessionBackedUpAccounts.has(targetId)) {
+    sessionBackedUpAccounts.add(targetId);
+    if (existing != null && existing !== serialized) preserveAccountBackup(targetId, existing);
   }
   if (!writeStorageRaw(key, serialized)) return false;
   /* 別タブが保存中にアカウントを作成すると、開始時の index は古くなる。
@@ -4069,6 +4095,116 @@ function resetActiveAccount() {
   }
   return true;
 }
+/* 上書き前の本体を退避する。1アカウントあたり直近 ACCOUNT_BACKUP_KEEP 件だけ残す。 */
+function pruneAccountBackups(accountId) {
+  const storage = lbtStorage();
+  if (!storage || typeof storage.key !== "function") return;
+  const prefix = `${ACCOUNT_PREFIX}${accountId}.backup.`;
+  const found = [];
+  try {
+    for (let i = 0; i < storage.length; i += 1) {
+      const key = storage.key(i);
+      if (typeof key === "string" && key.startsWith(prefix)) {
+        found.push({ key, at: Number(key.slice(prefix.length)) || 0 });
+      }
+    }
+  } catch (_) { return; }
+  found.sort((a, b) => b.at - a.at);
+  for (const entry of found.slice(ACCOUNT_BACKUP_KEEP)) removeStorageRaw(entry.key);
+}
+function preserveAccountBackup(accountId, raw) {
+  if (!accountId || raw == null) return false;
+  if (!writeStorageRaw(`${ACCOUNT_PREFIX}${accountId}.backup.${Date.now()}`, raw)) return false;
+  pruneAccountBackups(accountId);
+  return true;
+}
+function backupRecordMeta(raw) {
+  let parsed = null;
+  try { parsed = JSON.parse(raw); } catch (_) { parsed = null; }
+  const valid = !!parsed && typeof parsed === "object" && !Array.isArray(parsed);
+  return {
+    valid,
+    charName: valid ? String(parsed.charName || "") : "",
+    personaName: valid ? String(parsed.personaSrc?.name || "") : "",
+    personas: valid && Array.isArray(parsed.roster?.personas) ? parsed.roster.personas.length : 0,
+    results: valid && Array.isArray(parsed.results) ? parsed.results.length : 0
+  };
+}
+/* ゲートの「バックアップから復旧」で参照する退避記録。
+   対象: 上書き前退避 / 破損退避 / 移行時バックアップ / 旧方式の保存データ。 */
+function listBackupRecords() {
+  const storage = lbtStorage();
+  if (!storage || typeof storage.key !== "function") return [];
+  const records = [];
+  let length = 0;
+  try { length = Number(storage.length) || 0; } catch (_) { return []; }
+  for (let i = 0; i < length; i += 1) {
+    let key = null;
+    try { key = storage.key(i); } catch (_) { break; }
+    if (typeof key !== "string") continue;
+    let kind = null;
+    let accountId = null;
+    let at = null;
+    if (key === STORAGE_KEY) {
+      kind = "legacy";
+    } else if (key.startsWith(LEGACY_BACKUP_PREFIX)) {
+      kind = "legacyBackup";
+      accountId = key.slice(LEGACY_BACKUP_PREFIX.length) || null;
+    } else if (key.startsWith(ACCOUNT_PREFIX)) {
+      const rest = key.slice(ACCOUNT_PREFIX.length);
+      const corruptAt = rest.indexOf(".corrupt.");
+      const backupAt = rest.indexOf(".backup.");
+      if (corruptAt > 0) {
+        kind = "accountCorrupt";
+        accountId = rest.slice(0, corruptAt);
+        at = Number(rest.slice(corruptAt + ".corrupt.".length)) || null;
+      } else if (backupAt > 0) {
+        kind = "accountBackup";
+        accountId = rest.slice(0, backupAt);
+        at = Number(rest.slice(backupAt + ".backup.".length)) || null;
+      }
+    }
+    if (!kind) continue;
+    const raw = readStorageRaw(key);
+    if (raw == null) continue;
+    records.push({ key, kind, accountId, at, bytes: raw.length, ...backupRecordMeta(raw) });
+  }
+  records.sort((a, b) => ((b.at ?? -1) - (a.at ?? -1)) || a.key.localeCompare(b.key));
+  return records;
+}
+/* 選んだ退避記録を、元の（または新規の）アカウントへ戻す。
+   置き換え前に現在の本体を退避するので、復旧自体も巻き戻せる。 */
+function restoreBackupRecord(key) {
+  const record = listBackupRecords().find((entry) => entry.key === key);
+  if (!record || !record.valid) return null;
+  const raw = readStorageRaw(key);
+  if (raw == null) return null;
+  let parsed = null;
+  try { parsed = JSON.parse(raw); } catch (_) { return null; }
+  let targetId = record.accountId;
+  if (!targetId) {
+    targetId = newAccountId();
+  }
+  const currentRaw = readStorageRaw(ACCOUNT_PREFIX + targetId);
+  if (currentRaw != null && currentRaw !== raw) preserveAccountBackup(targetId, currentRaw);
+  if (!writeStorageRaw(ACCOUNT_PREFIX + targetId, raw)) return null;
+  captureBootAccountEpoch(targetId);
+  const index = readAccountsIndex();
+  let accounts = index.accounts;
+  if (!accounts.some((entry) => entry.id === targetId)) {
+    accounts = [...accounts, normalizeAccountEntry({
+      id: targetId,
+      name: parsed?.charName || parsed?.personaSrc?.name || "",
+      purpose: "",
+      createdAt: Date.now(),
+      updatedAt: Date.now()
+    }, accounts.length)];
+  }
+  writeAccountsIndex(accounts.map((entry) => entry.id === targetId ? { ...entry, updatedAt: Date.now() } : entry));
+  writeStorageRaw(ACCOUNT_ACTIVE_KEY, targetId);
+  clearSaveBlock();
+  return { accountId: targetId };
+}
 window.LBT_accounts = {
   list: listAccounts,
   storageAvailable: () => lbtStorage() !== null,
@@ -4085,7 +4221,9 @@ window.LBT_accounts = {
   getTrash: readAccountTrash,
   undoDelete: undoDeleteAccount,
   purgeTrash: purgeTrashedAccount,
-  resetActive: resetActiveAccount
+  resetActive: resetActiveAccount,
+  listBackups: listBackupRecords,
+  restoreBackup: restoreBackupRecord
 };
 const INIT_STATE = {
   schemaVersion: SAVE_SCHEMA_VERSION,
@@ -4912,12 +5050,26 @@ function appReducer(state, action) {
     /* アカウント選択ゲートで別アカウントを選んだとき、ページを再読込せずに
        そのアカウントの保存領域を読み直す。再読込にすると常時ゲートと競合して
        「選んでもう一度ゲート」のループになるため、state 差し替えで対応する。 */
-    case "RELOAD_ACCOUNT":
-      return normalizeStateShape({
-        ...INIT_STATE,
-        ...(window.LBT_accounts?.loadActive?.() || {}),
-        ui: state.ui
-      });
+    case "RELOAD_ACCOUNT": {
+      const accountId = window.LBT_accounts?.getActiveId?.() || window.__LBT_BOOT_ACCOUNT_ID || null;
+      const loaded = window.LBT_accounts?.loadActive?.() || null;
+      if (!loaded && accountId && readStorageRaw(ACCOUNT_PREFIX + accountId) != null) {
+        blockSaveForLoadFailure(accountId, "corrupt-body");
+        return { ...cloneJSON(INIT_STATE), ui: state.ui };
+      }
+      try {
+        const next = normalizeStateShape({
+          ...INIT_STATE,
+          ...(loaded || {}),
+          ui: state.ui
+        });
+        clearSaveBlock();
+        return next;
+      } catch (e) {
+        blockSaveForLoadFailure(accountId, e?.name || e?.message);
+        return { ...cloneJSON(INIT_STATE), ui: state.ui };
+      }
+    }
     case "HYDRATE":
       return normalizeStateShape({
         ...INIT_STATE,
@@ -7923,6 +8075,7 @@ function isSealedActionCommitted(action, committedState) {
 
 function useAppState() {
   const [state, dispatch] = React.useReducer(appReducer, INIT_STATE, (init) => {
+    clearSaveBlock();
     try {
       /* 起動時点のアクティブアカウントへ保存を束縛する。切替は active キーの
          書換+再読込で行うため、この束縛が無いと旧画面の遅延保存が新アカウント
@@ -7931,11 +8084,23 @@ function useAppState() {
       window.__LBT_BOOT_ACCOUNT_ID = bootAccountId;
       const saved = window.LBT_accounts?.loadActive?.();
       if (saved) {
-        return normalizeStateShape({ ...init, ...saved, ui: { ...init.ui, ...saved.ui || {} } });
+        try {
+          return normalizeStateShape({ ...init, ...saved, ui: { ...init.ui, ...saved.ui || {} } });
+        } catch (e) {
+          /* 読めても正規化できないデータを、初期状態で上書きしない。 */
+          blockSaveForLoadFailure(bootAccountId, e?.name || e?.message);
+        }
+      } else if (bootAccountId && readStorageRaw(ACCOUNT_PREFIX + bootAccountId) != null) {
+        /* 本体はあるのに読めなかった（壊れたJSON）場合も上書きしない。 */
+        blockSaveForLoadFailure(bootAccountId, "corrupt-body");
       }
     } catch (e) {
     }
-    return normalizeStateShape(init);
+    try {
+      return normalizeStateShape(init);
+    } catch (_) {
+      return init;
+    }
   });
   /* seals は「巻き戻させない操作」の記録。
      履歴を全部消すと他の操作まで巻き添えになり、
@@ -7952,6 +8117,10 @@ function useAppState() {
   React.useEffect(() => {
     setSaveStatus((previous) => ({ phase: "saving", savedAt: previous.savedAt, error: "" }));
     const persist = (options = {}) => {
+      if (saveBlockedFor(window.__LBT_BOOT_ACCOUNT_ID || null)) {
+        if (!options.silent) setSaveStatus({ phase: "error", savedAt: null, error: window.__LBT_SAVE_BLOCKED__?.reason || "load-failed" });
+        return;
+      }
       try {
         const { ui, ...rest } = state;
         const saved = window.LBT_accounts?.saveActive?.({
