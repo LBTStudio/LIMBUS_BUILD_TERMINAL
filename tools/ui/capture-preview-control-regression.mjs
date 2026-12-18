@@ -209,7 +209,10 @@ async function createDisposableAccount(page,profile) {
     frame.addEventListener("wheel", event => resolve({ defaultPrevented: event.defaultPrevented }), { once: true });
   }));
   await page.mouse.wheel(0, -160);
-  const oneWheelZoom = await wheelObserved;
+  const oneWheelZoom = await Promise.race([
+    wheelObserved,
+    page.waitForTimeout(3000).then(() => ({ defaultPrevented: false, timedOut: true }))
+  ]);
   await page.waitForFunction(() => {
     const image = document.querySelector(".piece-url-preview-featured-frame > img");
     return image && new DOMMatrixReadOnly(getComputedStyle(image).transform).a > 1.1;
