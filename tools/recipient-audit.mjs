@@ -2,10 +2,11 @@
 // Derives risk clauses from raw JSON only, then checks applied tool candidates.
 import { readFileSync, writeFileSync } from "node:fs";
 import vm from "node:vm";
+import { parseEmbeddedJson } from "./embedded-json.mjs";
 
 const html=readFileSync("exports/リンバスTRPG_戦術スキル期待値ランキング.html","utf8");
-const data=JSON.parse(html.match(/<script id="persona-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
-const app=JSON.parse(html.match(/<script id="appendix-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+const data=parseEmbeddedJson(html,"persona-data");
+const app=parseEmbeddedJson(html,"appendix-data");
 const P=[...(data.normal_personas||[]),...(data.tokui_personas||[]),...(data.egos||[]),...app];
 const people=new Map();for(const p of P)if(p.name&&!people.has(p.name))people.set(p.name,p);
 

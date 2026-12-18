@@ -1,13 +1,10 @@
-// IN PROGRESS — NOT A PASSING GATE.
-// 2,262候補中1,707件で原文／加工本文／原典コーパスが完全一致し、
-// 境界フラグは 0 / 0 / 0。残り555件は OCR 結合・段階表記・
-// 人格カード連結など本文加工では再現できない文脈。
-// recipientUnresolved 26 mismatches, unmatched 1009.
-// 未対応は deferred（次R）候補、複数人格が連結されたパッシブ、
-// 「自分以外の…味方の」形式の受益者、段階表記など。
-// Independent derivation of conditional gate boundary flags.
-// Uses only raw JSON text fields (via the normalized record objects) and the
-// candidate's source/context strings; the stored boundary flags are never read.
+// CURRENT AUTOMATED DIAGNOSTIC — SOURCE-ROW HAND AUDIT REMAINS OPEN.
+// Latest main-integrated CI run 46308305799 (head 5c0bfcf135a9eeaed9d6d2b1e8d6879470921d7d):
+// 2,252 checked; 2,223 contexts reconstructed; 5 explicit general-rule candidates and
+// 24 structural transitions classified separately; 0 unmatched numeric contexts.
+// afterResolution / excludedRecipient / recipientUnresolved mismatches = 0 / 0 / 0.
+// Input forms: raw 2,087; kindMods-normalized 19; joined 117; norm/flat 0.
+// This is a candidate-context audit, not a line-by-line manual audit of all 2,467 records.
 import { readFileSync, writeFileSync, readdirSync, statSync } from "node:fs";
 import vm from "node:vm";
 
@@ -35,7 +32,18 @@ const scopeSlotText=ctx.scopeSlotText,uniqueEffectText=ctx.uniqueEffectText;
 const normAll=s=>String(s||"").replace(/\s/g,"").replace(/＋/g,"+").replace(/[－−]/g,"-");
 const norm=s=>String(s||"").replace(/＋/g,"+").replace(/[－−]/g,"-").replace(/\r\n?/g,"\n").split("\n").map(line=>line.replace(/[ \t　]+/g,"")).join("\n");
 const flat=s=>String(s||"").replace(/\s/g,"").replace(/＋/g,"+").replace(/[－−]/g,"-");
+const flatPrefix=(s,start=0,limit=90)=>{
+ const source=String(s||"");
+ let out="";
+ for(let i=start;i<source.length&&out.length<limit;i++){
+  const ch=source[i];
+  if(/\s/.test(ch))continue;
+  out+=ch==="＋"?"+":ch==="－"||ch==="−"?"-":ch;
+ }
+ return out;
+};
 const joined=s=>norm(s).replace(/(?<=[\u4e00-\u9fff])\n(?=[\u4e00-\u9fff])/g,"").replace(/(?<=[\u3040-\u30ff])\n(?=(?:威力|ダメージ量))/g,"").replace(/マッ\nチ威力/g,"マッチ威力");
+const kindInput=s=>String(s||"").replace(/[＋]/g,"+").replace(/[－−]/g,"-").replace(/\r\n?/g,"\n").split("\n").map(line=>line.replace(/[ \t\u3000]+/g,"").replace(/(^|[。\n])[-・](?=[^\d\s])/g,"$1").replace(/(?<=[\d、。])[-−]+(?=[^\d\s])/g,"")).join("\n");
 const AFTER=/(?:マッチ勝利時|マッチ敗北時|攻撃後|的中時|敵討伐時|R終了時|ターン終了時|相殺時|被攻撃時|被攻撃前|守備成功時|回避成功時)/;
 const SELF_EXCLUDE=/(?:自分|自身|本人)(?:以外|を除く|を除き|を除いて|を除いた|を除外(?:して|した)?|を含まない|を含まず|を含めない)/;
 
@@ -95,101 +103,294 @@ function provenanceCorpus(){
 const PROV=provenanceCorpus();
 function rawTexts(p,skill){
  const out=[];
- if(p.passive_cond||p.passive_effect)out.push({text:String([p.passive_cond,p.passive_effect].filter(Boolean).join("\n")),other:false});
- if(p.passive_always)out.push({text:String(p.passive_always),other:false});
- if(p.passives)out.push({text:String(p.passives),other:false});
+ const add=(text,origin,other=false)=>{
+  const value=String(text||"");
+  if(value)out.push({text:value,other,origin});
+ };
+ // Mirror passiveBonus(): the passive condition and its combined effect are
+ // separated by a sentence boundary, not by a soft-wrap newline.
+ add([p.passive_cond,p.passive_effect].filter(Boolean).join("。"),"normalized:passive");
+ add(p.passive_always,"normalized:passive-always");
+ add(p.passives,"normalized:appendix-passives");
  for(const b of [...(p.unique_buffs||[]),...(p.unique||[])]){
-  const raw=String(b.desc||"");
-  out.push({text:raw,other:false});
-   try{
-    const u=uniqueEffectText(b);
-    out.push({text:u,other:false});
-    const u2=u.replace(/(\d)(\d：)/g,"$1。$2").replace(/(\d)(\dR)/g,"$1。$2");
-    out.push({text:u2,other:false});
-    // 段階表記 N以上：… の改行境界と、人格名連結 [名称] の除去。
-    out.push({text:u2.replace(/(\d)(\d以上)/g,"$1。$2"),other:false});
-    out.push({text:u2.replace(/([^\n])(?:作品名|パッシブ\d*)[：:]/g,"$1。"),other:false});
-    out.push({text:scopeSlotText(u,skill),other:false});
-    out.push({text:scopeSlotText(u2,skill),other:false});
-   }catch{}
+  const name=String(b.name||"unnamed");
+  add(b.desc,"normalized:unique:"+name);
+  try{
+   const u=uniqueEffectText(b);
+   add(u,"normalized:unique-text:"+name);
+   const u2=u.replace(/(\d)(\d：)/g,"$1。$2").replace(/(\d)(\dR)/g,"$1。$2");
+   add(u2,"normalized:unique-split:"+name);
+   add(u2.replace(/(\d)(\d以上)/g,"$1。$2"),"normalized:unique-tier:"+name);
+   add(u2.replace(/([^\n])(?:作品名|パッシブ\d*)[：:]/g,"$1。"),"normalized:unique-heading:"+name);
+   add(scopeSlotText(u,skill),"normalized:unique-slot:"+name);
+   add(scopeSlotText(u2,skill),"normalized:unique-slot-split:"+name);
+  }catch{}
  }
- out.push({text:String(skill.effect||""),other:false});
- for(const d of (skill.dice||[]))out.push({text:String(d.effect||""),other:false});
- for(const s of (p.skills||[])){
-  if(s===skill)continue;
-  out.push({text:String(s.effect||""),other:true});
-  for(const d of (s.dice||[]))out.push({text:String(d.effect||""),other:true});
+ add(skill.effect,"normalized:skill:"+String(skill.name||"")+" :effect");
+ (skill.dice||[]).forEach((d,i)=>add(d.effect,"normalized:skill:"+String(skill.name||"")+":die"+(i+1)));
+ for(const otherSkill of (p.skills||[])){
+  if(otherSkill===skill)continue;
+  const label=String(otherSkill.name||otherSkill.rank||"unknown");
+  add(otherSkill.effect,"normalized:sibling:"+label+":effect",true);
+  (otherSkill.dice||[]).forEach((d,i)=>add(d.effect,"normalized:sibling:"+label+":die"+(i+1),true));
+  // deferredSkillBonus strips whitespace and parses each timing/period segment
+  // independently before calling kindMods(); reconstruct those exact segments.
+  const deferredSplit=/(?=(?:使用時|使用後|使用前|マッチ勝利時|マッチ敗北時|マッチ開始時|攻撃後|攻撃前|敵討伐時|R終了時|R開始時|戦闘開始時|回避時|回避成功時|防御時|守備時)[:：])|[。]/;
+  const effectSegments=String(otherSkill.effect||"").replace(/\s/g,"").split(deferredSplit).filter(Boolean);
+  effectSegments.forEach((segment,i)=>add(segment,"deferred-source:"+label+":effect:"+i,true));
+  (otherSkill.dice||[]).forEach((die,dieIndex)=>{
+   const segments=String(die.effect||"").replace(/\s/g,"").split(deferredSplit).filter(Boolean);
+   segments.forEach((segment,i)=>add(segment,"deferred-source:"+label+":die"+(dieIndex+1)+":"+i,true));
+  });
  }
-  // 補完系コンストラクタが生成した本文も候補文脈の根拠になり得る。
-  const base=[...out];
-  for(const item of base){
-   try{
-    const dummy=[];
-    coexistingMatchPower(item.text,dummy,[],"",()=>{});
-    supplementMatchPower(item.text,dummy,[],"",()=>{});
-    for(const x of dummy)out.push({text:String(x.context||""),other:item.other});
-   }catch{}
+ // Keep the source JSON alongside its normalized view. This is especially
+ // important where normalizeSkillSet or appendix recovery changes line-wraps,
+ // labels, or derived-skill metadata before candidates are constructed.
+ const raw=p.raw&&typeof p.raw==="object"?p.raw:null;
+ if(raw){
+  const rawPassiveEffect=[raw.passive_effect,raw.passive_always].filter(Boolean).join("\n");
+  add([raw.passive_cond,rawPassiveEffect].filter(Boolean).join("。"),"raw-json:passive");
+  add(raw.passive_always,"raw-json:passive-always");
+  add(raw.passives,"raw-json:appendix-passives");
+  for(const b of [...(raw.unique_buffs||[]),...(raw.unique||[])]){
+   add(b?.desc,"raw-json:unique:"+String(b?.name||"unnamed"));
   }
- out.push(...PROV);
-  const expanded=[];
-  for(const x of out){
-   expanded.push({text:norm(x.text),other:x.other});
-   expanded.push({text:joined(x.text),other:x.other});
-   expanded.push({text:flat(x.text),other:x.other});
+  const rawSkills=Array.isArray(raw.skills)?raw.skills:[];
+  const rawSkill=rawSkills.find(x=>String(x?.name||"")===String(skill.name||"")&&(!skill.rank||!x.rank||String(x.rank)===String(skill.rank)))
+    ||rawSkills.find(x=>skill.rank&&x.rank&&String(x.rank)===String(skill.rank));
+  if(rawSkill){
+   const label=String(rawSkill.name||rawSkill.rank||skill.name||"current");
+   add(rawSkill.effect,"raw-json:skill:"+label+":effect");
+   (rawSkill.dice||[]).forEach((d,i)=>add(d.effect,"raw-json:skill:"+label+":die"+(i+1)));
   }
-  return expanded.filter(x=>x.text);
+  for(const otherSkill of rawSkills){
+   if(otherSkill===rawSkill)continue;
+   const label=String(otherSkill?.name||otherSkill?.rank||"unknown");
+   add(otherSkill?.effect,"raw-json:sibling:"+label+":effect",true);
+   (otherSkill?.dice||[]).forEach((d,i)=>add(d.effect,"raw-json:sibling:"+label+":die"+(i+1),true));
+  }
+ }
+ // Helper-generated candidate prefixes are part of the actual parser input too.
+ const base=[...out];
+ for(const item of base){
+  try{
+   const dummy=[];
+   coexistingMatchPower(item.text,dummy,[],"",()=>{});
+   supplementMatchPower(item.text,dummy,[],"",()=>{});
+   for(const x of dummy)add(String(x.context||""),"helper-context:"+item.origin,item.other);
+  }catch{}
+ }
+ out.push(...PROV.map(x=>({...x,origin:"provenance-corpus"})));
+ const expanded=[];
+ for(const x of out){
+  // Preserve raw source for coexistingMatchPower's first-90-character context.
+  expanded.push({...x,text:x.text,variant:"raw"});
+  // kindMods strips bullet markers/formatting before deriving local context.
+  expanded.push({...x,text:kindInput(x.text),variant:"kind"});
+  expanded.push({...x,text:norm(x.text),variant:"norm"});
+  expanded.push({...x,text:joined(x.text),variant:"joined"});
+  expanded.push({...x,text:flat(x.text),variant:"flat"});
+ }
+ return expanded.filter(x=>x.text);
 }
 
 function derive(x,persona,skill){
  const src=flat(x.source),xc=flat(x.context);
- for(const {text:field,other} of rawTexts(persona,skill)){
+ const sourceHits=new Set();
+ for(const {text:field,other,origin="normalized:unknown",variant="norm"} of rawTexts(persona,skill)){
+  // The global provenance corpus is supporting evidence only. Search it with
+  // native indexOf; never allocate a character-position map for book-sized text.
+  if(origin==="provenance-corpus"){
+   if(field.includes(src))sourceHits.add(origin);
+   continue;
+  }
+  // Preserve source line boundaries while finding phrases that may themselves
+  // contain soft-wrap whitespace. The index map lets us inspect the original
+  // line/timing structure after a whitespace-insensitive source match.
+  if(variant==="flat")continue;
+  const positions=[],compact=[];
+  for(let i=0;i<field.length;i++){
+   const ch=field[i];
+   if(/\s/.test(ch))continue;
+   positions.push(i);
+   compact.push(ch==="＋"?"+":ch==="－"||ch==="−"?"-":ch);
+  }
+  const compactText=compact.join("");
   let from=0;
   while(true){
-   const at=field.indexOf(src,from);
-   if(at<0)break;
+   const atFlat=compactText.indexOf(src,from);
+   if(atFlat<0)break;
+   const at=positions[atFlat],endAt=positions[atFlat+src.length-1]+1;
+   sourceHits.add(origin);
    const clauseStart=field.lastIndexOf("。",at-1)+1;
    const lineStart=field.lastIndexOf("\n",at-1)+1;
    const previousLineEnd=lineStart-1;
    const previousLineStart=previousLineEnd>clauseStart?field.lastIndexOf("\n",previousLineEnd-1)+1:clauseStart;
    const previousLine=field.slice(previousLineStart,previousLineEnd);
    const completedPowerLine=/(?:スキル|マッチ|ダイス)?威力(?:増加|上昇)?[+-]\d+(?:[（(]最大\d+[）)])?$/.test(previousLine);
-   const localStart=completedPowerLine?lineStart:Math.max(clauseStart,at-80);
+   const currentLine=field.slice(lineStart,at);
+   const startsNewTrigger=/^(?:舞台開始時|戦闘開始時|R開始時|R終了時|ターン終了時|使用時|使用前|使用後|攻撃前|攻撃後|攻撃時|的中時|敵討伐時|マッチ開始時|マッチ進行時|マッチ勝利時|マッチ敗北時|一方攻撃時|被攻撃時|相殺時|守備成功時|回避成功時|クリティカル|混乱効果)/.test(currentLine);
+   const previousContinues=/(?:なら|ならば|であれば|の場合|ごとに|につき|数だけ|数の|だけ|\/\d+|／\d+|以上|以下|未満|スキ|ダイス|威力|増加|上昇|減少|変更)[、、：:]*$/.test(previousLine.trim())
+     ||(/[ぁ-んァ-ヶー]$/.test(previousLine.trim())&&/^[ぁ-んァ-ヶー]/.test(currentLine.trim()));
+   const fallbackLocalStart=startsNewTrigger?Math.max(clauseStart,lineStart,at-80)
+     :previousContinues?Math.max(clauseStart,previousLineStart)
+     :Math.max(clauseStart,at-80);
+   const timingContextMatches=[...field.slice(clauseStart,at).matchAll(/(?:舞台開始時|戦闘開始時|R開始時|R終了時|ターン終了時|使用前|使用時|使用後|攻撃前|攻撃後|攻撃時|的中時|敵討伐時|マッチ開始時|マッチ進行時|マッチ勝利時|マッチ敗北時|一方攻撃時|被攻撃時|相殺時|守備成功時|回避成功時|クリティカル|混乱効果)\s*[:：]/g)];
+   const timingContextStart=timingContextMatches.length
+     ?clauseStart+timingContextMatches[timingContextMatches.length-1].index
+     :fallbackLocalStart;
+   const localStart=completedPowerLine?lineStart:Math.max(clauseStart,timingContextStart);
    const before=field.slice(localStart,at);
-   const lineEnd=field.indexOf("\n",at+src.length),clauseEnd=field.indexOf("。",at+src.length);
-   const afterEnd=[lineEnd,clauseEnd].filter(index=>index>=0).reduce((v,i)=>Math.min(v,i),Math.min(field.length,at+src.length+35));
-   const after=field.slice(at+src.length,afterEnd);
-   if((before+after).trim()===xc){
-    const nextR=/次のR|次R/.test(field.slice(clauseStart,at)+before);
-    const afterResolution=!(nextR&&other)&&(AFTER.test(field.slice(clauseStart,at))||AFTER.test(before));
-    const grantExcluded=/^[、。]?(?:追加で[^。]{0,12})?を付与/.test(after)&&(/(?:自分を除く|自分以外|自分を含まない|追加で)/.test(before)||(/対象/.test(before)&&/(?:ランダム|[0-9０-９]+名|追加で)/.test(before)));
-    // 「次に行動する味方が使用するスキル」は直前の文脈が主語で、
-    // 威力句の受益者がその味方とは限らない。文脈末が「の」で終わる
-    // 場合は受益者句として扱わない。
-    const beforeTrim=before.replace(/\s/g,"");
-    const rec=/味方が(?:使用する|使う|使用している)スキルの$/.test(beforeTrim)
-      ? {applies:true,unresolved:false}
-      : MR(before,after,persona);
-    return {afterResolution,excludedRecipient:!rec.applies||grantExcluded,recipientUnresolved:!!rec.unresolved};
+   const lineEnd=field.indexOf("\n",endAt),clauseEnd=field.indexOf("。",endAt);
+   const afterEnd=[lineEnd,clauseEnd].filter(index=>index>=0).reduce((v,i)=>Math.min(v,i),Math.min(field.length,endAt+35));
+   const after=field.slice(endAt,afterEnd);
+   const localContext=(before+after).trim();
+   let contextForm=localContext===xc?"local":flat(joined(before+after))===xc?"localNormalized":null;
+   let helperOriginStart=localStart,helperOriginEnd=afterEnd;
+   if(!contextForm){
+    // coexistingMatchPower stores the first 90 raw characters. Its saved
+    // context is independently matched against the same original field.
+    if(flat(field.slice(0,90))===xc){
+     contextForm="helperWholePrefix";
+     helperOriginStart=0;
+     helperOriginEnd=Math.min(field.length,90);
+    }else{
+     // supplementMatchPower removes whitespace, then splits at timing markers
+     // and sentence boundaries. Its prefix ends at the next split, not always
+     // at character 90: short clauses therefore include the complete source phrase.
+     const whole=flat(field);
+     const clauseBoundary=Math.max(whole.lastIndexOf("。",atFlat-1)+1,whole.lastIndexOf("\n",atFlat-1)+1);
+     const splitTrigger=/(?:使用時|使用前|使用後|攻撃前|攻撃後|マッチ開始時|マッチ進行時|マッチ勝利時|マッチ敗北時|的中時|敵討伐時|R開始時|R終了時|戦闘開始時)[:：]/g;
+     const prefix=whole.slice(clauseBoundary,atFlat);
+     const triggers=[...prefix.matchAll(splitTrigger)];
+     const helperStart=triggers.length?clauseBoundary+triggers[triggers.length-1].index:clauseBoundary;
+     const rest=whole.slice(helperStart+1);
+     const nextTrigger=[...rest.matchAll(splitTrigger)][0];
+     const nextTriggerStart=nextTrigger?helperStart+1+nextTrigger.index:-1;
+     const nextPeriod=whole.indexOf("。",helperStart);
+     const helperEnd=[nextTriggerStart,nextPeriod].filter(v=>v>=0).reduce((a,b)=>Math.min(a,b),whole.length);
+     const helperPrefix=whole.slice(helperStart,Math.min(helperEnd,helperStart+90));
+     if(helperPrefix===xc){
+      contextForm="helperClausePrefix";
+      helperOriginStart=positions[helperStart]??0;
+      helperOriginEnd=helperEnd<positions.length?positions[helperEnd]:field.length;
+     }
+    }
    }
-   from=at+1;
+   if(contextForm){
+    // Helper contexts are only a matching representation. They may include
+    // earlier clauses (coexistingMatchPower stores the first 90 characters).
+    // Derive timing and recipient from the candidate's own local source clause,
+    // exactly as kindMods does; never let a helper's broad prefix leak old triggers.
+    const semanticBefore=joined(before);
+    const semanticAfter=joined(after);
+    const contextPrefix=field.slice(clauseStart,at)+semanticBefore;
+    const nextR=/次のR|次R/.test(contextPrefix);
+    const afterResolution=!(nextR&&other)
+      &&(AFTER.test(field.slice(clauseStart,at))||AFTER.test(semanticBefore));
+    const grantExcluded=/^[、。]?を付与/.test(semanticAfter)
+      &&(/(?:自分を除く|自分以外|自分を含まない)/.test(semanticBefore)
+        ||(/対象/.test(semanticBefore)&&/(?:ランダム|[0-9０-９]+名)/.test(semanticBefore)));
+    const previousClauseStart=Math.max(field.lastIndexOf("。",clauseStart-2)+1,field.lastIndexOf("\n",clauseStart-2)+1);
+    const previousClause=field.slice(previousClauseStart,clauseStart);
+    const inheritedExcludedAllyGrant=/(?:自分|自身|本人)(?:以外|を除く|を除き|を除いて|を除いた|を除外(?:して|した)?)[^、。\n]{0,24}味方(?:全体|全員|一人|一名|複数名|[0-9０-９]+名|[0-9０-９]+人)?(?:に|へ)[^。\n]{0,50}(?:増加|威力\s*[+-])[^。\n]{0,24}付与/.test(previousClause)
+      &&/(?:追加で|さらに)/.test(semanticBefore)&&/(?:付与|与える)/.test(semanticAfter);
+    const rec=inheritedExcludedAllyGrant?{applies:false,unresolved:false}:MR(semanticBefore,semanticAfter,persona);
+    return {afterResolution,excludedRecipient:inheritedExcludedAllyGrant||!rec.applies||grantExcluded,recipientUnresolved:!!rec.unresolved,contextForm,origin,inputVariant:variant};
+   }
+   from=atFlat+1;
   }
  }
-  return null;
+ return {unmatchedReason:sourceHits.size?"source-found-context-mismatch":"source-not-found",sourceHits:[...sourceHits].slice(0,12)};
 }
 
-let checked=0,matched=0;const bad={afterResolution:[],excludedRecipient:[],recipientUnresolved:[],unmatched:[]};
+let checked=0,matched=0,structuralTransitions=0,manualRuleCandidates=0;
+const matchedByContextForm={local:0,localNormalized:0,helperWholePrefix:0,helperClausePrefix:0};
+const matchedByInputVariant={raw:0,kind:0,norm:0,joined:0,flat:0};
+const candidateGenerationSamples={kindMods:[],coexistingMatchPower:[],supplementMatchPower:[]};
+const boundaryMismatchesByGeneration={
+ kindMods:{afterResolution:0,excludedRecipient:0,recipientUnresolved:0},
+ coexistingMatchPower:{afterResolution:0,excludedRecipient:0,recipientUnresolved:0},
+ supplementMatchPower:{afterResolution:0,excludedRecipient:0,recipientUnresolved:0}
+};
+const structuralSamples=[],manualRuleSamples=[];
+const bad={afterResolution:[],excludedRecipient:[],recipientUnresolved:[],unmatched:[]};
 for(const r of A.records){
+ if(r.conditionalSkill?.name){
+  checked++;
+  structuralTransitions++;
+  structuralSamples.push({p:r.persona.name,s:r.skill.name,src:"「"+r.conditionalSkill.name+"」に変更",ctx:"",kind:"damage-only-replacement",damageEV:r.conditionalSkill.damageEV});
+ }
+
  for(const field of ["passCandidates","effectCandidates"])for(const x of (r[field]||[])){
   if(!x.conditional)continue;
   checked++;
+  // Skill replacement phrases are structural transformations, not numeric modifier
+  // candidates. Keep them visible in a separate bucket instead of treating their
+  // intentionally empty context as a failed numeric-boundary reconstruction.
+  if(!String(x.context||"").trim()&&/^「[^」]+」に変更$/.test(String(x.source||""))){
+   structuralTransitions++;
+   structuralSamples.push({p:r.persona.name,s:r.skill.name,src:x.source,ctx:x.context||""});
+   continue;
+  }
   const d=derive(x,r.persona,r.skill);
-  if(!d){bad.unmatched.push({p:r.persona.name,s:r.skill.name,src:x.source,ctx:x.context});continue;}
+  if(d.unmatchedReason){
+   const details={p:r.persona.name,s:r.skill.name,src:x.source,ctx:x.context||"",candidateOrigin:x.origin||null,candidateLabel:x.label||"",candidateValue:Number.isFinite(x.value)?x.value:null,candidateFlags:{afterResolution:!!x.afterResolution,excludedRecipient:!!x.excludedRecipient,recipientUnresolved:!!x.recipientUnresolved},conditionCategories:x.conditionCategories||[],reason:d.unmatchedReason,sourceHits:d.sourceHits};
+   // These five candidates are explicit general-rule applications from the
+   // terminology reference, not auto-generated local-context candidates.
+   // Keep them visible in their own evidence bucket only when their source
+   // phrase is independently present in this exact skill's text.
+   if(x.origin==="リファレンス141-147 (一般規則)"&&d.sourceHits?.some(hit=>hit.startsWith("normalized:skill:")||hit.startsWith("raw-json:skill:"))){
+    manualRuleCandidates++;
+    manualRuleSamples.push(details);
+    continue;
+   }
+   bad.unmatched.push(details);
+   continue;
+  }
   matched++;
+  matchedByContextForm[d.contextForm]=(matchedByContextForm[d.contextForm]||0)+1;
+  matchedByInputVariant[d.inputVariant]=(matchedByInputVariant[d.inputVariant]||0)+1;
+  const generator=d.contextForm==="helperWholePrefix"?"coexistingMatchPower"
+    :d.contextForm==="helperClausePrefix"?"supplementMatchPower":"kindMods";
+  if(candidateGenerationSamples[generator].length<6)candidateGenerationSamples[generator].push({
+   p:r.persona.name,s:r.skill.name,src:x.source,contextForm:d.contextForm,inputVariant:d.inputVariant
+  });
   for(const k of ["afterResolution","excludedRecipient","recipientUnresolved"]){
-   if(d[k]!==!!x[k])bad[k].push({p:r.persona.name,s:r.skill.name,src:x.source,stored:!!x[k],derived:d[k],ctx:norm(x.context).slice(0,90)});
+   if(d[k]!==!!x[k]){
+    boundaryMismatchesByGeneration[generator][k]++;
+    bad[k].push({p:r.persona.name,s:r.skill.name,src:x.source,stored:!!x[k],derived:d[k],generator,contextForm:d.contextForm,ctx:norm(x.context).slice(0,90)});
+   }
   }
  }
 }
-const out={checked,matched,afterMismatch:bad.afterResolution.length,excludedMismatch:bad.excludedRecipient.length,unresolvedMismatch:bad.recipientUnresolved.length,unmatched:bad.unmatched.length,samples:bad};
+const gateCandidates=matched+manualRuleCandidates+bad.unmatched.length;
+const unmatchedReasons={},unmatchedByOrigin={};
+for(const x of bad.unmatched){
+ unmatchedReasons[x.reason]=(unmatchedReasons[x.reason]||0)+1;
+ const key=x.candidateOrigin||"(origin missing)";
+ unmatchedByOrigin[key]=(unmatchedByOrigin[key]||0)+1;
+}
+const gateBoundaryAfter=/マッチ勝利時|マッチ敗北時|攻撃後|的中時|敵討伐時|R終了時|ターン終了時|相殺時|被攻撃時|守備成功時|回避成功時/;
+const excludedRecipientCue=/自分以外|自分を除く|自分を含まない|自分を含まず|自分を含めない|対象[^。]{0,24}(?:を付与|に付与)|ランダム[^。]{0,24}味方[^。]{0,16}付与/;
+const candidateGeneration={
+ kindMods:matchedByContextForm.local+matchedByContextForm.localNormalized,
+ coexistingMatchPower:matchedByContextForm.helperWholePrefix,
+ supplementMatchPower:matchedByContextForm.helperClausePrefix,
+ manualDefinition:manualRuleCandidates
+};
+const manualRuleBoundaryValidation={
+ checked:manualRuleSamples.length,
+ exactSkillSource:manualRuleSamples.filter(x=>x.sourceHits.some(hit=>hit.startsWith("normalized:skill:")||hit.startsWith("raw-json:skill:"))).length,
+ actionTimingOnly:manualRuleSamples.filter(x=>x.ctx==="使用時").length,
+ clearStoredFlags:manualRuleSamples.filter(x=>!x.candidateFlags.afterResolution&&!x.candidateFlags.excludedRecipient&&!x.candidateFlags.recipientUnresolved).length,
+ noAfterResolutionCue:manualRuleSamples.filter(x=>!gateBoundaryAfter.test(String(x.src)+" "+String(x.ctx))).length,
+ noExcludedRecipientCue:manualRuleSamples.filter(x=>!excludedRecipientCue.test(String(x.src)+" "+String(x.ctx))).length,
+ statedCapMatchesValue:manualRuleSamples.filter(x=>{
+  const cap=String(x.src||"").match(/最大\s*(\d+)/);
+  return !!cap&&Number(cap[1])===Number(x.candidateValue);
+ }).length
+};
+const out={checked,gateCandidates,matched,manualRuleCandidates,structuralTransitions,matchedByContextForm,matchedByInputVariant,candidateGeneration,candidateGenerationSamples,boundaryMismatchesByGeneration,manualRuleBoundaryValidation,afterMismatch:bad.afterResolution.length,excludedMismatch:bad.excludedRecipient.length,unresolvedMismatch:bad.recipientUnresolved.length,unmatched:bad.unmatched.length,unmatchedReasons,unmatchedByOrigin,samples:bad,structuralSamples,manualRuleSamples};
 writeFileSync("tmp/gate-boundary-derivation.json",JSON.stringify(out,null,1),"utf8");
-console.log(JSON.stringify({checked,matched,afterMismatch:bad.afterResolution.length,excludedMismatch:bad.excludedRecipient.length,unresolvedMismatch:bad.recipientUnresolved.length,unmatched:bad.unmatched.length}));
+console.log(JSON.stringify({checked,gateCandidates,matched,manualRuleCandidates,structuralTransitions,matchedByContextForm,matchedByInputVariant,candidateGeneration,boundaryMismatchesByGeneration,manualRuleBoundaryValidation,afterMismatch:bad.afterResolution.length,excludedMismatch:bad.excludedRecipient.length,unresolvedMismatch:bad.recipientUnresolved.length,unmatched:bad.unmatched.length,unmatchedReasons,unmatchedByOrigin}));

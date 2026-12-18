@@ -31,6 +31,8 @@ function refValue(x){
     if(String(x.context||"").includes(String(x.source||"")+"を付与"))return 0;
     // ref 89: 威力+N（最大M）は上限 M を候補値にする
     if(cap)return Number(cap[1]);
+    // An unbounded per-unit formula's +N is only the increment per unit, not an EV ceiling.
+    if(x.resourceScaling)return 0;
     const m=src.match(/[+＋]\s*(\d+)/);
     if(m)return Number(m[1]); // ref 171
   }
