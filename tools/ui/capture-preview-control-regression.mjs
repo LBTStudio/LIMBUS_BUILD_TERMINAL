@@ -243,20 +243,45 @@ async function createDisposableAccount(page,profile) {
     const matrix = new DOMMatrixReadOnly(getComputedStyle(image).transform);
     return { scale: matrix.a, x: matrix.e, y: matrix.f };
   });
+  const pointerTraceSetup = await portraitFrame.evaluate(frame => {
+    window.__lbtPreviewPointerTrace = [];
+    const record = (event) => window.__lbtPreviewPointerTrace.push({
+      type: event.type,
+      pointerId: event.pointerId,
+      pointerType: event.pointerType,
+      button: event.button,
+      buttons: event.buttons,
+      x: Math.round(event.clientX),
+      y: Math.round(event.clientY),
+      target: event.target?.tagName || ""
+    });
+    for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel", "lostpointercapture"]) {
+      frame.addEventListener(type, record, true);
+    }
+    const rect = frame.getBoundingClientRect();
+    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    return { hitTag: hit?.tagName || "", hitClass: String(hit?.className || "") };
+  });
   await page.mouse.move(dragZoomBox.x + dragZoomBox.width / 2, dragZoomBox.y + dragZoomBox.height / 2);
   await page.mouse.down();
-  await page.mouse.move(dragZoomBox.x + dragZoomBox.width / 2 + 24, dragZoomBox.y + dragZoomBox.height / 2 + 18, { steps: 6 });
+  await page.mouse.move(dragZoomBox.x + dragZoomBox.width / 2 + 56, dragZoomBox.y + dragZoomBox.height / 2 + 36, { steps: 8 });
   await page.mouse.up();
-  await page.waitForFunction((before) => {
+  const panMoved = await page.waitForFunction((before) => {
     const image = document.querySelector(".piece-url-preview-featured-frame > img");
     if (!image) return false;
     const matrix = new DOMMatrixReadOnly(getComputedStyle(image).transform);
     return Math.abs(matrix.e - before.x) > 1 || Math.abs(matrix.f - before.y) > 1;
-  }, zoomBeforePan, { timeout: 5000 });
+  }, zoomBeforePan, { timeout: 5000 }).then(() => true).catch(() => false);
   const zoomAfterPan = await portraitImage.evaluate(image => {
     const matrix = new DOMMatrixReadOnly(getComputedStyle(image).transform);
     return { scale: matrix.a, x: matrix.e, y: matrix.f };
   });
+  const pointerTrace = await portraitFrame.evaluate(() => window.__lbtPreviewPointerTrace || []);
+  if (!panMoved) {
+    throw new Error(profile.name + ": drag did not pan the zoomed portrait: " + JSON.stringify({
+      pointerTraceSetup, zoomBeforePan, zoomAfterPan, pointerTrace
+    }));
+  }
   recordCheck(profile.name + ": wheel zooms the portrait and dragging after zoom pans it",
     oneWheelZoom.defaultPrevented && zoomAfterPan.scale > 1.1 && zoomAfterPan.scale <= 4
       && (Math.abs(zoomAfterPan.x - zoomBeforePan.x) > 1 || Math.abs(zoomAfterPan.y - zoomBeforePan.y) > 1),
