@@ -1040,7 +1040,7 @@ test("アカウント切替とクラウド復元は前アカウントのUndo/Red
 });
 
 test("作業状態クリアの確認文・操作は所持データ保持と事前バックアップを保証する", () => {
-  assert.match(sectionsSource, /所持人格\/E\.G\.O\/精神、所持品、通帳、抽選記録、お気に入り、履歴は保持されます/);
+  assert.match(sectionsSource, /所持人格\/E\.G\.O\/精神、所持品、購入・収支記録、抽選記録、お気に入り、履歴は保持されます/);
   assert.match(sectionsSource, /backupActive\?\.\(state/);
   assert.match(sectionsSource, /作業前バックアップを作成できなかったため、クリアを中止しました/);
   assert.match(appSource, /label: "作業入力をクリア"/);
