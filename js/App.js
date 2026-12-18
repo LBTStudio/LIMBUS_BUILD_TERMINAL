@@ -1302,13 +1302,13 @@ const acquirePicked = () => {
       } },
       { type: "act", label: "\u73FE\u5728\u306E\u4F5C\u696D\u72B6\u614B\u3092\u4FDD\u5B58", keywords: ["\u72B6\u614B\u3092\u30A8\u30AF\u30B9\u30DD\u30FC\u30C8", "\u30A8\u30AF\u30B9\u30DD\u30FC\u30C8", "\u4FDD\u5B58"], kbd: "", run: () => exportState(state) },
       { type: "act", label: "作業入力をクリア", kbd: "", run: () => {
-        if (!confirm("キャラクター設定・入力欄を初期化します。所持品・通帳・抽選記録・お気に入り・履歴は保持されます。作業前の状態も端末内バックアップへ退避します。続けますか？")) return;
+        if (!confirm("キャラクター設定・入力欄を初期化します。所持品・購入／収支記録・抽選記録・お気に入り・履歴は保持されます。作業前の状態も端末内バックアップへ退避します。続けますか？")) return;
         if (!window.LBT_accounts?.backupActive?.(state, window.__LBT_BOOT_ACCOUNT_ID || undefined)) {
           toast("作業前バックアップを作成できなかったため、クリアを中止しました");
           return;
         }
         dispatch({ type: "RESET" });
-        toast("入力欄を初期化しました。所持・通帳・履歴は保持されています");
+        toast("入力欄を初期化しました。所持・収支記録・履歴は保持されています");
       } }
     ];
     const personaHits = [];

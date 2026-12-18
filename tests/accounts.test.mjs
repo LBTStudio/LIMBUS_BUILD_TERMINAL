@@ -427,8 +427,9 @@ test("壊れたアカウントJSONは上書き前に .corrupt. キーへ退避�
   assert.equal(preserved.length, 1, "壊れた本文が退避されている");
   assert.equal(storage.getItem(preserved[0]), corrupt);
 
-  assert.equal(accounts.saveActive({ charName: "復旧後" }), true, "退避後は上書きできる");
-  assert.equal(accounts.loadActive().charName, "復旧後");
+  assert.equal(accounts.saveActive({ charName: "復旧後" }), false, "破損した唯一の本体を自動保存で上書きしない");
+  assert.equal(storage.getItem(ACCOUNT_PREFIX + activeId), corrupt, "破損原本は復旧操作までそのまま残す");
+  assert.equal(accounts.loadActive(), null);
   assert.equal(storage.getItem(LEGACY_KEY), legacyStateJson(), "旧キーは最後まで無傷");
 });
 

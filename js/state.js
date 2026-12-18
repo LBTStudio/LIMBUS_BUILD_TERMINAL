@@ -5356,12 +5356,17 @@ function appReducer(state, action) {
        APPLY_SPIRIT / REMOVE_ROSTER_SPIRIT を使う。 */
     case "PATCH_SPIRIT":
       return { ...state, ...action.patch };
-    case "RESET":
-      /* Reset character-sheet inputs only. Ownership, ledger and pull history are
-         separate persistent collections and must survive this command. */
-      return normalizeStateShape({
+    case "RESET": {
+      /* Reset character-sheet inputs only. Collections are restored after shape
+         normalization so a second normalization pass cannot rewrite their IDs,
+         append synthetic ledger rows, or otherwise alter saved ownership/history. */
+      const reset = normalizeStateShape({
         ...state,
         ...INIT_STATE,
+        ui: state.ui
+      });
+      return {
+        ...reset,
         roster: state.roster,
         tickets: state.tickets,
         results: state.results,
@@ -5375,7 +5380,8 @@ function appReducer(state, action) {
         favorites: state.favorites,
         historyRecent: state.historyRecent,
         ui: state.ui
-      });
+      };
+    }
     /* アカウント選択ゲートで別アカウントを選んだとき、ページを再読込せずに
        そのアカウントの保存領域を読み直す。再読込にすると常時ゲートと競合して
        「選んでもう一度ゲート」のループになるため、state 差し替えで対応する。 */
