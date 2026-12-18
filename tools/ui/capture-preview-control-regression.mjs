@@ -203,19 +203,45 @@ async function createDisposableAccount(page,profile) {
     portraitFit);
   const zoomDragReset = page.getByRole("button", { name: "立ち絵を全体表示に戻す" });
   const dragZoomBox = await portraitFrame.boundingBox();
-  if (!dragZoomBox) throw new Error(profile.name + ": portrait frame has no bounding box for drag zoom");
-  await page.mouse.move(dragZoomBox.x + dragZoomBox.width / 2, dragZoomBox.y + dragZoomBox.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(dragZoomBox.x + dragZoomBox.width / 2, dragZoomBox.y + dragZoomBox.height / 2 - 48, { steps: 6 });
-  await page.mouse.up();
+  if (!dragZoomBox) throw new Error(profile.name + ": portrait frame has no bounding box for zoom and pan");
+  const oneWheelZoom = await portraitFrame.evaluate(frame => {
+    const rect = frame.getBoundingClientRect();
+    const event = new WheelEvent("wheel", {
+      deltaY: -160,
+      clientX: rect.left + rect.width / 2,
+      clientY: rect.top + rect.height / 2,
+      bubbles: true,
+      cancelable: true
+    });
+    frame.dispatchEvent(event);
+    return { defaultPrevented: event.defaultPrevented };
+  });
   await page.waitForFunction(() => {
     const image = document.querySelector(".piece-url-preview-featured-frame > img");
     return image && new DOMMatrixReadOnly(getComputedStyle(image).transform).a > 1.1;
   }, null, { timeout: 5000 });
-  const dragZoomScale = await portraitImage.evaluate(image => new DOMMatrixReadOnly(getComputedStyle(image).transform).a);
-  recordCheck(profile.name + ": dragging vertically at 1x zooms the portrait without a click",
-    dragZoomScale > 1.1 && dragZoomScale <= 4,
-    { dragZoomScale });
+  const zoomBeforePan = await portraitImage.evaluate(image => {
+    const matrix = new DOMMatrixReadOnly(getComputedStyle(image).transform);
+    return { scale: matrix.a, x: matrix.e, y: matrix.f };
+  });
+  await page.mouse.move(dragZoomBox.x + dragZoomBox.width / 2, dragZoomBox.y + dragZoomBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(dragZoomBox.x + dragZoomBox.width / 2 + 24, dragZoomBox.y + dragZoomBox.height / 2 + 18, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForFunction((before) => {
+    const image = document.querySelector(".piece-url-preview-featured-frame > img");
+    if (!image) return false;
+    const matrix = new DOMMatrixReadOnly(getComputedStyle(image).transform);
+    return Math.abs(matrix.e - before.x) > 1 || Math.abs(matrix.f - before.y) > 1;
+  }, zoomBeforePan, { timeout: 5000 });
+  const zoomAfterPan = await portraitImage.evaluate(image => {
+    const matrix = new DOMMatrixReadOnly(getComputedStyle(image).transform);
+    return { scale: matrix.a, x: matrix.e, y: matrix.f };
+  });
+  recordCheck(profile.name + ": wheel zooms the portrait and dragging after zoom pans it",
+    oneWheelZoom.defaultPrevented && zoomAfterPan.scale > 1.1 && zoomAfterPan.scale <= 4
+      && (Math.abs(zoomAfterPan.x - zoomBeforePan.x) > 1 || Math.abs(zoomAfterPan.y - zoomBeforePan.y) > 1),
+    { oneWheelZoom, zoomBeforePan, zoomAfterPan });
   await zoomDragReset.click();
   await page.waitForFunction(() => {
     const image = document.querySelector(".piece-url-preview-featured-frame > img");
