@@ -205,14 +205,36 @@ async function createDisposableAccount(page,profile) {
   const dragZoomBox = await portraitFrame.boundingBox();
   if (!dragZoomBox) throw new Error(profile.name + ": portrait frame has no bounding box for zoom and pan");
   await page.mouse.move(dragZoomBox.x + dragZoomBox.width / 2, dragZoomBox.y + dragZoomBox.height / 2);
-  const wheelObserved = portraitFrame.evaluate(frame => new Promise(resolve => {
-    frame.addEventListener("wheel", event => resolve({ defaultPrevented: event.defaultPrevented }), { once: true });
-  }));
-  await page.mouse.wheel(0, -160);
-  const oneWheelZoom = await Promise.race([
-    wheelObserved,
-    page.waitForTimeout(3000).then(() => ({ defaultPrevented: false, timedOut: true }))
-  ]);
+  /* React installs the non-passive wheel handler in an effect after the image
+     preview mounts. Probe it with a zero-delta event first: this is consumed,
+     but cannot change the 1x zoom state. */
+  const wheelHandlerReady = await page.waitForFunction(() => {
+    const frame = document.querySelector(".piece-url-preview-featured-frame");
+    if (!frame) return false;
+    const rect = frame.getBoundingClientRect();
+    const probe = new WheelEvent("wheel", {
+      deltaY: 0,
+      clientX: rect.left + rect.width / 2,
+      clientY: rect.top + rect.height / 2,
+      bubbles: true,
+      cancelable: true
+    });
+    frame.dispatchEvent(probe);
+    return probe.defaultPrevented;
+  }, null, { timeout: 5000 }).then(() => true).catch(() => false);
+  if (!wheelHandlerReady) throw new Error(profile.name + ": portrait wheel handler was not attached");
+  const oneWheelZoom = await portraitFrame.evaluate(frame => {
+    const rect = frame.getBoundingClientRect();
+    const event = new WheelEvent("wheel", {
+      deltaY: -160,
+      clientX: rect.left + rect.width / 2,
+      clientY: rect.top + rect.height / 2,
+      bubbles: true,
+      cancelable: true
+    });
+    frame.dispatchEvent(event);
+    return { defaultPrevented: event.defaultPrevented };
+  });
   await page.waitForFunction(() => {
     const image = document.querySelector(".piece-url-preview-featured-frame > img");
     return image && new DOMMatrixReadOnly(getComputedStyle(image).transform).a > 1.1;
