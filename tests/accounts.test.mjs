@@ -21,6 +21,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const stateSource = readFileSync(new URL("../js/state.js", import.meta.url), "utf8");
 const sectionsSource = readFileSync(new URL("../js/OtherSections.js", import.meta.url), "utf8");
 const accountsUiSource = readFileSync(new URL("../js/accounts-ui.js", import.meta.url), "utf8");
+const appSource = readFileSync(new URL("../js/App.js", import.meta.url), "utf8");
 
 function createStorage(initial = {}) {
   const map = new Map(Object.entries(initial));
@@ -897,9 +898,150 @@ test("旧保存キーを削除するコード経路は存在しない", () => {
 
 test("useAppState は旧キーでなくアクティブアカウントを読み書きする", () => {
   assert.match(stateSource, /window\.LBT_accounts\?\.loadActive\?\.\(\)/);
-  assert.match(stateSource, /window\.LBT_accounts\?\.saveActive\?\.\(\{/, "保存は saveActive 経由");
+  assert.match(stateSource, /window\.LBT_accounts\?\.saveActiveAsync\?\.\(/, "通常保存はアカウント単位の非同期ロック経由");
+  assert.match(stateSource, /window\.LBT_accounts\?\.saveActive\?\.\(/, "離脱時は同期フラッシュを使う");
+  assert.match(stateSource, /function withAccountWriteLockAsync/);
+  assert.match(stateSource, /lbt-account-save:\$\{id\}/);
   assert.match(stateSource, /__LBT_BOOT_ACCOUNT_ID/, "保存は起動時のアカウントIDへ束縛される");
   assert.match(stateSource, /getActiveId: getActiveAccountId/);
   assert.doesNotMatch(stateSource, /localStorage\.getItem\(STORAGE_KEY\)/, "旧キーの直接読み込みが残っていない");
   assert.doesNotMatch(stateSource, /localStorage\.setItem\(STORAGE_KEY/, "旧キーの直接書き込みが残っていない");
+});
+
+
+/* ---------------------------------------------------------------------------
+   2026-12-19 account-loss hardening regressions
+--------------------------------------------------------------------------- */
+
+test("索引が残っていても保存本体が欠落しているアカウントへ初期状態を新規保存しない", () => {
+  const id = "acc-missing-body";
+  const storage = createStorage({
+    [INDEX_KEY]: JSON.stringify({ version: 1, accounts: [{ id, name: "欠落", purpose: "", createdAt: 1, updatedAt: 1 }] }),
+    [ACTIVE_KEY]: id
+  });
+  const accounts = loadAccounts(storage);
+  assert.equal(accounts.saveActive({ schemaVersion: 5, charName: "空で上書き" }, id), false);
+  assert.equal(storage.getItem(ACCOUNT_PREFIX + id), null);
+});
+
+test("通常保存は退避に失敗した場合に唯一の本体を上書きしない", () => {
+  const id = "acc-backup-failure";
+  const original = JSON.stringify({ schemaVersion: 5, charName: "保持すべき原本" });
+  const storage = createStorage({
+    [INDEX_KEY]: JSON.stringify({ version: 1, accounts: [{ id, name: "保持", purpose: "", createdAt: 1, updatedAt: 1 }] }),
+    [ACTIVE_KEY]: id,
+    [ACCOUNT_PREFIX + id]: original
+  });
+  const setItem = storage.setItem.bind(storage);
+  storage.setItem = (key, value) => {
+    if (String(key).startsWith(ACCOUNT_PREFIX + id + ".backup.")) throw new Error("QuotaExceededError");
+    return setItem(key, value);
+  };
+  const accounts = loadAccounts(storage);
+  assert.equal(accounts.saveActive({ schemaVersion: 5, charName: "上書き禁止" }, id), false);
+  assert.equal(storage.getItem(ACCOUNT_PREFIX + id), original);
+});
+
+test("作業入力RESETは所持・通帳・抽選記録・お気に入り・履歴を保持する", () => {
+  const rt = loadRuntime(createStorage());
+  const seed = JSON.parse(JSON.stringify(rt.window.INIT_STATE));
+  seed.charName = "消去対象";
+  seed.roster.personas = [{ uid: "p1", no: 1, mode: "n" }];
+  seed.roster.egos = [{ uid: "e1", no: 1 }];
+  seed.tickets = [{ id: "ticket-1", count: 2 }];
+  seed.results = [{ id: "result-1", name: "抽選結果" }];
+  seed.entries = [{ id: "ledger-1", amount: 100 }];
+  seed.draws = [{ id: "draw-1" }];
+  seed.appliedDrawBatchIds = ["batch-1"];
+  seed.inventory = [{ id: "item-1", count: 3 }];
+  seed.initialItems = [{ id: "initial-1" }];
+  seed.customItems = [{ id: "custom-1" }];
+  seed.gachaLog = [{ id: "gacha-1" }];
+  seed.favorites = ["persona:1"];
+  seed.historyRecent = ["n:1"];
+  const normalizedSeed = rt.__normalizeStateShape(seed);
+  const result = rt.window.appReducer(normalizedSeed, { type: "RESET" });
+  assert.equal(result.charName, "");
+  for (const key of ["roster", "tickets", "results", "entries", "draws",
+    "appliedDrawBatchIds", "inventory", "initialItems", "customItems",
+    "gachaLog", "favorites", "historyRecent"]) {
+    assert.equal(JSON.stringify(result[key]), JSON.stringify(normalizedSeed[key]), key + " must survive");
+  }
+});
+
+test("明示的な作業入力クリア用バックアップは保存前の状態を復旧一覧へ残す", () => {
+  const storage = createStorage({ [LEGACY_KEY]: legacyStateJson() });
+  const accounts = loadAccounts(storage);
+  const { activeId } = accounts.list();
+  const before = { schemaVersion: 5, charName: "クリア前のキャラクター", roster: { personas: [{ no: 9, mode: "n" }] } };
+  assert.equal(accounts.backupActive(before, activeId), true);
+  const record = accounts.listBackups().find((entry) => entry.kind === "accountBackup" && entry.charName === before.charName);
+  assert.ok(record);
+  assert.equal(accounts.restoreBackup(record.key).accountId, activeId);
+  assert.equal(accounts.loadActive().charName, before.charName);
+});
+
+test("クラウド復元後に保存世代を再取得すれば同じタブからの編集を保存できる", () => {
+  const storage = createStorage({ [LEGACY_KEY]: legacyStateJson() });
+  const accounts = loadAccounts(storage);
+  const { activeId } = accounts.list();
+  accounts.loadActive();
+  storage.setItem("lbt_epoch_account_" + activeId, "restored-epoch");
+  storage.setItem("lbt_revision_account_" + activeId, "17");
+  assert.equal(accounts.saveActive({ schemaVersion: 5, charName: "古い画面" }, activeId), false);
+  assert.equal(accounts.rebaseAfterRestore(activeId), true);
+  assert.equal(accounts.saveActive({ schemaVersion: 5, charName: "復元後の編集" }, activeId), true);
+  assert.equal(JSON.parse(storage.getItem(ACCOUNT_PREFIX + activeId)).charName, "復元後の編集");
+});
+
+test("削除のロールバック失敗時はごみ箱コピーを残し、復旧一覧から戻せる", () => {
+  const storage = createStorage();
+  const accounts = loadAccounts(storage);
+  const first = accounts.create("削除対象", "");
+  const second = accounts.create("残す対象", "");
+  assert.ok(first && second);
+  const original = { schemaVersion: 5, charName: "唯一の残存コピー" };
+  assert.equal(accounts.saveActive(original, first.id), true);
+  assert.equal(accounts.switch(first.id), true);
+
+  const setItem = storage.setItem.bind(storage);
+  let failPrimaryRollback = false;
+  storage.setItem = (key, value) => {
+    if (key === "lbt_account_trash") {
+      failPrimaryRollback = true;
+      throw new Error("QuotaExceededError: trash metadata");
+    }
+    if (failPrimaryRollback && key === ACCOUNT_PREFIX + first.id) {
+      throw new Error("QuotaExceededError: primary rollback");
+    }
+    return setItem(key, value);
+  };
+
+  assert.equal(accounts.delete(first.id), false);
+  const trashKey = "lbt_account_trash_" + first.id;
+  const envelope = storage.getItem(trashKey);
+  assert.ok(envelope, "the only surviving trash copy must not be deleted");
+  assert.equal(JSON.parse(envelope).state, JSON.stringify(original));
+  assert.ok(accounts.listBackups().some((entry) => entry.kind === "accountTrash" && entry.accountId === first.id));
+
+  storage.setItem = setItem;
+  const restored = accounts.restoreBackup(trashKey);
+  assert.equal(restored.accountId, first.id);
+  assert.equal(JSON.parse(storage.getItem(ACCOUNT_PREFIX + first.id)).charName, original.charName);
+});
+
+
+test("アカウント切替とクラウド復元は前アカウントのUndo/Redo履歴を破棄する", () => {
+  assert.match(stateSource, /historyRef\.current = \{ past: \[\], future: \[\] \}/);
+  assert.match(stateSource, /sealsRef\.current = \[\]/);
+  assert.match(appSource, /resetHistory\(\);[\s\S]*?dispatch\(\{ type: "RELOAD_ACCOUNT" \}\)/);
+  assert.match(appSource, /rebaseAfterRestore\?\.\(id\)/);
+});
+
+test("作業状態クリアの確認文・操作は所持データ保持と事前バックアップを保証する", () => {
+  assert.match(sectionsSource, /所持人格\/E\.G\.O\/精神、所持品、通帳、抽選記録、お気に入り、履歴は保持されます/);
+  assert.match(sectionsSource, /backupActive\?\.\(state/);
+  assert.match(sectionsSource, /作業前バックアップを作成できなかったため、クリアを中止しました/);
+  assert.match(appSource, /label: "作業入力をクリア"/);
+  assert.match(appSource, /作業前バックアップを作成できなかったため、クリアを中止しました/);
 });

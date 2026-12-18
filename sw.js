@@ -21,7 +21,7 @@
 "use strict";
 
 /* ==== GENERATED (tools/sync-asset-versions.mjs) ==== */
-const CACHE_NAME = "lbt-6e2facbb";
+const CACHE_NAME = "lbt-00628f04";
 const PRECACHE_URLS = [
   "index.html",
   "share.html",
@@ -61,16 +61,16 @@ const PRECACHE_URLS = [
   "data/items.json?v=b185394a",
   "data/provenance/persona-origins.json?v=29d99df2",
   "data/special-items.json?v=aaa21cfb",
-  "js/App.js?v=fff4549c",
+  "js/App.js?v=a78d35c2",
   "js/DataQuality.js?v=a8365c72",
   "js/InlineEffectGlossary.js?v=b6e306c8",
   "js/ItemCodex.js?v=3c394422",
   "js/LivePreview.js?v=69b4d6d2",
-  "js/OtherSections.js?v=088f8c26",
+  "js/OtherSections.js?v=f85bedc2",
   "js/PersonaCodex.js?v=592eb9b4",
   "js/SkillDeck.js?v=f01e2426",
-  "js/accounts-ui.js?v=741736d7",
-  "js/cloud-backup.js?v=119766c6",
+  "js/accounts-ui.js?v=0f74c93b",
+  "js/cloud-backup.js?v=93231148",
   "js/core.js?v=6e4a5ff5",
   "js/discord-log-import.js?v=344c52ca",
   "js/ego-slot-forms.js?v=85aa4887",
@@ -94,7 +94,7 @@ const PRECACHE_URLS = [
   "js/roster-resolver.js?v=bb84f9f2",
   "js/share-link.js?v=02313bf8",
   "js/share-viewer.js?v=e7677c97",
-  "js/state.js?v=be234215",
+  "js/state.js?v=ee93d89f",
   "js/ui.js?v=cec73d70",
   "vendor/react-dom.min.js?v=35f4f974",
   "vendor/react.min.js?v=d949f1c3",

@@ -253,3 +253,29 @@ test("復元前にJSONを退避し、復元・同期後に基準ハッシュを�
   assert.ok(client.includes("writeSyncBaseline(await hashSnapshot(valid), revision)"));
   assert.ok(client.includes("removeStorage(BASELINE_HASH_KEY)"));
 });
+
+
+test("復元スナップショットは端末ローカルだけのアカウントを削除せず統合する", () => {
+  assert.match(client, /function mergeSnapshotWithLocal\(payload\)/);
+  assert.match(client, /localIndexRows/);
+  assert.match(client, /remoteIndexRows/);
+  assert.match(client, /端末にしかないアカウントは保持しています/);
+  assert.doesNotMatch(client, /keysToRemove\.forEach\(\(key\) => localStorage\.removeItem\(key\)\)/);
+  assert.match(client, /preserveOverwrittenPrimaryBodies\(valid\)/);
+});
+
+test("クラウド比較はごみ箱本体をアカウント行として数えない", () => {
+  const rows = client.slice(client.indexOf("function accountRowsFromSnapshot"), client.indexOf("function normalizeAccountLabel"));
+  assert.match(rows, /key\.startsWith\("lbt_account_trash_"\)/);
+  assert.match(rows, /key === "lbt_account_trash"/);
+});
+
+test("空のローカルデータまたは同期基準のない差分では自動同期がクラウドを上書きしない", () => {
+  assert.match(client, /if \(!hasCompleteMeaningfulAccountData\(payload\)\)[\s\S]*?自動同期を停止しました/);
+  assert.match(client, /if \(!same && \(!known \|\| known !== Number\(current\.revision\)\)\)/);
+});
+
+test("クラウド復元後にアカウントの起動世代を再取得する", () => {
+  assert.match(client, /window\.LBT_accounts\?\.rebaseAfterRestore\?\.\(\)/);
+  assert.match(storage, /rebaseAfterRestore: rebaseActiveAccountAfterRestore/);
+});
