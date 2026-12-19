@@ -29,6 +29,34 @@ test("復旧キーは任意で、初期化・ローカル保存だけではア�
   assert.match(client, /初回アップロードは明示的な操作が必要です/);
 });
 
+test("別キーでの照合・復元は保存済みキーの置き換え前に確認する", () => {
+  assert.match(client, /function confirmRecoveryKeyReplacement\(newKey\)/);
+  assert.match(client, /if \(!confirmRecoveryKeyReplacement\(key\)\)/, "restoreWithKey が確認を呼ぶ");
+  assert.match(client, /if \(recoveryKey && !confirmRecoveryKeyReplacement\(recoveryKey\)\)/, "restorePayload も確認を呼ぶ");
+  assert.match(client, /旧キーに紐づくクラウドデータにはこの端末からアクセスできなくなります/);
+  /* キャンセル時はエラーを投げて既存キーとデータを両方保持する */
+  assert.match(client, /キーの置き換えをキャンセルしました/);
+});
+
+test("既存キーが正しい場合は確認なしでそのまま使う（復旧経路を塞がない）", () => {
+  assert.match(client, /if \(!stored \|\| stored === newKey\) return true;/);
+});
+
+test("形式不正の保存済みキーは新規発行を停止し、復旧案内を出す", () => {
+  assert.match(client, /function readStoredRecoveryKeyStatus\(\)/);
+  assert.match(client, /storedStatus\.state === "malformed"/);
+  assert.match(client, /形式が不正なため読み取れません/);
+  assert.match(client, /復旧キーのファイルから正しいキーを入力して照合/);
+});
+
+test("この端末からキーを削除する導線があり、クラウドデータは消さない", () => {
+  assert.match(client, /function removeLocalRecoveryKey\(\)/);
+  assert.match(client, /removeStorage\(RECOVERY_KEY\)/);
+  assert.match(client, /クラウド上の保全データは削除されません/);
+  assert.match(client, /removeLocalRecoveryKey,$/m, "API として公開");
+  assert.match(client, /この端末から復旧キーを削除/, "UI に導線がある");
+});
+
 test("クラウドへ送るスナップショットはアカウント保存キーに限定し、認証・復旧キーを含めない", () => {
   assert.match(client, /function isBackupStorageKey\(key\)/);
   assert.match(client, /!key\.startsWith\("lbt_cloud_"\)/);

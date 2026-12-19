@@ -889,6 +889,46 @@
     downloadRecoveryKeyFile(key);
     return false;
   }
+  /* 保存済みキーが形式不正のまま残っている場合、null と区別して利用者に知らせる。
+     これにより「キーがあるのに無い扱い」で新規発行が誤発動する経路を防ぐ。 */
+  function readStoredRecoveryKeyStatus() {
+    const stored = readStorage(RECOVERY_KEY);
+    if (stored == null) return { state: "none" };
+    if (/^LBT1-[A-Za-z0-9_-]{40,50}$/.test(stored)) return { state: "valid", key: stored };
+    return { state: "malformed", stored: true };
+  }
+  /* 別の復旧キーでこの端末の保存キーを置き換える前に、既存キーの喪失を明示する。
+     復旧キーの FILE を保管していない利用者が誤って旧データへ到達できなくなる事態
+     を防ぐのが目的。キャンセルすれば既存キーはそのまま残る。 */
+  function confirmRecoveryKeyReplacement(newKey) {
+    const stored = readRecoveryKey();
+    if (!stored || stored === newKey) return true;
+    return confirm(
+      "この端末には別の復旧キーが保存されています。\n\n" +
+      "入力したキーで保存すると、保存済みのキーは上書きされ、\n" +
+      "旧キーに紐づくクラウドデータにはこの端末からアクセスできなくなります\n" +
+      "（旧キーのファイルを保管していれば再入力で復帰できます）。\n\n" +
+      "続けてキーを置き換えますか？"
+    );
+  }
+  /* この端末から復旧キーを削除する。クラウド上のデータは消さない。
+     端末譲渡・共用PCで残り続けた鍵を意図的に外すための導線。 */
+  function removeLocalRecoveryKey() {
+    const stored = readRecoveryKey();
+    if (!stored) return false;
+    if (!confirm(
+      "この端末から復旧キーを削除しますか？\n\n" +
+      "クラウド上の保全データは削除されません。\n" +
+      "ただし、この端末では自動同期が停止し、\n" +
+      "復旧キーのファイルを保管していない限り復元できなくなります。\n\n" +
+      "続けますか？"
+    )) return false;
+    removeStorage(RECOVERY_KEY);
+    setEnabled(false);
+    emit({ mode: "local", label: "復旧キーを削除しました", hasRecoveryKey: false,
+      message: "この端末から復旧キーを削除しました。クラウド上のデータは残っています。復旧キーのファイルがあれば、キーを入力して再度照合できます。" });
+    return true;
+  }
   async function compareLocalAndCloud(rawKey = null) {
     const key = validRecoveryKey(rawKey || readRecoveryKey());
     const local = collectLocalSnapshot({ enforceCloudLimit: false });
@@ -1125,7 +1165,11 @@
     downloadText("LBT-" + suffix + ".txt", recoveryFile, "text/plain;charset=utf-8");
   }
   async function createRecoveryKey() {
-    if (readRecoveryKey()) throw new Error("この端末には復旧キーが設定済みです。既存キーを使ってください。");
+    const storedStatus = readStoredRecoveryKeyStatus();
+    if (storedStatus.state === "valid") throw new Error("この端末には復旧キーが設定済みです。既存キーを使ってください。");
+    if (storedStatus.state === "malformed") {
+      throw new Error("この端末には復旧キーが保存されていますが、形式が不正なため読み取れません。復旧キーのファイルから正しいキーを入力して照合するか、設定からキーを削除してから再発行してください。");
+    }
     const payload = collectLocalSnapshot();
     if (!hasCompleteMeaningfulAccountData(payload)) {
       throw new Error("端末内のアカウント本体が欠落・破損しているか、有効なデータが確認できないため、空の保全庫は作成できません。先に復旧してください。");
@@ -1159,6 +1203,9 @@
     if (!/^LBT1-[A-Za-z0-9_-]{40,50}$/.test(key)) throw new Error("復旧キーを「LBT1-」から最後まで入力してください。");
     const remote = await getRemote({ recoveryKey: key });
     if (!remote.found || !remote.payload) throw new Error("この復旧キーに対応するバックアップが見つかりません。");
+    if (!confirmRecoveryKeyReplacement(key)) {
+      throw new Error("キーの置き換えをキャンセルしました。既存の復旧キーは変更されていません。");
+    }
     const restored = await restorePayload(remote.payload, Number(remote.revision), key);
     if (restored && (remote.mirrorSynced === false || remote.secondaryUnavailable || remote.repairPending)) {
       emit({ label: "復元済み・二重保全は未確認", message: "データを復元しましたが、両方の保全先が同じ最新世代であることは確認できていません。JSONバックアップも保管してください。" });
@@ -1234,8 +1281,13 @@
       }
     }
     if (hasLocal) downloadSnapshot(local, "before-cloud-restore");
+    if (recoveryKey && !confirmRecoveryKeyReplacement(recoveryKey)) {
+      throw new Error("キーの置き換えをキャンセルしました。既存の復旧キーは変更されていません。端末データも復元していません。");
+    }
     applySnapshot(valid, { revision, enableSync: true });
     const recoveryKeySaved = recoveryKey ? rememberRecoveryKey(recoveryKey) : true;
+    /* rememberRecoveryKey はストレージ書込失敗時にファイルDLへフォールバックし、
+       false を返す。呼び出し側は成否をラベルに反映する（既存動作を維持）。 */
     writeSyncBaseline(await hashSnapshot(valid), revision);
     setEnabled(true);
     emit({
@@ -1484,7 +1536,8 @@
       }),
       h("div", { className: "lbt-cloud-actions" },
         button("JSONファイルから復元", () => fileInput.current?.click()),
-        hasKey ? button("この端末の自動同期を停止", () => run(disableOnline), "is-danger") : null
+        hasKey ? button("この端末の自動同期を停止", () => run(disableOnline), "is-danger") : null,
+        hasKey ? button("この端末から復旧キーを削除", () => run(removeLocalRecoveryKey), "is-danger") : null
       ),
       h("p", { className: "lbt-cloud-footnote" }, "復旧キー自体は保存せずハッシュのみを保持します。クラウドへ保存されるJSON本体は、復旧キーから導出した鍵でアプリ独自の暗号化（AES-256-GCM）を行い、平文は送信しません。暗号化に対応しない環境では平文で送ります。復旧キーはデータ更新・同期・世代変更・保存先切替で変化しません。LBT内に再発行操作はありません。復旧キーを公開チャンネルへ貼らず、別の安全な場所にもJSONバックアップを保管してください。")
       )
@@ -1500,6 +1553,7 @@
     restoreComparedCloud,
     updateCloudFromComparedLocal,
     restoreCloud,
+    removeLocalRecoveryKey,
     restoreFromFile,
     restoreRevision,
     loadHistory,
