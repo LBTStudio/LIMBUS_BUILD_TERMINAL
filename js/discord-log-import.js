@@ -126,8 +126,8 @@
 
     if (!target && ticketEnd >= 0) {
       let tail = text.slice(ticketEnd);
-      tail = tail.replace(/^\s*(?:[x×]\s*[+-]?\d[\d,]*|[+-]?\d[\d,]*\s*枚?)?\s*/, "");
-      tail = tail.replace(/^\s*[（(]\s*[+-]?\d[\d,]*\s*枚?\s*[）)]\s*/, "");
+      tail = tail.replace(/^\s*(?:[x×]\s*[+-]?\d[\d,]*|[+-]?\d[\d,]*\s*枚?|[一二三四五六七八九十]+\s*枚)\s*/, "");
+      tail = tail.replace(/^\s*[（(]\s*(?:[+-]?\d[\d,]*|[一二三四五六七八九十]+)\s*枚?\s*[）)]\s*/, "");
       tail = tail.replace(/^\s*[:：=→⇒\-–—]+\s*/, "");
       tail = tail.replace(/^\s*で\s*/, "");
       if (tail) {
