@@ -1073,6 +1073,8 @@
         }
       });
 
+      const recordSpendTotals = { lp: 0, shards: 0 };
+      let recordSpendReliable = true;
       record.spends.forEach((spend, index) => {
         const exclusionKey = String(recordIndex) + ":" + String(index);
         const hit = resolve(spend.name);
