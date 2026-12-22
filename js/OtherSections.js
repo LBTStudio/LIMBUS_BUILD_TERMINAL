@@ -5862,15 +5862,21 @@ const textTicketLabel = (ticket) => {
 };
 const textTicketSummary = (tickets, recordIndex) => (tickets || [])
   .map((ticket) => {
-    const override = textTicketResolved[textTicketResolutionKey(recordIndex, ticket)];
-    return `${textTicketLabel(override?.kind ? { ...ticket, ...override } : ticket)} ×${ticket.count}`;
+    const key = textTicketResolutionKey(recordIndex, ticket);
+    const inferred = textPlan?.ticketUseResolutions?.[key];
+    const override = textTicketResolved[key];
+    const resolved = override?.kind ? { ...ticket, ...override }
+      : inferred?.kind ? { ...ticket, ...inferred } : ticket;
+    return `${textTicketLabel(resolved)} ×${ticket.count}`;
   }).join("・");
 const textUnknownTicketsForRecord = (record, recordIndex) => {
   const seen = new Set();
   const out = [];
   for (const ticket of [...(record?.tickets || []), ...(record?.ticketUses || [])]) {
-    if (ticket?.kind && !(ticket.kind === "pack" && !String(ticket.pack || "").trim())) continue;
     const key = textTicketResolutionKey(recordIndex, ticket);
+    const inferred = textPlan?.ticketUseResolutions?.[key];
+    if (ticket?.kind && !(ticket.kind === "pack" && !String(ticket.pack || "").trim())) continue;
+    if (inferred?.kind && ["persona", "ego", "choice"].includes(inferred.kind)) continue;
     if (seen.has(key)) continue;
     seen.add(key);
     out.push({ ticket, key });
@@ -7487,8 +7493,8 @@ h(Card, { className: "ledger-card" },
           rec.raw?.length > 0 && h("details", { className: "ledger-import-notes" },
             h("summary", null, `元ログの注記 ${rec.raw.length}行（同期CT・報酬名などを保存）`),
             h("p", { className: "ledger-note" }, rec.raw.join("\n"))),
-          textPlan?.identities?.some((candidate) => candidate.recordIndex === ri) && h("div", { className: "ledger-held-result", role: "group", "aria-label": "履歴内の人格候補" },
-            h("p", { className: "ledger-note" }, "履歴内の人格候補（取り込むものにチェック。曖昧な略称は候補を選んでください）"),
+          textPlan?.identities?.some((candidate) => candidate.recordIndex === ri) && h("div", { className: "ledger-held-result", role: "group", "aria-label": "履歴内の抽出先候補" },
+            h("p", { className: "ledger-note" }, "履歴内の抽出先候補（取り込むものにチェック。曖昧な略称は候補を選んでください）"),
             h("div", { className: "stack-2" }, textPlan.identities.filter((candidate) => candidate.recordIndex === ri).map((candidate) => {
               const checked = Boolean(candidate.name) && !candidate.owned && !candidate.duplicate && !textIdentityExcluded.has(candidate.key);
               return h("div", { key: candidate.key, className: "ledger-unknown-row" },
