@@ -99,3 +99,93 @@ test("黒獣筆頭3件の所属は原文通り全候補を保持する", () => {
     assert.equal(p.affiliation, aff, `${name} の所属が全候補`);
   }
 });
+
+
+test("チケット＋交換先はチケット収入ではなく、券の消費とDB所持獲得に分ける", () => {
+  const parsed = T.parseText([
+    "【抽出ログ】",
+    "90LP：現在100LP",
+    "29欠片：現在39欠片",
+    "抽出チケットx1：シュエ家私兵の人格"
+  ].join("\\n"));
+  assert.equal(parsed.records.length, 1);
+  const record = parsed.records[0];
+  assert.equal(record.tickets.length, 0, "交換済みチケットを獲得在庫にしない");
+  assert.equal(record.ticketUses.length, 1);
+  assert.equal(record.ticketUses[0].kind, "persona");
+  assert.equal(record.ticketUses[0].count, 1);
+  assert.equal(record.ticketUses[0].targetName, "シュエ家私兵");
+
+  const plan = T.plan(parsed, {
+    resolve: baseResolve,
+    ownedPersonas: new Set(),
+    ownedEgos: new Set()
+  });
+  assert.ok(plan.actions.some((action) => action.type === "SPEND_TICKET"
+    && action.kind === "persona" && action.count === -1), "人格抽出券を1枚消費");
+  assert.ok(plan.actions.some((action) => action.type === "ADD_ROSTER"
+    && action.mode === "n" && String(action.no) === "53"), "DBのシュエ家私兵へ所持を帰属");
+  assert.ok(plan.identities.some((identity) => identity.name === "シュエ家私兵"
+    && identity.viaTicket), "プレビューにもチケット交換先を表示");
+});
+
+test("全角枚数・省略表記「抽出チケット１：名前」を意味として解釈する", () => {
+  const parsed = T.parseText([
+    "【表記ゆれ】",
+    "人格抽出チケット１：シュエ家私兵の人格",
+    "抽出1：LCE E.G.O:提灯の人格"
+  ].join("\\n"));
+  assert.equal(parsed.records.length, 1);
+  assert.deepEqual(parsed.records[0].ticketUses.map((ticket) => [
+    ticket.kind, ticket.count, ticket.targetName
+  ]), [
+    ["persona", 1, "シュエ家私兵"],
+    ["ego", 1, "LCE E.G.O:提灯"]
+  ]);
+});
+
+test("DB一致で券種が無修飾でも人格券へ帰属し、UI用解決情報を返す", () => {
+  const parsed = T.parseText([
+    "【DB帰属】",
+    "抽出チケット1：シュエ家私兵"
+  ].join("\\n"));
+  const plan = T.plan(parsed, {
+    resolve: baseResolve,
+    ownedPersonas: new Set(),
+    ownedEgos: new Set()
+  });
+  assert.ok(plan.actions.some((action) => action.type === "SPEND_TICKET"
+    && action.kind === "persona" && action.count === -1), "DBの実体が人格なので人格券を消費");
+  const key = D.ticketResolutionKey(0, parsed.records[0].ticketUses[0]);
+  assert.equal(plan.ticketUseResolutions[key]?.kind, "persona");
+});
+
+test("E.G.O名をDBで解決した抽出はE.G.O券消費とE.G.O所持追加にする", () => {
+  const parsed = T.parseText([
+    "【E.G.O抽出】",
+    "抽出1：LCE E.G.O:提灯の人格"
+  ].join("\\n"));
+  const egoHit = { name: "提灯：妖精提灯", kinds: [{ kind: "ego", rank: "HE", no: 55 }] };
+  const plan = T.plan(parsed, {
+    resolve: (name) => name === "LCE E.G.O:提灯" ? egoHit : null,
+    ownedPersonas: new Set(),
+    ownedEgos: new Set()
+  });
+  assert.ok(plan.actions.some((action) => action.type === "SPEND_TICKET"
+    && action.kind === "ego" && action.count === -1), "E.G.O抽出券を1枚消費");
+  assert.ok(plan.actions.some((action) => action.type === "ADD_ROSTER_EGO"
+    && action.rank === "HE" && String(action.no) === "55"), "E.G.O所持へDB番号で帰属");
+});
+
+test("交換先のない人格抽出チケットは獲得在庫として維持し、消費しない", () => {
+  const parsed = T.parseText([
+    "【券のみ】",
+    "人格抽出チケット"
+  ].join("\\n"));
+  assert.equal(parsed.records[0].tickets.length, 1);
+  assert.equal(parsed.records[0].ticketUses.length, 0);
+  const plan = T.plan(parsed, { resolve: baseResolve });
+  const result = plan.actions.find((action) => action.type === "ADD_RESULT");
+  assert.equal(result.income.tickets.persona, 1);
+  assert.equal(plan.actions.some((action) => action.type === "SPEND_TICKET"), false);
+});
