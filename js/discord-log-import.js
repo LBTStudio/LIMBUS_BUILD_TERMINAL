@@ -172,12 +172,12 @@
 
   function ticketCountFromLine(text, defaultCount = 1) {
     const source = toHalf(text);
-    const match = source.match(/[x×]\s*([+-]?[\d,]+)/i)
-      || source.match(/チケ(?:ット)?\s*([+-]?[\d,]*)\s*枚?/i)
-      || source.match(/抽出\s*([+-]?[\d,]+)\s*[:：→⇒]/i);
+    const match = source.match(/[x×]\s*([+-]?[\d.,]+)/i)
+      || source.match(/チケ(?:ット)?\s*([+-]?[\d.,]*)\s*枚?/i)
+      || source.match(/抽出\s*([+-]?[\d.,]+)\s*[:：→⇒]/i);
     if (!match || !match[1]) return { count: defaultCount, error: null };
     const token = String(match[1]).trim();
-    if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(token)) {
+    if (!/^\+?(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(token)) {
       return { count: 0, error: "チケット枚数の桁区切りが不正か、正の整数ではありません" };
     }
     const count = Number(token.replace(/[+,]/g, ""));
