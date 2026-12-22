@@ -447,3 +447,26 @@ test("チケット枚数は括弧書き・漢数字・全角数字の表記ゆ�
     assert.equal(parsed.records[0].ticketUses.length, 0, line + " は獲得表記");
   }
 });
+
+
+test("支出節の金額なし品名をDB価格で補完し、プレビュー用の価格解決も返す", () => {
+  const parsed = D.parseText([
+    "【DB価格補完】",
+    "・支出",
+    "DB照合対象"
+  ].join("\n"));
+  assert.equal(parsed.records[0].spends.length, 1);
+  assert.equal(parsed.records[0].spends[0].needsDecision, true);
+  const plan = T.plan(parsed, {
+    resolve: () => ({
+      name: "DB照合対象",
+      kinds: [{ kind: "spirit", price: { lp: 24, shards: 0 } }]
+    })
+  });
+  const entry = plan.actions.find((action) => action.type === "ADD_ENTRY");
+  assert.equal(entry.name, "DB照合対象");
+  assert.equal(entry.cost.lp, 24);
+  assert.equal(entry.note, "DB価格で補完（原文に金額の明記なし）");
+  assert.equal(plan.spendResolutions["0:0"].cost.lp, 24);
+  assert.equal(plan.spendResolutions["0:0"].fromDb, true);
+});
