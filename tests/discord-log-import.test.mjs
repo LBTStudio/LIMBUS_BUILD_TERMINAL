@@ -453,9 +453,10 @@ test("支出節の金額なし品名をDB価格で補完し、プレビュー用
   const parsed = D.parseText([
     "【DB価格補完】",
     "・支出",
+    "報酬についての補足メモ",
     "DB照合対象"
   ].join("\n"));
-  assert.equal(parsed.records[0].spends.length, 1);
+  assert.equal(parsed.records[0].spends.length, 1, "説明行は支出にせず、金額なしの品名だけ拾う");
   assert.equal(parsed.records[0].spends[0].needsDecision, true);
   const plan = T.plan(parsed, {
     resolve: () => ({
@@ -469,4 +470,14 @@ test("支出節の金額なし品名をDB価格で補完し、プレビュー用
   assert.equal(entry.note, "DB価格で補完（原文に金額の明記なし）");
   assert.equal(plan.spendResolutions["0:0"].cost.lp, 24);
   assert.equal(plan.spendResolutions["0:0"].fromDb, true);
+  const excluded = T.plan(parsed, {
+    resolve: () => ({
+      name: "DB照合対象",
+      kinds: [{ kind: "spirit", price: { lp: 24, shards: 0 } }]
+    }),
+    excluded: new Set(["0:0"])
+  });
+  assert.ok(excluded.spendResolutions["0:0"], "除外中でもプレビューにDB価格を表示できる");
+  assert.equal(excluded.actions.some((action) => action.type === "ADD_ENTRY"), false,
+    "除外した支出は取り込まない");
 });
