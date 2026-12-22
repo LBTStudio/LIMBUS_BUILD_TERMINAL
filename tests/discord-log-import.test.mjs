@@ -231,3 +231,44 @@ test("残高の片側欠落や未確定支出を挟む区間は、残高ミス�
   assert.equal(plan.skipped.filter((item) => item.kind === "balance-mismatch").length, 0,
     "費用不明の区間は検証を保留し、LPの誤警告を出さない");
 });
+
+
+test("チケット行ではない獲得名もDBへ直接照合して所持へ帰属する", () => {
+  const parsed = D.parseText([
+    "【直接獲得】",
+    "北部ヂェーヴィチ協会 4 課フィクサー"
+  ].join("\\n"));
+  const plan = T.plan(parsed, {
+    resolve: baseResolve,
+    ownedPersonas: new Set(),
+    ownedEgos: new Set()
+  });
+  assert.ok(plan.actions.some((action) => action.type === "ADD_ROSTER"),
+    "テキスト上の人格名だけでもDB一致を通じて所持へ反映");
+  assert.equal(plan.skipped.some((item) => /照合できませんでした/.test(item.reason || "")), false,
+    "ただの注記を全件エラーへ変換しない");
+});
+
+test("複数対象を列挙した「選択チケで」は枚数を推測せず注記に留める", () => {
+  const parsed = D.parseText([
+    "【選択券メモ】",
+    "貯めてた選択チケで、殺害救済：首吊り風船　彼方の欠片：宇宙の欠片　提灯：妖精提灯"
+  ].join("\\n"));
+  const record = parsed.records[0];
+  assert.equal(record.tickets.length, 0);
+  assert.equal(record.ticketUses.length, 0);
+  assert.ok(record.notes.some((line) => /選択チケで/.test(line)),
+    "複数対象の自然文は原文注記として失わない");
+});
+
+test("チケット枚数の不正なカンマや小数を切り詰めて計上しない", () => {
+  for (const line of [
+    "人格抽出チケット×1,20",
+    "抽出チケット×2.5：シュエ家私兵の人格"
+  ]) {
+    const parsed = D.parseText(["【枚数不正】", line].join("\\n"));
+    const record = parsed.records[0];
+    assert.equal(record.tickets.length, 0, line + " を券の収入へ計上しない");
+    assert.ok(record.ticketUses.some((ticket) => ticket.error), line + " を要確認にする");
+  }
+});
