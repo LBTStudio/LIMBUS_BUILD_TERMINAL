@@ -765,7 +765,23 @@
           ? `${ticket.kind || "抽出"}チケット ×${ticket.count} → ${ticket.targetName}` : "")].filter(Boolean).join(" / ");
       const exchange = (record.exchange?.lp || record.exchange?.shards)
         ? { lp: record.exchange.lp, shards: record.exchange.shards } : undefined;
-      actions.push({ type: "ADD_RESULT", name: title, income: { lp: record.income.lp, shards: record.income.shards, tickets: ticketIncome(record.tickets) }, ...(exchange ? { exchange } : {}), note });
+      const acceptedTickets = [];
+      for (const rawTicket of record.tickets || []) {
+        const override = opts.ticketResolved?.[ticketResolutionKey(recordIndex, rawTicket)];
+        const kind = String(override?.kind || rawTicket.kind || "");
+        const pack = kind === "pack" ? String(override?.pack || rawTicket.pack || "").trim() : "";
+        const count = Number(rawTicket.count);
+        if ((!["persona", "ego", "choice"].includes(kind) && !(kind === "pack" && pack))
+          || !Number.isSafeInteger(count) || count < 0) {
+          skipped.push({
+            text: rawTicket?.sourceLine || rawTicket?.raw || "抽出チケット",
+            reason: "チケット種別・対象パック名または枚数が未確定のため、チケット収入へ計上していません"
+          });
+          continue;
+        }
+        acceptedTickets.push({ ...rawTicket, kind, ...(kind === "pack" ? { pack } : {}) });
+      }
+      actions.push({ type: "ADD_RESULT", name: title, income: { lp: record.income.lp, shards: record.income.shards, tickets: ticketIncome(acceptedTickets) }, ...(exchange ? { exchange } : {}), note });
 
       /* チケット交換先はDBの正式名・別名を優先順に照合する。
          一意な人格/E.G.Oだけを所持へ加え、曖昧さがあればプレビューに残す。 */
