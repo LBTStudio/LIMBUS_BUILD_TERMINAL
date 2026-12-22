@@ -221,6 +221,13 @@
       return true;
     }
 
+    /* 「貯めてた選択チケで、複数の選択結果を並べた」ように、消費枚数と対象が
+       一対一でない叙述は券の収入にも消費にもせず、注記として残す。 */
+    if (/チケ(?:ット)?で[、,，]/.test(t)) {
+      current.notes.push(raw);
+      return true;
+    }
+
     /* チケット＋対象名は「券を消費して交換先を得た」取引。
        対象名のないチケット行だけを収入（券の獲得）にする。 */
     if (/チケ(?:ット)?/.test(t) || /(?:人格\s*)?抽出\s*(?:\d+)?\s*[:：→⇒]/i.test(t)) {
@@ -729,6 +736,7 @@
     const ownedEgos = opts.ownedEgos instanceof Set ? opts.ownedEgos : new Set(opts.ownedEgos || []);
     const importedPersonaKeys = new Set();
     const importedEgoKeys = new Set();
+    const importedItemIds = new Set();
     const ticketUseResolutions = {};
     const resolve = (name) => resolveSpendName(name, opts.resolve);
     const balanceAnchor = { lp: null, shards: null };
@@ -847,6 +855,80 @@
 
       const recordSpendTotals = { lp: 0, shards: 0 };
       let recordSpendReliable = true;
+
+      /* チケット記録でない獲得名も、名称一致順でDBへ照合する。
+         一意な人格/E.G.O・消耗品だけを所持へ加え、無関係な注記は無視する。 */
+      const redemptionTargets = new Set((record.ticketUses || [])
+        .map((ticket) => String(ticket.targetName || "").trim()).filter(Boolean));
+      (record.gains || []).forEach((rawGain, gainIndex) => {
+        const source = String(rawGain || "").trim();
+        if (!source || redemptionTargets.has(source)) return;
+        const key = `${recordIndex}:gain:${gainIndex}`;
+        const overrideName = opts.identityResolved?.[key];
+        const itemHit = typeof opts.resolveItem === "function" ? opts.resolveItem(source) : null;
+        const itemId = String(itemHit?.itemId || itemHit?.id || "");
+        if (itemId) {
+          if (!importedItemIds.has(itemId)) {
+            importedItemIds.add(itemId);
+            actions.push({ type: "ADD_ITEM_INVENTORY", itemId, quantity: 1 });
+          }
+          return;
+        }
+        const hit = resolveAsset(overrideName || source);
+        const personas = personaAssetKinds(hit);
+        const egos = egoAssetKinds(hit);
+        const assetKind = personas.length === 1 && egos.length === 0 ? "persona"
+          : egos.length === 1 && personas.length === 0 ? "ego" : null;
+        if (assetKind === "persona") {
+          const kind = personas[0];
+          const personaKey = `${kind.mode}:${kind.no}`;
+          const owned = ownedPersonas.has(personaKey);
+          const duplicate = importedPersonaKeys.has(personaKey);
+          identities.push({
+            key, recordIndex, rawIndex: gainIndex, source, name: hit.name || source,
+            mode: kind.mode, no: kind.no, confidence: hit.confidence || "unknown",
+            owned, duplicate, options: [], unresolved: false, viaTicket: false
+          });
+          if (!owned && !duplicate && !excludedIdentities.has(key)) {
+            importedPersonaKeys.add(personaKey);
+            actions.push({
+              type: "ADD_ROSTER", mode: kind.mode, no: kind.no, purchase: false,
+              skipInitialTicketConsumption: true, via: title ? [title] : []
+            });
+          }
+          return;
+        }
+        if (assetKind === "ego") {
+          const kind = egos[0];
+          const egoKey = `${kind.rank}:${kind.no}`;
+          const owned = ownedEgos.has(egoKey);
+          const duplicate = importedEgoKeys.has(egoKey);
+          identities.push({
+            key, recordIndex, rawIndex: gainIndex, source, name: hit.name || source,
+            mode: null, no: null, confidence: hit.confidence || "unknown",
+            owned, duplicate, options: [], unresolved: false, viaTicket: false
+          });
+          if (!owned && !duplicate && !excludedIdentities.has(key)) {
+            importedEgoKeys.add(egoKey);
+            actions.push({ type: "ADD_ROSTER_EGO", rank: kind.rank, no: kind.no, purchase: false, via: title ? [title] : [] });
+          }
+          return;
+        }
+        if (!hit && typeof opts.suggestPersona === "function") {
+          const options = (opts.suggestPersona(source) || [])
+            .filter((item) => item && item.kind === "persona" && item.name)
+            .filter((item, index, all) => all.findIndex((other) => other.name === item.name) === index)
+            .slice(0, 6);
+          if (options.length) {
+            identities.push({
+              key, recordIndex, rawIndex: gainIndex, source, name: null, mode: null, no: null,
+              confidence: null, owned: false, duplicate: false, options, unresolved: true,
+              viaTicket: false
+            });
+          }
+        }
+      });
+
       record.spends.forEach((spend, index) => {
         const exclusionKey = `${recordIndex}:${index}`;
         if (excluded.has(exclusionKey) || excluded.has(index)) {
