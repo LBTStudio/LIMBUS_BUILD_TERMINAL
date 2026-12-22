@@ -544,6 +544,20 @@
       return true;
     }
 
+    /* 支出節の品名だけの行は、金額未記載でもDB価格の検索対象にする。
+       現行残高の行・効果説明・アイテム欠片・チケット行は上で先に分類済み。 */
+    if (state.mode === "buy") {
+      const name = t.replace(/^[-*+・･]\s*/, "").trim();
+      if (name) {
+        current.spends.push({
+          name, cost: { lp: 0, shards: 0 },
+          needsDecision: true, reason: "金額の記載がないためDB価格を照合",
+          kindHint: hintOf(name), raw
+        });
+        return true;
+      }
+    }
+
     /* "・現在" セクション／"現在LP：NNN" の後続の残高行（187LP / 211欠片 /
        欠片：1362）は収支ではない。 */
     if (state.mode === "now" && /(?:^\d[\d,]*\s*(?:lp|欠片|カケラ|かけら)|^(?:lp|欠片|カケラ|かけら)\s*[:]?\s*\d)/i.test(t)) return true;
@@ -826,6 +840,7 @@
     const importedEgoKeys = new Set();
     const importedItemIds = new Set();
     const ticketUseResolutions = {};
+    const spendResolutions = {};
     const resolve = (name) => resolveSpendName(name, opts.resolve);
     const balanceAnchor = { lp: null, shards: null };
     const balanceFlow = { lp: 0, shards: 0 };
@@ -1057,27 +1072,32 @@
       });
 
       record.spends.forEach((spend, index) => {
-        const exclusionKey = `${recordIndex}:${index}`;
-        if (excluded.has(exclusionKey) || excluded.has(index)) {
-          recordSpendReliable = false;
-          return;
-        }
+        const exclusionKey = String(recordIndex) + ":" + String(index);
         const hit = resolve(spend.name);
-        /* 原文に金額が無くても、DB が価格を持つ種別なら DB 価格で埋める。
-           人格は DB に価格が無い（仕様）ので要確認として残す。 */
         let cost = { lp: spend.cost.lp, shards: spend.cost.shards };
         let fromDb = false;
         if (spend.needsDecision && hit && hit.kinds) {
           const priced = hit.kinds.find((k) => k.price && (k.price.lp || k.price.shards));
           if (priced) { cost = { lp: priced.price.lp || 0, shards: priced.price.shards || 0 }; fromDb = true; }
         }
+        const resolved = kindOf(spend, resolve);
+        if (!spend.needsDecision || fromDb) {
+          spendResolutions[exclusionKey] = {
+            name: resolved.dbName, kind: resolved.kind, cost, fromDb,
+            needsDecision: false
+          };
+        }
+        if (excluded.has(exclusionKey) || (recordIndex === 0 && excluded.has(index))) {
+          recordSpendReliable = false;
+          return;
+        }
+        /* 原文に金額が無くても、DB が価格を持つ種別なら DB 価格で補完する。 */
         if (spend.needsDecision && !fromDb) {
           recordSpendReliable = false;
           skipped.push({ text: spend.raw || spend.name, reason: spend.reason || "要確認" });
           return;
         }
-        const { kind, dbName } = kindOf(spend, resolve);
-        actions.push({ type: "ADD_ENTRY", kind, name: dbName, cost, ...(fromDb ? { note: "DB価格で補完（原文に金額の明記なし）" } : {}) });
+        actions.push({ type: "ADD_ENTRY", kind: resolved.kind, name: resolved.dbName, cost, ...(fromDb ? { note: "DB価格で補完（原文に金額の明記なし）" } : {}) });
         for (const currency of ["lp", "shards"]) {
           const amount = Number(cost?.[currency] || 0);
           const next = recordSpendTotals[currency] + amount;
@@ -1085,7 +1105,6 @@
           else recordSpendTotals[currency] = next;
         }
       });
-
       /* 残高は前回の確定残高からの差分で照合する。開始残高がない最初の記録、
          現在値が欠けた記録、価格未確定/利用者除外の支出を含む区間は照合しない。 */
       for (const currency of ["lp", "shards"]) {
@@ -1122,7 +1141,7 @@
         }
       }
     }
-    return { actions, skipped, identities, ticketUseResolutions };
+    return { actions, skipped, identities, ticketUseResolutions, spendResolutions };
   }
 
   /* 報酬のチケット数を受領の積に直す。種類が分からないものは choice ではなく
