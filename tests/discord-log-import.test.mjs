@@ -145,8 +145,23 @@ test("全角枚数・省略表記「抽出チケット１：名前」を意味�
     ticket.kind, ticket.count, ticket.targetName
   ]), [
     ["persona", 1, "シュエ家私兵"],
-    ["ego", 1, "LCE E.G.O:提灯"]
+    [null, 1, "LCE E.G.O:提灯"]
   ]);
+});
+
+test("交換先の名前にE.G.Oと含まれても、DBが人格なら人格券として解決する", () => {
+  const parsed = D.parseText([
+    "【LCE抽出】",
+    "抽出1：LCE E.G.O:提灯の人格"
+  ].join("\n"));
+  assert.equal(parsed.records[0].ticketUses[0].kind, null,
+    "抽出元の券種はtarget名から推測しない");
+  const plan = T.plan(parsed, { resolve: baseResolve, ownedPersonas: new Set(), ownedEgos: new Set() });
+  assert.ok(plan.actions.some((action) => action.type === "SPEND_TICKET"
+    && action.kind === "persona" && action.count === -1));
+  assert.ok(plan.actions.some((action) => action.type === "ADD_ROSTER"
+    && action.mode === "n" && String(action.no) === "78"),
+    "DB上のLCEE.G.O:提灯（人格）へ所持を帰属");
 });
 
 test("DB一致で券種が無修飾でも人格券へ帰属し、UI用解決情報を返す", () => {
