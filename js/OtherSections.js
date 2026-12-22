@@ -7532,21 +7532,30 @@ h(Card, { className: "ledger-card" },
             })
             )
           ),
-          rec.spends.map((spend, si) => h("label", { key: `sp-${ri}-${si}`, className: "chip is-sm" },
-            h("input", {
-              type: "checkbox",
-              checked: !spend.needsDecision && !textExcluded.has(`${ri}:${si}`),
-              disabled: Boolean(spend.needsDecision),
-              onChange: (e) => setTextExcluded((prev) => {
-                const next = new Set(prev);
-                const exclusionKey = `${ri}:${si}`;
-                if (e.target.checked) next.delete(exclusionKey); else next.add(exclusionKey);
-                return next;
-              })
-            }),
-            h("span", null, `${spend.name} ${spend.cost.lp ? `${spend.cost.lp}LP ` : ""}${spend.cost.shards ? `${spend.cost.shards}欠片` : ""}`.trim()),
-            spend.needsDecision && h("span", { className: "ledger-note" }, `（${spend.reason}）`)
-          ))
+          rec.spends.map((spend, si) => {
+            const resolvedSpend = textPlan?.spendResolutions?.[String(ri) + ":" + String(si)];
+            const unresolved = Boolean(spend.needsDecision) && !resolvedSpend;
+            const displayCost = resolvedSpend?.cost || spend.cost;
+            const exclusionKey = String(ri) + ":" + String(si);
+            return h("label", { key: "sp-" + exclusionKey, className: "chip is-sm" },
+              h("input", {
+                type: "checkbox",
+                checked: !unresolved && !textExcluded.has(exclusionKey),
+                disabled: unresolved,
+                onChange: (e) => setTextExcluded((prev) => {
+                  const next = new Set(prev);
+                  if (e.target.checked) next.delete(exclusionKey); else next.add(exclusionKey);
+                  return next;
+                })
+              }),
+              h("span", null, String(resolvedSpend?.name || spend.name) + " " +
+                (displayCost.lp ? String(displayCost.lp) + "LP " : "") +
+                (displayCost.shards ? String(displayCost.shards) + "欠片" : "")),
+              resolvedSpend?.fromDb
+                ? h("span", { className: "ledger-note" }, "（DB価格で補完）")
+                : unresolved && h("span", { className: "ledger-note" }, "（" + spend.reason + "）")
+            );
+          })
         )),
         visibleTextWarnings.length > 0 && h("div", { className: "ledger-held-result", role: "status" },
           h("p", { className: "ledger-note" }, `未確認の警告が ${visibleTextWarnings.length} 件あります。原文を確認してください。内容を確認して問題がなければ、各警告の「確認済みとして閉じる」で表示を消せます。`),
