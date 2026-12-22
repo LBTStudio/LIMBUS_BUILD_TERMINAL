@@ -408,3 +408,27 @@ test("条件付きチケット報酬は条件達成が記録されるまで所�
   assert.equal(record.ticketUses.length, 0);
   assert.equal(record.notes.length, 2);
 });
+
+
+test("チケット名だけの記録は収入、明示的なx1消費は対象なしの消費として区別する", () => {
+  const income = D.parseText(["【券獲得】", "人格抽出チケット"].join("\n"));
+  assert.equal(income.records[0].tickets.length, 1);
+  assert.equal(income.records[0].ticketUses.length, 0);
+
+  const spent = D.parseText(["【券消費】", "人格抽出チケットx1消費"].join("\n"));
+  assert.equal(spent.records[0].tickets.length, 0);
+  assert.equal(spent.records[0].ticketUses.length, 1);
+  assert.equal(spent.records[0].ticketUses[0].targetName, "");
+  const plan = T.plan(spent, { resolve: baseResolve });
+  assert.ok(plan.actions.some((action) => action.type === "SPEND_TICKET"
+    && action.kind === "persona" && action.count === -1));
+  assert.equal(plan.actions.some((action) => action.type === "ADD_ROSTER"), false);
+});
+
+test("対象名がチケット表記より前にある保管済み選択券の記録を解釈する", () => {
+  const parsed = D.parseText(["【保管券使用】", "ホーネット：女王蜂※保管していた選択チケット"].join("\n"));
+  const use = parsed.records[0].ticketUses[0];
+  assert.equal(use.kind, "choice");
+  assert.equal(use.count, 1);
+  assert.equal(use.targetName, "ホーネット：女王蜂");
+});
