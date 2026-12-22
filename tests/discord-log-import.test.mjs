@@ -310,3 +310,25 @@ test("手動で指定したテーマパック券の対象名と枚数を収入�
   const result = plan.actions.find((action) => action.type === "ADD_RESULT");
   assert.equal(result.income.tickets.pack["本に成った者たちⅠ"], 2);
 });
+
+
+test("ガチャ券で人格名が抽出された履歴は、券種の通称よりDBの交換先を優先する", () => {
+  const redeemed = D.parseText([
+    "【ガチャ抽出】",
+    "抽出ガチャチケット×1「N 社中鎚の人格」"
+  ].join("\n"));
+  const use = redeemed.records[0].ticketUses[0];
+  assert.equal(use.targetName, "N 社中鎚");
+  const plan = T.plan(redeemed, { resolve: baseResolve, ownedPersonas: new Set(), ownedEgos: new Set() });
+  assert.ok(plan.actions.some((action) => action.type === "SPEND_TICKET"
+    && action.kind === "persona" && action.count === -1),
+    "交換先が人格DBに一致するので人格券の消費として扱う");
+  assert.ok(plan.actions.some((action) => action.type === "ADD_ROSTER"
+    && action.mode === "n" && String(action.no) === "60"));
+
+  const ticketOnly = D.parseText(["【ガチャ券だけ】", "抽出ガチャチケット×1"].join("\n"));
+  const gainPlan = T.plan(ticketOnly, { resolve: baseResolve });
+  const result = gainPlan.actions.find((action) => action.type === "ADD_RESULT");
+  assert.equal(result.income.tickets.ego, 1,
+    "交換先のない「ガチャ券」は従来の券種分類を維持する");
+});
