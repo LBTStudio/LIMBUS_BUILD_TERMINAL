@@ -1119,8 +1119,13 @@
           : Number(record.exchange?.shards || 0);
         const expectedFlow = income - recordSpendTotals[currency] + exchangeDelta;
         if (balanceAnchor[currency] !== null) {
-          if (!recordSpendReliable || !Number.isSafeInteger(expectedFlow)) balanceReliable[currency] = false;
-          else if (balanceReliable[currency]) balanceFlow[currency] += expectedFlow;
+          if (!recordSpendReliable || !Number.isSafeInteger(expectedFlow)) {
+            balanceReliable[currency] = false;
+          } else if (balanceReliable[currency]) {
+            const nextFlow = balanceFlow[currency] + expectedFlow;
+            if (!Number.isSafeInteger(nextFlow)) balanceReliable[currency] = false;
+            else balanceFlow[currency] = nextFlow;
+          }
         }
 
         const current = record.lastBalance?.[currency];
