@@ -177,7 +177,7 @@
       : ((text.match(/^(?:人格\s*)?抽出\s*(?:[x×]?\s*\d+)?/i) || [])[0] || "");
     const explicitKind = /(?:E\.?\s?G\.?\s?O|エゴ|イゴ)/i.test(descriptor) ? "ego"
       : /選択/.test(descriptor) ? "choice"
-      : /人格/.test(descriptor) ? "persona" : null;
+      : (/人格/.test(descriptor) || (aggregateUse && /(?:通常|特異)?人格/.test(text))) ? "persona" : null;
     return { kind: explicitKind, count, targetName: target, raw: source, sourceLine: source };
   }
 
