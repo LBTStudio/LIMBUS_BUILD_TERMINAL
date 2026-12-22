@@ -127,6 +127,7 @@
     if (!target && ticketEnd >= 0) {
       let tail = text.slice(ticketEnd);
       tail = tail.replace(/^\s*(?:[x×]\s*[+-]?\d[\d,]*|[+-]?\d[\d,]*\s*枚?)?\s*/, "");
+      tail = tail.replace(/^\s*[（(]\s*[+-]?\d[\d,]*\s*枚?\s*[）)]\s*/, "");
       tail = tail.replace(/^\s*[:：=→⇒\-–—]+\s*/, "");
       tail = tail.replace(/^\s*で\s*/, "");
       if (tail) {
@@ -195,20 +196,34 @@
   function ticketCountFromLine(text, defaultCount = 1) {
     const source = toHalf(text);
     const match = source.match(/[x×]\s*([+-]?[\d.,]+)/i)
-      || source.match(/チケ(?:ット)?\s*([+-]?[\d.,]*)\s*枚?/i)
-      || source.match(/抽出\s*([+-]?[\d.,]+)\s*[:：→⇒]/i);
-    if (!match || !match[1]) return { count: defaultCount, error: null };
-    const token = String(match[1]).trim();
-    if (!/^\+?(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(token)) {
-      return { count: 0, error: "チケット枚数の桁区切りが不正か、正の整数ではありません" };
+      || source.match(/チケ(?:ット)?\s*(?:[（(]\s*([+-]?[\d.,]+)\s*枚?\s*[）)]|([+-]?[\d.,]*)\s*枚?)/i)
+      || source.match(/抽出\s*([+-]?[\d.,]+)\s*[:：→⇒]/i)
+      || source.match(/チケ(?:ット)?\s*([一二三四五六七八九十]+)\s*枚/i);
+    if (!match) return { count: defaultCount, error: null };
+    const token = String(match[1] || match[2] || match[3] || "").trim();
+    if (!token) return { count: defaultCount, error: null };
+    const kanjiDigits = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
+    let count = null;
+    if (/^[一二三四五六七八九十]+$/.test(token)) {
+      const ten = token.indexOf("十");
+      if (ten >= 0) {
+        const left = token.slice(0, ten);
+        const right = token.slice(ten + 1);
+        count = (left ? kanjiDigits[left] : 1) * 10 + (right ? kanjiDigits[right] : 0);
+      } else {
+        count = kanjiDigits[token] ?? null;
+      }
+    } else {
+      if (!/^\+?(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(token)) {
+        return { count: 0, error: "チケット枚数の桁区切りが不正か、正の整数ではありません" };
+      }
+      count = Number(token.replace(/[+,]/g, ""));
     }
-    const count = Number(token.replace(/[+,]/g, ""));
     if (!Number.isSafeInteger(count) || count < 0) {
       return { count: 0, error: "チケット枚数が安全整数の範囲外です" };
     }
     return { count, error: null };
   }
-
   function personaAssetKinds(hit) {
     return ((hit && hit.kinds) || []).filter((kind) =>
       kind && kind.kind === "persona" && kind.no !== undefined &&
