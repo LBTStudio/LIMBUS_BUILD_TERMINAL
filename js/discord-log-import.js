@@ -196,11 +196,10 @@
   function ticketCountFromLine(text, defaultCount = 1) {
     const source = toHalf(text);
     const match = source.match(/[x×]\s*([+-]?[\d.,]+)/i)
-      || source.match(/チケ(?:ット)?\s*(?:[（(]\s*([+-]?[\d.,]+)\s*枚?\s*[）)]|([+-]?[\d.,]*)\s*枚?)/i)
-      || source.match(/抽出\s*([+-]?[\d.,]+)\s*[:：→⇒]/i)
-      || source.match(/チケ(?:ット)?\s*([一二三四五六七八九十]+)\s*枚/i);
+      || source.match(/チケ(?:ット)?\s*(?:[（(]\s*([+-]?[\d.,]+)\s*枚?\s*[）)]|([+-]?[\d.,]*)\s*枚?|([一二三四五六七八九十]+)\s*枚)/i)
+      || source.match(/抽出\s*([+-]?[\d.,]+)\s*[:：→⇒]/i);
     if (!match) return { count: defaultCount, error: null };
-    const token = String(match[1] || match[2] || match[3] || "").trim();
+    const token = String(match[1] || match[2] || match[3] || match[4] || "").trim();
     if (!token) return { count: defaultCount, error: null };
     const kanjiDigits = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
     let count = null;
