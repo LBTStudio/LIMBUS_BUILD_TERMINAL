@@ -245,6 +245,36 @@
       return true;
     }
 
+    /* テーマパック券は人格/E.G.Oとは別の所持枠。括弧内は交換先でなくパック名。 */
+    if (/パックチケット/.test(t)) {
+      const packMatch = t.match(/[「『"]([^」』"]+)[」』"]/);
+      const parsedCount = ticketCountFromLine(t, 1);
+      if (parsedCount.error) {
+        current.notes.push(raw);
+        current.ticketUses.push({ error: parsedCount.error, raw, sourceLine: raw });
+      } else {
+        current.tickets.push({
+          kind: "pack", pack: packMatch ? packMatch[1].trim() : "",
+          count: parsedCount.count, raw, sourceLine: raw
+        });
+      }
+      return true;
+    }
+
+    /* 条件・選択肢の説明を「チケット使用」と誤解しない。 */
+    if (/チケ(?:ット)?/.test(t)
+      && /(?:\\bor\\b|または|又は|どちらか|優先着用権)/i.test(t)
+      && !/[x×]\\s*\\d|チケ(?:ット)?\\s*\\d+\\s*枚/.test(t)) {
+      current.notes.push(raw);
+      return true;
+    }
+    /* 複数対象の一括獲得を示す注記。個別の消費枚数・対象は推測しない。 */
+    if (/チケ(?:ット)?で/.test(t) && /(?:特異人格|特殊人格|全て|すべて|複数)/.test(t)
+      && !/[x×]\\s*\\d|チケ(?:ット)?\\s*\\d+\\s*枚/.test(t)) {
+      current.notes.push(raw);
+      return true;
+    }
+
     /* 「貯めてた選択チケで、複数の選択結果を並べた」ように、消費枚数と対象が
        一対一でない叙述は券の収入にも消費にもせず、注記として残す。 */
     if (/チケ(?:ット)?で[、,，]/.test(t)) {
