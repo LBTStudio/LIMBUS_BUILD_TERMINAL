@@ -380,3 +380,16 @@ test("選択肢や汎用所持条件の説明文をチケット消費に変換�
   assert.equal(record.ticketUses.length, 0);
   assert.equal(record.notes.length, 2);
 });
+
+
+test("条件付きチケット報酬は条件達成が記録されるまで所持数へ加算しない", () => {
+  const parsed = D.parseText([
+    "【条件付き報酬】",
+    "1Tキルボーナス（達成してたら）：人格抽出チケットx1",
+    "※もし人格フルコンプの場合はEGOチケ"
+  ].join("\n"));
+  const record = parsed.records[0];
+  assert.equal(record.tickets.length, 0);
+  assert.equal(record.ticketUses.length, 0);
+  assert.equal(record.notes.length, 2);
+});
