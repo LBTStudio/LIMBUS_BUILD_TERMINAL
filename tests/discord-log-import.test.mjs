@@ -432,3 +432,18 @@ test("対象名がチケット表記より前にある保管済み選択券の�
   assert.equal(use.count, 1);
   assert.equal(use.targetName, "ホーネット：女王蜂");
 });
+
+
+test("チケット枚数は括弧書き・漢数字・全角数字の表記ゆれを吸収する", () => {
+  const cases = [
+    ["人格抽出チケット(2枚)", 2],
+    ["人格チケ一枚", 1],
+    ["人格抽出チケット１枚", 1],
+    ["人格抽出チケット（十一枚）", 11]
+  ];
+  for (const [line, expected] of cases) {
+    const parsed = D.parseText(["【枚数ゆれ】", line].join("\n"));
+    assert.equal(parsed.records[0].tickets[0]?.count, expected, line);
+    assert.equal(parsed.records[0].ticketUses.length, 0, line + " は獲得表記");
+  }
+});
