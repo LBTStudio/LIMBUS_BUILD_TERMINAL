@@ -171,11 +171,13 @@
       return { error: parsedCount.error, raw: source, targetName: target };
     }
 
-    /* 「ガチャ」は券の通称に留まる場合がある。交換先がDBで分かるなら、
-       対象の種別を優先する。券種を明示するE.G.O/人格/選択だけをここで固定。 */
-    const explicitKind = /(?:E\.?\s?G\.?\s?O|エゴ|イゴ)/i.test(text) ? "ego"
-      : /選択/.test(text) ? "choice"
-      : /人格/.test(text) ? "persona" : null;
+    /* 券種は抽出元の表記だけから読む。交換先の名称に「E.G.O」や「人格」が
+       含まれても券種の証拠にはしない（DB照合で対象種別を判定する）。 */
+    const descriptor = ticketMatch ? text.slice(0, ticketEnd)
+      : ((text.match(/^(?:人格\s*)?抽出\s*(?:[x×]?\s*\d+)?/i) || [])[0] || "");
+    const explicitKind = /(?:E\.?\s?G\.?\s?O|エゴ|イゴ)/i.test(descriptor) ? "ego"
+      : /選択/.test(descriptor) ? "choice"
+      : /人格/.test(descriptor) ? "persona" : null;
     return { kind: explicitKind, count, targetName: target, raw: source, sourceLine: source };
   }
 
