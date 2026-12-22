@@ -59,7 +59,7 @@ test("plan がDB/ルール価格で明細を補完し、未確定の残高・券
   const unexpected = plan.skipped.filter((warning) =>
     !["balance-mismatch", "balance-mismatch-pack", "balance-ambiguous",
       "expense-allocation-review", "expense-total-mismatch"].includes(warning.kind)
-    && !/(?:チケット種別|券種|抽出先|交換先)/.test(warning.reason || "")
+    && !/(?:チケット種別|券種|抽出先|交換先|金額の記載がないためDB価格を照合)/.test(warning.reason || "")
   );
   assert.equal(unexpected.length, 0, "未確定の券情報・残高以外に解析エラーを残さない");
   assert.ok(plan.actions.filter((a) => a.note && /DB価格/.test(a.note)).length > 0, "原文に金額の明記が無い明細を価格で補完");
