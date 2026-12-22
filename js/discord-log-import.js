@@ -901,7 +901,7 @@
 
         if (!resolvedKind) {
           const options = typeof opts.suggestPersona === "function"
-            ? (opts.suggestPersona(source) || []).filter((item) => item && item.kind === "persona" && item.name)
+            ? (opts.suggestPersona(source) || []).filter((item) => item && ["persona", "ego"].includes(item.kind) && item.name)
                 .filter((item, index, all) => all.findIndex((other) => other.name === item.name) === index).slice(0, 6)
             : [];
           identities.push({
@@ -1043,7 +1043,7 @@
         }
         if (!hit && typeof opts.suggestPersona === "function") {
           const options = (opts.suggestPersona(source) || [])
-            .filter((item) => item && item.kind === "persona" && item.name)
+            .filter((item) => item && ["persona", "ego"].includes(item.kind) && item.name)
             .filter((item, index, all) => all.findIndex((other) => other.name === item.name) === index)
             .slice(0, 6);
           if (options.length) {
