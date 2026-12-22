@@ -1045,7 +1045,21 @@
   function ticketIncome(tickets) {
     const out = { persona: 0, ego: 0, choice: 0, pack: {} };
     for (const t of tickets || []) {
-      if (t.kind === "persona" || t.kind === "ego" || t.kind === "choice") out[t.kind] += t.count || 0;
+      const count = Number(t?.count);
+      if (!Number.isSafeInteger(count) || count < 0) continue;
+      if (t.kind === "persona" || t.kind === "ego" || t.kind === "choice") {
+        const next = out[t.kind] + count;
+        if (Number.isSafeInteger(next)) out[t.kind] = next;
+      } else if (t.kind === "pack" && String(t.pack || "").trim()) {
+        const pack = String(t.pack).trim();
+        const current = Object.prototype.hasOwnProperty.call(out.pack, pack) ? out.pack[pack] : 0;
+        const next = current + count;
+        if (Number.isSafeInteger(next)) {
+          Object.defineProperty(out.pack, pack, {
+            value: next, enumerable: true, configurable: true, writable: true
+          });
+        }
+      }
     }
     return out;
   }
