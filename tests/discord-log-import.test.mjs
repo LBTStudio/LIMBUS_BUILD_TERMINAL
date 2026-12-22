@@ -332,3 +332,22 @@ test("ガチャ券で人格名が抽出された履歴は、券種の通称よ�
   assert.equal(result.income.tickets.ego, 1,
     "交換先のない「ガチャ券」は従来の券種分類を維持する");
 });
+
+
+test("抽出チケットを複数枚まとめて使用した記録は消費枚数だけ保持する", () => {
+  const parsed = D.parseText([
+    "【抽出集計】",
+    "抽出チケット38枚数を使用し、35の通常人格を抽出。"
+  ].join("\n"));
+  const ticketUse = parsed.records[0].ticketUses[0];
+  assert.equal(parsed.records[0].tickets.length, 0);
+  assert.equal(ticketUse.kind, "persona");
+  assert.equal(ticketUse.count, 38);
+  assert.equal(ticketUse.targetName, "", "個別の交換先を推測しない");
+
+  const plan = T.plan(parsed, { resolve: baseResolve });
+  assert.ok(plan.actions.some((action) => action.type === "SPEND_TICKET"
+    && action.kind === "persona" && action.count === -38), "確認できた券消費枚数を記録");
+  assert.equal(plan.actions.some((action) => action.type === "ADD_ROSTER"), false,
+    "個別の取得人格名が無いため所持追加しない");
+});
