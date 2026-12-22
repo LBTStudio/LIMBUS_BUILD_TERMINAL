@@ -168,6 +168,7 @@
        券の消費枚数だけを記録し、交換先の個別人格を捏造しない。 */
     const aggregateUse = /チケ(?:ット)?[^。\n]{0,24}\d[\d,]*\s*枚数?\s*(?:を)?\s*(?:使用|消費)[^。\n]{0,40}(?:抽出|獲得)/i.test(text);
     if (aggregateUse) target = "";
+    if (/^(?:を|に)?(?:使用|消費)(?:し|する|した|済み|しました)?$/i.test(target)) target = "";
     if (target && (/(?:使用|消費|使い切)/.test(target) && /(?:枚数|通常人格を抽出|複数|全員)/.test(target))) target = "";
 
     if (target && (target.length < 2 || /^(?:1枚|\d+枚|なし|未使用|使用済み)$/i.test(target))) return null;
