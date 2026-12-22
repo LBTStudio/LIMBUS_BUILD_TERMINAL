@@ -196,7 +196,7 @@
   function ticketCountFromLine(text, defaultCount = 1) {
     const source = toHalf(text);
     const match = source.match(/[x×]\s*([+-]?[\d.,]+)/i)
-      || source.match(/チケ(?:ット)?\s*(?:[（(]\s*([+-]?[\d.,]+)\s*枚?\s*[）)]|([+-]?[\d.,]*)\s*枚?|([一二三四五六七八九十]+)\s*枚)/i)
+      || source.match(/チケ(?:ット)?\s*(?:[（(]\s*([+-]?[\d.,]+)\s*枚?\s*[）)]|([+-]?[\d.,]+)\s*枚?|([一二三四五六七八九十]+)\s*枚)/i)
       || source.match(/抽出\s*([+-]?[\d.,]+)\s*[:：→⇒]/i);
     if (!match) return { count: defaultCount, error: null };
     const token = String(match[1] || match[2] || match[3] || match[4] || "").trim();
