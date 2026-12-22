@@ -287,3 +287,26 @@ test("券種と枚数が明記され交換先だけ不明な場合、券消費�
   assert.ok(plan.skipped.some((warning) => /所持追加は保留/.test(warning.reason || "")),
     "交換先だけが未解決であることを警告");
 });
+
+
+test("種別不明のチケット収入はプレビューで選んだ分類を反映する", () => {
+  const parsed = D.parseText(["【手動分類】", "抽出チケットx1"].join("\n"));
+  const ticket = parsed.records[0].tickets[0];
+  const key = D.ticketResolutionKey(0, ticket);
+  const plan = T.plan(parsed, { resolve: baseResolve, ticketResolved: { [key]: { kind: "persona" } } });
+  const result = plan.actions.find((action) => action.type === "ADD_RESULT");
+  assert.equal(result.income.tickets.persona, 1);
+  assert.equal(plan.skipped.some((warning) => /種別・対象パック名/.test(warning.reason || "")), false);
+});
+
+test("手動で指定したテーマパック券の対象名と枚数を収入へ保持する", () => {
+  const parsed = D.parseText(["【パック券】", "テーマパック抽出チケットx2"].join("\n"));
+  const ticket = parsed.records[0].tickets[0];
+  const key = D.ticketResolutionKey(0, ticket);
+  const plan = T.plan(parsed, {
+    resolve: baseResolve,
+    ticketResolved: { [key]: { kind: "pack", pack: "本に成った者たちⅠ" } }
+  });
+  const result = plan.actions.find((action) => action.type === "ADD_RESULT");
+  assert.equal(result.income.tickets.pack["本に成った者たちⅠ"], 2);
+});
