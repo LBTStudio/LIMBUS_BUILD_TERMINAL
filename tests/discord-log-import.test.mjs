@@ -189,3 +189,45 @@ test("交換先のない人格抽出チケットは獲得在庫として維持�
   assert.equal(result.income.tickets.persona, 1);
   assert.equal(plan.actions.some((action) => action.type === "SPEND_TICKET"), false);
 });
+
+
+test("前後の現在残高・収入・支出が揃った区間だけLP差分を検証する", () => {
+  const matching = D.parseText([
+    "【開始】",
+    "100LP：現在100LP",
+    "【次】",
+    "20LP：現在70LP",
+    "・支出",
+    "名称不明の購入50LP"
+  ].join("\\n"));
+  const ok = T.plan(matching, { resolve: baseResolve });
+  assert.equal(ok.skipped.filter((item) => item.kind === "balance-mismatch").length, 0,
+    "100 → 70 は +20 -50 = -30 と一致する");
+
+  const mismatch = D.parseText([
+    "【開始】",
+    "100LP：現在100LP",
+    "【次】",
+    "20LP：現在80LP",
+    "・支出",
+    "名称不明の購入50LP"
+  ].join("\\n"));
+  const review = T.plan(mismatch, { resolve: baseResolve });
+  const warning = review.skipped.find((item) => item.kind === "balance-mismatch" && item.currency === "lp");
+  assert.ok(warning, "実残高 -20 と計算収支 -30 の差を検出する");
+  assert.match(warning.reason, /実残高 \-20、収入・支出計算 \-30/);
+});
+
+test("残高の片側欠落や未確定支出を挟む区間は、残高ミスとして誤警告しない", () => {
+  const parsed = D.parseText([
+    "【開始】",
+    "100LP：現在100LP",
+    "【不明支出】",
+    "名称不明の支出",
+    "【次】",
+    "20LP：現在70LP"
+  ].join("\\n"));
+  const plan = T.plan(parsed, { resolve: baseResolve });
+  assert.equal(plan.skipped.filter((item) => item.kind === "balance-mismatch").length, 0,
+    "費用不明の区間は検証を保留し、LPの誤警告を出さない");
+});
