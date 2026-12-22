@@ -165,7 +165,9 @@
       return { error: parsedCount.error, raw: source, targetName: target };
     }
 
-    const explicitKind = /(?:E\.?\s?G\.?\s?O|エゴ|イゴ|ガチャ)/i.test(text) ? "ego"
+    /* 「ガチャ」は券の通称に留まる場合がある。交換先がDBで分かるなら、
+       対象の種別を優先する。券種を明示するE.G.O/人格/選択だけをここで固定。 */
+    const explicitKind = /(?:E\.?\s?G\.?\s?O|エゴ|イゴ)/i.test(text) ? "ego"
       : /選択/.test(text) ? "choice"
       : /人格/.test(text) ? "persona" : null;
     return { kind: explicitKind, count, targetName: target, raw: source, sourceLine: source };
