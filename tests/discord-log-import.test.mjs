@@ -272,3 +272,18 @@ test("チケット枚数の不正なカンマや小数を切り詰めて計上�
     assert.ok(record.ticketUses.some((ticket) => ticket.error), line + " を要確認にする");
   }
 });
+
+
+test("券種と枚数が明記され交換先だけ不明な場合、券消費は保持して所持追加だけ保留", () => {
+  const parsed = D.parseText([
+    "【不明な交換先】",
+    "人格抽出チケットx1：DBに存在しない人格"
+  ].join("\n"));
+  const plan = T.plan(parsed, { resolve: () => null });
+  assert.ok(plan.actions.some((action) => action.type === "SPEND_TICKET"
+    && action.kind === "persona" && action.count === -1), "確定した券消費は保持");
+  assert.equal(plan.actions.some((action) => action.type === "ADD_ROSTER"), false,
+    "DB照合できない人格を所持へ追加しない");
+  assert.ok(plan.skipped.some((warning) => /所持追加は保留/.test(warning.reason || "")),
+    "交換先だけが未解決であることを警告");
+});
