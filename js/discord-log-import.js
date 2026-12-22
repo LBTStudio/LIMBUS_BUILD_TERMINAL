@@ -810,6 +810,7 @@
         }
         const source = String(ticket.targetName || "").trim();
         const key = ticketResolutionKey(recordIndex, ticket);
+        const identityKey = String(recordIndex) + ":ticket:" + String(ticketIndex);
         const override = opts.ticketResolved?.[key];
         const selectedTicketKind = String(override?.kind || ticket.kind || "");
         const count = Number(ticket.count);
@@ -826,7 +827,8 @@
             });
           }
           return;
-        }        const overrideName = opts.identityResolved?.[identityKey];
+        }
+        const overrideName = opts.identityResolved?.[identityKey];
         const hit = resolveAsset(overrideName || source);
         const personas = personaAssetKinds(hit);
         const egos = egoAssetKinds(hit);
