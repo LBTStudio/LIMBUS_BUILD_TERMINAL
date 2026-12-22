@@ -157,7 +157,13 @@
       .replace(/[。．\s]+$/, "")
       .trim();
 
-    if (!target || target.length < 2 || /^(?:1枚|\d+枚|なし|未使用|使用済み)$/i.test(target)) return null;
+    /* 「抽出チケット38枚数を使用し、35の通常人格を抽出」のような集計記録は
+       券の消費枚数だけを記録し、交換先の個別人格を捏造しない。 */
+    const aggregateUse = /チケ(?:ット)?[^。\n]{0,24}\d[\d,]*\s*枚数?\s*(?:を)?\s*(?:使用|消費)[^。\n]{0,40}(?:抽出|獲得)/i.test(text);
+    if (aggregateUse) target = "";
+    if (target && (/(?:使用|消費|使い切)/.test(target) && /(?:枚数|通常人格を抽出|複数|全員)/.test(target))) target = "";
+
+    if (target && (target.length < 2 || /^(?:1枚|\d+枚|なし|未使用|使用済み)$/i.test(target))) return null;
 
     const parsedCount = ticketCountFromLine(text, 1);
     const count = parsedCount.count;
@@ -256,7 +262,8 @@
           current.notes.push(redemption.raw);
         } else if (redemption.count > 0) {
           current.ticketUses.push(redemption);
-          current.gains.push(redemption.targetName);
+          if (redemption.targetName) current.gains.push(redemption.targetName);
+          else current.notes.push(redemption.raw);
         }
         return true;
       }
@@ -803,13 +810,23 @@
         }
         const source = String(ticket.targetName || "").trim();
         const key = ticketResolutionKey(recordIndex, ticket);
-        const identityKey = String(recordIndex) + ":ticket:" + String(ticketIndex);
         const override = opts.ticketResolved?.[key];
         const selectedTicketKind = String(override?.kind || ticket.kind || "");
         const count = Number(ticket.count);
         const canSpendTicket = ["persona", "ego", "choice"].includes(selectedTicketKind)
           && Number.isSafeInteger(count) && count > 0;
-        const overrideName = opts.identityResolved?.[identityKey];
+        if (!source) {
+          if (canSpendTicket) {
+            actions.push({ type: "SPEND_TICKET", kind: selectedTicketKind, count: -count, ref: { kind: "textImportTicketUse" } });
+            ticketUseResolutions[key] = { kind: selectedTicketKind, targetName: "", targetKind: null };
+          } else {
+            skipped.push({
+              text: ticket.raw || "抽出チケット",
+              reason: "交換先が記載されていないチケット消費は、券種が確定するまで残数へ反映していません"
+            });
+          }
+          return;
+        }        const overrideName = opts.identityResolved?.[identityKey];
         const hit = resolveAsset(overrideName || source);
         const personas = personaAssetKinds(hit);
         const egos = egoAssetKinds(hit);
