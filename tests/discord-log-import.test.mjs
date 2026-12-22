@@ -102,7 +102,7 @@ test("黒獣筆頭3件の所属は原文通り全候補を保持する", () => {
 
 
 test("チケット＋交換先はチケット収入ではなく、券の消費とDB所持獲得に分ける", () => {
-  const parsed = T.parseText([
+  const parsed = D.parseText([
     "【抽出ログ】",
     "90LP：現在100LP",
     "29欠片：現在39欠片",
@@ -130,7 +130,7 @@ test("チケット＋交換先はチケット収入ではなく、券の消費�
 });
 
 test("全角枚数・省略表記「抽出チケット１：名前」を意味として解釈する", () => {
-  const parsed = T.parseText([
+  const parsed = D.parseText([
     "【表記ゆれ】",
     "人格抽出チケット１：シュエ家私兵の人格",
     "抽出1：LCE E.G.O:提灯の人格"
@@ -145,7 +145,7 @@ test("全角枚数・省略表記「抽出チケット１：名前」を意味�
 });
 
 test("DB一致で券種が無修飾でも人格券へ帰属し、UI用解決情報を返す", () => {
-  const parsed = T.parseText([
+  const parsed = D.parseText([
     "【DB帰属】",
     "抽出チケット1：シュエ家私兵"
   ].join("\\n"));
@@ -161,7 +161,7 @@ test("DB一致で券種が無修飾でも人格券へ帰属し、UI用解決情�
 });
 
 test("E.G.O名をDBで解決した抽出はE.G.O券消費とE.G.O所持追加にする", () => {
-  const parsed = T.parseText([
+  const parsed = D.parseText([
     "【E.G.O抽出】",
     "抽出1：LCE E.G.O:提灯の人格"
   ].join("\\n"));
@@ -178,7 +178,7 @@ test("E.G.O名をDBで解決した抽出はE.G.O券消費とE.G.O所持追加に
 });
 
 test("交換先のない人格抽出チケットは獲得在庫として維持し、消費しない", () => {
-  const parsed = T.parseText([
+  const parsed = D.parseText([
     "【券のみ】",
     "人格抽出チケット"
   ].join("\\n"));
