@@ -53,11 +53,16 @@ test("本番 parseText が Discord 形式を専用モジュールへ委譲する
   assert.equal(out.skipped.length, 0);
 });
 
-test("plan が要確認0件・DB/ルール価格で明細を補完する", () => {
+test("plan がDB/ルール価格で明細を補完し、未確定の残高・券情報はレビューへ残す", () => {
   const parsed = T.parseText(FIXTURE);
   const plan = T.plan(parsed, { resolve: baseResolve });
-  assert.equal(plan.skipped.length, 0, "要確認（未分類）が残らない");
-  assert.ok(plan.actions.filter((a) => a.note && /DB価格/.test(a.note)).length > 0, "原文に金額が無い明細を価格で補完");
+  const unexpected = plan.skipped.filter((warning) =>
+    !["balance-mismatch", "balance-mismatch-pack", "balance-ambiguous",
+      "expense-allocation-review", "expense-total-mismatch"].includes(warning.kind)
+    && !/チケット種別・対象パック名または枚数が未確定/.test(warning.reason || "")
+  );
+  assert.equal(unexpected.length, 0, "未確定事項以外に解析エラーを残さない");
+  assert.ok(plan.actions.filter((a) => a.note && /DB価格/.test(a.note)).length > 0, "原文に金額の明記が無い明細を価格で補完");
   assert.ok(plan.actions.some((a) => a.type === "ADD_RESULT"));
   assert.ok(plan.actions.some((a) => a.type === "ADD_ENTRY"));
 });
@@ -350,4 +355,28 @@ test("抽出チケットを複数枚まとめて使用した記録は消費枚�
     && action.kind === "persona" && action.count === -38), "確認できた券消費枚数を記録");
   assert.equal(plan.actions.some((action) => action.type === "ADD_ROSTER"), false,
     "個別の取得人格名が無いため所持追加しない");
+});
+
+
+test("DB名付きテーマパック券は交換先ではなくパック券収入にする", () => {
+  const parsed = D.parseText(["【パック報酬】", "テーマパックチケット 『断ち切れない』"].join("\n"));
+  const ticket = parsed.records[0].tickets[0];
+  assert.equal(ticket.kind, "pack");
+  assert.equal(ticket.pack, "断ち切れない");
+  const plan = T.plan(parsed, { resolve: baseResolve });
+  const result = plan.actions.find((action) => action.type === "ADD_RESULT");
+  assert.equal(result.income.tickets.pack["断ち切れない"], 1);
+  assert.equal(plan.actions.some((action) => action.type === "SPEND_TICKET"), false);
+});
+
+test("選択肢や汎用所持条件の説明文をチケット消費に変換しない", () => {
+  const parsed = D.parseText([
+    "【説明文】",
+    "選択式抽出チケットor人格優先着用権",
+    "人格チケット1とガチャチケで特異人格は全て獲得しています"
+  ].join("\n"));
+  const record = parsed.records[0];
+  assert.equal(record.tickets.length, 0);
+  assert.equal(record.ticketUses.length, 0);
+  assert.equal(record.notes.length, 2);
 });
