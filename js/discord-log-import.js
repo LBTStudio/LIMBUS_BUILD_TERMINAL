@@ -148,6 +148,13 @@
         if (drawNoCount) target = drawNoCount[1].trim();
       }
     }
+    /* 「ホーネット：女王蜂※保管していた選択チケット」のように対象名を先に書く形。
+       報酬タイトルや条件文を誤って対象にしないよう、明示的な保管・使用語があるときだけ採る。 */
+    if (!target && ticketMatch && ticketMatch.index > 0
+      && /(?:保管していた|貯めてた|貯めていた|使用した|使った|消費した)/.test(text)) {
+      const prefix = text.slice(0, ticketMatch.index).split(/[※*]/)[0].trim();
+      if (prefix.length >= 2) target = prefix;
+    }
 
     target = String(target || "")
       .replace(/^[「『"]\s*/, "")
@@ -164,6 +171,9 @@
     if (target && (/(?:使用|消費|使い切)/.test(target) && /(?:枚数|通常人格を抽出|複数|全員)/.test(target))) target = "";
 
     if (target && (target.length < 2 || /^(?:1枚|\d+枚|なし|未使用|使用済み)$/i.test(target))) return null;
+    /* 券名だけなら獲得。消費語があり対象名が無い場合だけ、対象なしの使用記録にする。 */
+    const explicitUseWithoutTarget = !target && /(?:使用|消費|使い切)/.test(text);
+    if (!target && !aggregateUse && !explicitUseWithoutTarget) return null;
 
     const parsedCount = ticketCountFromLine(text, 1);
     const count = parsedCount.count;
