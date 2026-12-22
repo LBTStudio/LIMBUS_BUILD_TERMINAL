@@ -107,7 +107,7 @@ test("チケット＋交換先はチケット収入ではなく、券の消費�
     "90LP：現在100LP",
     "29欠片：現在39欠片",
     "抽出チケットx1：シュエ家私兵の人格"
-  ].join("\\n"));
+  ].join("\n"));
   assert.equal(parsed.records.length, 1);
   const record = parsed.records[0];
   assert.equal(record.tickets.length, 0, "交換済みチケットを獲得在庫にしない");
@@ -134,7 +134,7 @@ test("全角枚数・省略表記「抽出チケット１：名前」を意味�
     "【表記ゆれ】",
     "人格抽出チケット１：シュエ家私兵の人格",
     "抽出1：LCE E.G.O:提灯の人格"
-  ].join("\\n"));
+  ].join("\n"));
   assert.equal(parsed.records.length, 1);
   assert.deepEqual(parsed.records[0].ticketUses.map((ticket) => [
     ticket.kind, ticket.count, ticket.targetName
@@ -148,7 +148,7 @@ test("DB一致で券種が無修飾でも人格券へ帰属し、UI用解決情�
   const parsed = D.parseText([
     "【DB帰属】",
     "抽出チケット1：シュエ家私兵"
-  ].join("\\n"));
+  ].join("\n"));
   const plan = T.plan(parsed, {
     resolve: baseResolve,
     ownedPersonas: new Set(),
@@ -164,7 +164,7 @@ test("E.G.O名をDBで解決した抽出はE.G.O券消費とE.G.O所持追加に
   const parsed = D.parseText([
     "【E.G.O抽出】",
     "抽出1：LCE E.G.O:提灯の人格"
-  ].join("\\n"));
+  ].join("\n"));
   const egoHit = { name: "提灯：妖精提灯", kinds: [{ kind: "ego", rank: "HE", no: 55 }] };
   const plan = T.plan(parsed, {
     resolve: (name) => name === "LCE E.G.O:提灯" ? egoHit : null,
@@ -181,7 +181,7 @@ test("交換先のない人格抽出チケットは獲得在庫として維持�
   const parsed = D.parseText([
     "【券のみ】",
     "人格抽出チケット"
-  ].join("\\n"));
+  ].join("\n"));
   assert.equal(parsed.records[0].tickets.length, 1);
   assert.equal(parsed.records[0].ticketUses.length, 0);
   const plan = T.plan(parsed, { resolve: baseResolve });
@@ -199,7 +199,7 @@ test("前後の現在残高・収入・支出が揃った区間だけLP差分を
     "20LP：現在70LP",
     "・支出",
     "名称不明の購入50LP"
-  ].join("\\n"));
+  ].join("\n"));
   const ok = T.plan(matching, { resolve: baseResolve });
   assert.equal(ok.skipped.filter((item) => item.kind === "balance-mismatch").length, 0,
     "100 → 70 は +20 -50 = -30 と一致する");
@@ -211,7 +211,7 @@ test("前後の現在残高・収入・支出が揃った区間だけLP差分を
     "20LP：現在80LP",
     "・支出",
     "名称不明の購入50LP"
-  ].join("\\n"));
+  ].join("\n"));
   const review = T.plan(mismatch, { resolve: baseResolve });
   const warning = review.skipped.find((item) => item.kind === "balance-mismatch" && item.currency === "lp");
   assert.ok(warning, "実残高 -20 と計算収支 -30 の差を検出する");
@@ -226,7 +226,7 @@ test("残高の片側欠落や未確定支出を挟む区間は、残高ミス�
     "名称不明の支出",
     "【次】",
     "20LP：現在70LP"
-  ].join("\\n"));
+  ].join("\n"));
   const plan = T.plan(parsed, { resolve: baseResolve });
   assert.equal(plan.skipped.filter((item) => item.kind === "balance-mismatch").length, 0,
     "費用不明の区間は検証を保留し、LPの誤警告を出さない");
@@ -237,7 +237,7 @@ test("チケット行ではない獲得名もDBへ直接照合して所持へ帰
   const parsed = D.parseText([
     "【直接獲得】",
     "北部ヂェーヴィチ協会 4 課フィクサー"
-  ].join("\\n"));
+  ].join("\n"));
   const plan = T.plan(parsed, {
     resolve: baseResolve,
     ownedPersonas: new Set(),
@@ -253,7 +253,7 @@ test("複数対象を列挙した「選択チケで」は枚数を推測せず�
   const parsed = D.parseText([
     "【選択券メモ】",
     "貯めてた選択チケで、殺害救済：首吊り風船　彼方の欠片：宇宙の欠片　提灯：妖精提灯"
-  ].join("\\n"));
+  ].join("\n"));
   const record = parsed.records[0];
   assert.equal(record.tickets.length, 0);
   assert.equal(record.ticketUses.length, 0);
@@ -266,7 +266,7 @@ test("チケット枚数の不正なカンマや小数を切り詰めて計上�
     "人格抽出チケット×1,20",
     "抽出チケット×2.5：シュエ家私兵の人格"
   ]) {
-    const parsed = D.parseText(["【枚数不正】", line].join("\\n"));
+    const parsed = D.parseText(["【枚数不正】", line].join("\n"));
     const record = parsed.records[0];
     assert.equal(record.tickets.length, 0, line + " を券の収入へ計上しない");
     assert.ok(record.ticketUses.some((ticket) => ticket.error), line + " を要確認にする");
