@@ -5815,7 +5815,7 @@ const textPlan = React.useMemo(() => {
     const suggestPersona = (line) => {
       try {
         return (window.LBT_fuzzyNameCandidatesAcross?.(window.DB, line, 6) || [])
-          .filter((candidate) => candidate?.kind === "persona");
+          .filter((candidate) => candidate && ["persona", "ego"].includes(candidate.kind));
       } catch (_) { return []; }
     };
     return api.plan(parsedText, {
@@ -7525,7 +7525,7 @@ h(Card, { className: "ledger-card" },
                               setTextIdentityResolved((previous) => ({ ...previous, [candidate.key]: option.name }));
                               setTextIdentityExcluded((previous) => { const next = new Set(previous); next.delete(candidate.key); return next; });
                             }
-                          }, h("span", { className: "chip-candidate-kind" }, "人格"), option.name)))
+                          }, h("span", { className: "chip-candidate-kind" }, option.kind === "ego" ? "E.G.O" : "人格"), option.name)))
                         : h("span", { className: "ledger-note" }, "DB一致なし。自動追加はしません。")
                     )
               );
