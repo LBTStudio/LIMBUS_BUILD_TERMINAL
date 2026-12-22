@@ -21,7 +21,7 @@
 "use strict";
 
 /* ==== GENERATED (tools/sync-asset-versions.mjs) ==== */
-const CACHE_NAME = "lbt-016c560f";
+const CACHE_NAME = "lbt-cf3b8d4b";
 const PRECACHE_URLS = [
   "index.html",
   "share.html",
@@ -72,7 +72,7 @@ const PRECACHE_URLS = [
   "js/accounts-ui.js?v=59d5c3b6",
   "js/cloud-backup.js?v=f602a4da",
   "js/core.js?v=6e4a5ff5",
-  "js/discord-log-import.js?v=3ddaa5d1",
+  "js/discord-log-import.js?v=4cd8085a",
   "js/ego-slot-forms.js?v=85aa4887",
   "js/gacha-identity.js?v=25e8fdfa",
   "js/gacha-proof.js?v=516f754a",
