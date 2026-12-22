@@ -117,7 +117,7 @@
   function ticketRedemptionOf(line) {
     const source = String(line || "").trim();
     const text = toHalf(source);
-    if (!/(?:チケ(?:ット)?|抽出\s*[x×]?\s*\d)/i.test(text)) return null;
+    if (!/(?:チケ(?:ット)?|(?:人格\s*)?抽出\s*(?:[x×]?\s*\d+)?\s*[:：→⇒])/i.test(text)) return null;
 
     const quoted = text.match(/[「『"]([^」』"]+)[」』"]/);
     let target = quoted ? quoted[1].trim() : "";
@@ -223,7 +223,7 @@
 
     /* チケット＋対象名は「券を消費して交換先を得た」取引。
        対象名のないチケット行だけを収入（券の獲得）にする。 */
-    if (/チケ(?:ット)?/.test(t) || /(?:人格\s*)?抽出\s*\d+\s*[:：→⇒]/i.test(t)) {
+    if (/チケ(?:ット)?/.test(t) || /(?:人格\s*)?抽出\s*(?:\d+)?\s*[:：→⇒]/i.test(t)) {
       const redemption = ticketRedemptionOf(raw);
       if (redemption) {
         if (redemption.error) {
