@@ -128,6 +128,7 @@
       let tail = text.slice(ticketEnd);
       tail = tail.replace(/^\s*(?:[x×]\s*[+-]?\d[\d,]*|[+-]?\d[\d,]*\s*枚?)?\s*/, "");
       tail = tail.replace(/^\s*[:：=→⇒\-–—]+\s*/, "");
+      tail = tail.replace(/^\s*で\s*/, "");
       if (tail) {
         /* 「人格抽出チケット:理由：実名」のように理由欄を挟む旧書式だけ、
            最後のコロン以降を対象名にする。E.G.O 名のコロンは保持する。 */
@@ -783,52 +784,69 @@
           return;
         }
         const source = String(ticket.targetName || "").trim();
-        const key = `${recordIndex}:ticket:${ticketIndex}`;
-        const overrideName = opts.identityResolved?.[key];
+        const key = ticketResolutionKey(recordIndex, ticket);
+        const identityKey = String(recordIndex) + ":ticket:" + String(ticketIndex);
+        const override = opts.ticketResolved?.[key];
+        const selectedTicketKind = String(override?.kind || ticket.kind || "");
+        const count = Number(ticket.count);
+        const canSpendTicket = ["persona", "ego", "choice"].includes(selectedTicketKind)
+          && Number.isSafeInteger(count) && count > 0;
+        const overrideName = opts.identityResolved?.[identityKey];
         const hit = resolveAsset(overrideName || source);
         const personas = personaAssetKinds(hit);
         const egos = egoAssetKinds(hit);
         const resolvedKind = personas.length === 1 && egos.length === 0 ? "persona"
           : egos.length === 1 && personas.length === 0 ? "ego" : null;
+
         if (!resolvedKind) {
           const options = typeof opts.suggestPersona === "function"
             ? (opts.suggestPersona(source) || []).filter((item) => item && item.kind === "persona" && item.name)
                 .filter((item, index, all) => all.findIndex((other) => other.name === item.name) === index).slice(0, 6)
             : [];
           identities.push({
-            key, recordIndex, rawIndex: ticketIndex, source, name: null, mode: null, no: null,
-            confidence: null, owned: false, duplicate: false, options, unresolved: true,
-            viaTicket: true, ticketKind: ticket.kind || null
+            key: identityKey, recordIndex, rawIndex: ticketIndex, source,
+            name: null, mode: null, no: null, confidence: null,
+            owned: false, duplicate: false, options, unresolved: true,
+            viaTicket: true, ticketKind: selectedTicketKind || null
           });
-          if (!options.length) {
+          if (canSpendTicket) {
+            actions.push({ type: "SPEND_TICKET", kind: selectedTicketKind, count: -count, ref: { kind: "textImportTicketUse" } });
+            ticketUseResolutions[key] = { kind: selectedTicketKind, targetName: source, targetKind: null };
+            if (!options.length) {
+              skipped.push({
+                text: ticket.raw || source,
+                reason: "券種と消費枚数は確認できたため券残数へ反映しましたが、交換先を人格/E.G.OのDBへ一意に照合できず所持追加は保留しました"
+              });
+            }
+          } else {
             skipped.push({
               text: ticket.raw || source,
-              reason: "抽出先を人格/E.G.OのDBへ一意に照合できませんでした。券の消費と所持追加を保留しました"
+              reason: "抽出先を人格/E.G.OのDBへ一意に照合できず、券種も確定できないため券の消費と所持追加を保留しました"
             });
           }
           return;
         }
 
-        if (ticket.kind && ticket.kind !== "choice" && ticket.kind !== resolvedKind) {
+        if (selectedTicketKind && selectedTicketKind !== "choice" && selectedTicketKind !== resolvedKind) {
           skipped.push({
             text: ticket.raw || source,
-            reason: `券種（${ticket.kind}）とDBが判定した交換先（${resolvedKind}）が一致しません。券の消費を保留しました`
+            reason: "券種（" + selectedTicketKind + "）とDBが判定した交換先（" + resolvedKind + "）が一致しません。誤帰属を避けるため券の消費・所持追加を保留しました"
           });
           return;
         }
 
         if (resolvedKind === "persona") {
           const kind = personas[0];
-          const personaKey = `${kind.mode}:${kind.no}`;
+          const personaKey = String(kind.mode) + ":" + String(kind.no);
           const owned = ownedPersonas.has(personaKey);
           const duplicate = importedPersonaKeys.has(personaKey);
           identities.push({
-            key, recordIndex, rawIndex: ticketIndex, source, name: hit.name || source,
-            mode: kind.mode, no: kind.no, confidence: hit.confidence || "unknown",
-            owned, duplicate, options: [], unresolved: false, viaTicket: true,
-            ticketKind: ticket.kind || resolvedKind
+            key: identityKey, recordIndex, rawIndex: ticketIndex, source,
+            name: hit.name || source, mode: kind.mode, no: kind.no,
+            confidence: hit.confidence || "unknown", owned, duplicate, options: [],
+            unresolved: false, viaTicket: true, ticketKind: selectedTicketKind || resolvedKind
           });
-          if (!owned && !duplicate && !excludedIdentities.has(key)) {
+          if (!owned && !duplicate && !excludedIdentities.has(identityKey)) {
             importedPersonaKeys.add(personaKey);
             actions.push({
               type: "ADD_ROSTER", mode: kind.mode, no: kind.no, purchase: false,
@@ -837,38 +855,32 @@
           }
         } else {
           const kind = egos[0];
-          const egoKey = `${kind.rank}:${kind.no}`;
+          const egoKey = String(kind.rank) + ":" + String(kind.no);
           const owned = ownedEgos.has(egoKey);
           const duplicate = importedEgoKeys.has(egoKey);
           identities.push({
-            key, recordIndex, rawIndex: ticketIndex, source, name: hit.name || source,
-            mode: null, no: null, confidence: hit.confidence || "unknown",
-            owned, duplicate, options: [], unresolved: false, viaTicket: true,
-            ticketKind: ticket.kind || resolvedKind
+            key: identityKey, recordIndex, rawIndex: ticketIndex, source,
+            name: hit.name || source, mode: null, no: null,
+            confidence: hit.confidence || "unknown", owned, duplicate, options: [],
+            unresolved: false, viaTicket: true, ticketKind: selectedTicketKind || resolvedKind
           });
-          if (!owned && !duplicate && !excludedIdentities.has(key)) {
+          if (!owned && !duplicate && !excludedIdentities.has(identityKey)) {
             importedEgoKeys.add(egoKey);
             actions.push({ type: "ADD_ROSTER_EGO", rank: kind.rank, no: kind.no, purchase: false, via: title ? [title] : [] });
           }
         }
 
-        const override = opts.ticketResolved?.[ticketResolutionKey(recordIndex, ticket)];
-        const resolvedTicketKind = String(override?.kind || ticket.kind || resolvedKind);
-        ticketUseResolutions[ticketResolutionKey(recordIndex, ticket)] = {
-          kind: resolvedTicketKind, targetKind: resolvedKind, targetName: hit.name || source
-        };
-        const count = Number(ticket.count);
-        if ((resolvedTicketKind === "persona" || resolvedTicketKind === "ego" || resolvedTicketKind === "choice")
-          && Number.isSafeInteger(count) && count > 0) {
+        const resolvedTicketKind = selectedTicketKind || resolvedKind;
+        if (["persona", "ego", "choice"].includes(resolvedTicketKind) && Number.isSafeInteger(count) && count > 0) {
+          ticketUseResolutions[key] = {
+            kind: resolvedTicketKind, targetKind: resolvedKind, targetName: hit.name || source
+          };
           actions.push({
             type: "SPEND_TICKET", kind: resolvedTicketKind,
             count: -count, ref: { kind: "textImportTicketUse" }
           });
         }
       });
-
-      const recordSpendTotals = { lp: 0, shards: 0 };
-      let recordSpendReliable = true;
 
       /* チケット記録でない獲得名も、名称一致順でDBへ照合する。
          一意な人格/E.G.O・消耗品だけを所持へ加え、無関係な注記は無視する。 */
