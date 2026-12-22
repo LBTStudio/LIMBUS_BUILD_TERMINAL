@@ -158,18 +158,33 @@
 
     if (!target || target.length < 2 || /^(?:1枚|\d+枚|なし|未使用|使用済み)$/i.test(target)) return null;
 
-    const countMatch = text.match(/[x×]\s*([+-]?\d[\d,]*)/i)
-      || text.match(/チケ(?:ット)?\s*([+-]?\d[\d,]*)\s*枚?/i)
-      || text.match(/抽出\s*([+-]?\d[\d,]*)\s*[:：→⇒]/i);
-    const count = countMatch ? Number(countMatch[1].replace(/,/g, "")) : 1;
-    if (!Number.isSafeInteger(count) || count < 0) {
-      return { error: "チケット枚数が正の安全整数ではありません", raw: source, targetName: target };
+    const parsedCount = ticketCountFromLine(text, 1);
+    const count = parsedCount.count;
+    if (parsedCount.error) {
+      return { error: parsedCount.error, raw: source, targetName: target };
     }
 
     const explicitKind = /(?:E\.?\s?G\.?\s?O|エゴ|イゴ|ガチャ)/i.test(text) ? "ego"
       : /選択/.test(text) ? "choice"
       : /人格/.test(text) ? "persona" : null;
     return { kind: explicitKind, count, targetName: target, raw: source, sourceLine: source };
+  }
+
+  function ticketCountFromLine(text, defaultCount = 1) {
+    const source = toHalf(text);
+    const match = source.match(/[x×]\s*([+-]?[\d,]+)/i)
+      || source.match(/チケ(?:ット)?\s*([+-]?[\d,]*)\s*枚?/i)
+      || source.match(/抽出\s*([+-]?[\d,]+)\s*[:：→⇒]/i);
+    if (!match || !match[1]) return { count: defaultCount, error: null };
+    const token = String(match[1]).trim();
+    if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(token)) {
+      return { count: 0, error: "チケット枚数の桁区切りが不正か、正の整数ではありません" };
+    }
+    const count = Number(token.replace(/,/g, ""));
+    if (!Number.isSafeInteger(count) || count < 0) {
+      return { count: 0, error: "チケット枚数が安全整数の範囲外です" };
+    }
+    return { count, error: null };
   }
 
   function personaAssetKinds(hit) {
@@ -242,14 +257,13 @@
         }
         return true;
       }
-      const countMatch = t.match(/[x×]\s*([+-]?\d[\d,]*)/i)
-        || t.match(/チケ(?:ット)?\s*([+-]?\d[\d,]*)\s*枚?/i);
-      const count = countMatch ? Number(countMatch[1].replace(/,/g, "")) : 1;
+      const parsedCount = ticketCountFromLine(t, 1);
+      const count = parsedCount.count;
       const kind = /(?:e\.?\s?g\.?\s?o|エゴ|イゴ|ガチャ)/i.test(t) ? "ego"
         : /選択/.test(t) ? "choice" : /人格/.test(t) ? "persona" : null;
-      if (!Number.isSafeInteger(count) || count < 0) {
+      if (parsedCount.error) {
         current.notes.push(raw);
-        current.ticketUses.push({ error: "チケット枚数が正の安全整数ではありません", raw, sourceLine: raw });
+        current.ticketUses.push({ error: parsedCount.error, raw, sourceLine: raw });
       } else {
         current.tickets.push({ kind, count, raw, sourceLine: raw });
       }
