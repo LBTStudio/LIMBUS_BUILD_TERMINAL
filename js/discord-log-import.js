@@ -731,6 +731,9 @@
     const importedEgoKeys = new Set();
     const ticketUseResolutions = {};
     const resolve = (name) => resolveSpendName(name, opts.resolve);
+    const balanceAnchor = { lp: null, shards: null };
+    const balanceFlow = { lp: 0, shards: 0 };
+    const balanceReliable = { lp: true, shards: true };
 
     for (const [recordIndex, record] of (parsed.records || []).entries()) {
       const title = record.title || "無題";
@@ -842,9 +845,14 @@
         }
       });
 
+      const recordSpendTotals = { lp: 0, shards: 0 };
+      let recordSpendReliable = true;
       record.spends.forEach((spend, index) => {
         const exclusionKey = `${recordIndex}:${index}`;
-        if (excluded.has(exclusionKey) || excluded.has(index)) return;
+        if (excluded.has(exclusionKey) || excluded.has(index)) {
+          recordSpendReliable = false;
+          return;
+        }
         const hit = resolve(spend.name);
         /* 原文に金額が無くても、DB が価格を持つ種別なら DB 価格で埋める。
            人格は DB に価格が無い（仕様）ので要確認として残す。 */
@@ -854,10 +862,56 @@
           const priced = hit.kinds.find((k) => k.price && (k.price.lp || k.price.shards));
           if (priced) { cost = { lp: priced.price.lp || 0, shards: priced.price.shards || 0 }; fromDb = true; }
         }
-        if (spend.needsDecision && !fromDb) { skipped.push({ text: spend.raw || spend.name, reason: spend.reason || "要確認" }); return; }
+        if (spend.needsDecision && !fromDb) {
+          recordSpendReliable = false;
+          skipped.push({ text: spend.raw || spend.name, reason: spend.reason || "要確認" });
+          return;
+        }
         const { kind, dbName } = kindOf(spend, resolve);
         actions.push({ type: "ADD_ENTRY", kind, name: dbName, cost, ...(fromDb ? { note: "DB価格で補完（原文に金額の明記なし）" } : {}) });
+        for (const currency of ["lp", "shards"]) {
+          const amount = Number(cost?.[currency] || 0);
+          const next = recordSpendTotals[currency] + amount;
+          if (!Number.isSafeInteger(amount) || amount < 0 || !Number.isSafeInteger(next)) recordSpendReliable = false;
+          else recordSpendTotals[currency] = next;
+        }
       });
+
+      /* 残高は前回の確定残高からの差分で照合する。開始残高がない最初の記録、
+         現在値が欠けた記録、価格未確定/利用者除外の支出を含む区間は照合しない。 */
+      for (const currency of ["lp", "shards"]) {
+        const income = Number(record.income?.[currency] || 0);
+        const exchangeDelta = currency === "lp"
+          ? -Number(record.exchange?.lp || 0)
+          : Number(record.exchange?.shards || 0);
+        const expectedFlow = income - recordSpendTotals[currency] + exchangeDelta;
+        if (balanceAnchor[currency] !== null) {
+          if (!recordSpendReliable || !Number.isSafeInteger(expectedFlow)) balanceReliable[currency] = false;
+          else if (balanceReliable[currency]) balanceFlow[currency] += expectedFlow;
+        }
+
+        const current = record.lastBalance?.[currency];
+        if (Number.isSafeInteger(current) && current >= 0) {
+          if (balanceAnchor[currency] !== null && balanceReliable[currency]) {
+            const actualFlow = current - balanceAnchor[currency];
+            if (actualFlow !== balanceFlow[currency]) {
+              const label = currency === "lp" ? "LP" : "欠片";
+              const fmt = (value) => (value > 0 ? "+" : "") + String(value);
+              skipped.push({
+                kind: "balance-mismatch",
+                recordTitle: title,
+                currency,
+                text: `現在所持${label}：${balanceAnchor[currency]} → ${current}`,
+                reason: `前回確認残高からの差分が収支計算と一致しません（実残高 ${fmt(actualFlow)}、収入・支出計算 ${fmt(balanceFlow[currency])}）。収入・支出は自動修正していません`,
+                guidance: "今回と直前のリザルトの収入・支出、通貨変換、現在所持残高を原文で照合してください。記録外の取引や別アカウントの残高が混ざっていないかも確認してください。"
+              });
+            }
+          }
+          balanceAnchor[currency] = current;
+          balanceFlow[currency] = 0;
+          balanceReliable[currency] = true;
+        }
+      }
     }
     return { actions, skipped, identities, ticketUseResolutions };
   }
