@@ -180,7 +180,7 @@
     if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(token)) {
       return { count: 0, error: "チケット枚数の桁区切りが不正か、正の整数ではありません" };
     }
-    const count = Number(token.replace(/,/g, ""));
+    const count = Number(token.replace(/[+,]/g, ""));
     if (!Number.isSafeInteger(count) || count < 0) {
       return { count: 0, error: "チケット枚数が安全整数の範囲外です" };
     }
