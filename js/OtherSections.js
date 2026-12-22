@@ -5815,7 +5815,7 @@ const textPlan = React.useMemo(() => {
     const suggestPersona = (line) => {
       try {
         return (window.LBT_fuzzyNameCandidatesAcross?.(window.DB, line, 6) || [])
-          .filter((candidate) => candidate?.kind === "persona");
+          .filter((candidate) => candidate && ["persona", "ego"].includes(candidate.kind));
       } catch (_) { return []; }
     };
     return api.plan(parsedText, {
@@ -5862,15 +5862,21 @@ const textTicketLabel = (ticket) => {
 };
 const textTicketSummary = (tickets, recordIndex) => (tickets || [])
   .map((ticket) => {
-    const override = textTicketResolved[textTicketResolutionKey(recordIndex, ticket)];
-    return `${textTicketLabel(override?.kind ? { ...ticket, ...override } : ticket)} ×${ticket.count}`;
+    const key = textTicketResolutionKey(recordIndex, ticket);
+    const inferred = textPlan?.ticketUseResolutions?.[key];
+    const override = textTicketResolved[key];
+    const resolved = override?.kind ? { ...ticket, ...override }
+      : inferred?.kind ? { ...ticket, ...inferred } : ticket;
+    return `${textTicketLabel(resolved)} ×${ticket.count}`;
   }).join("・");
 const textUnknownTicketsForRecord = (record, recordIndex) => {
   const seen = new Set();
   const out = [];
   for (const ticket of [...(record?.tickets || []), ...(record?.ticketUses || [])]) {
-    if (ticket?.kind && !(ticket.kind === "pack" && !String(ticket.pack || "").trim())) continue;
     const key = textTicketResolutionKey(recordIndex, ticket);
+    const inferred = textPlan?.ticketUseResolutions?.[key];
+    if (ticket?.kind && !(ticket.kind === "pack" && !String(ticket.pack || "").trim())) continue;
+    if (inferred?.kind && ["persona", "ego", "choice"].includes(inferred.kind)) continue;
     if (seen.has(key)) continue;
     seen.add(key);
     out.push({ ticket, key });
@@ -7487,8 +7493,8 @@ h(Card, { className: "ledger-card" },
           rec.raw?.length > 0 && h("details", { className: "ledger-import-notes" },
             h("summary", null, `元ログの注記 ${rec.raw.length}行（同期CT・報酬名などを保存）`),
             h("p", { className: "ledger-note" }, rec.raw.join("\n"))),
-          textPlan?.identities?.some((candidate) => candidate.recordIndex === ri) && h("div", { className: "ledger-held-result", role: "group", "aria-label": "履歴内の人格候補" },
-            h("p", { className: "ledger-note" }, "履歴内の人格候補（取り込むものにチェック。曖昧な略称は候補を選んでください）"),
+          textPlan?.identities?.some((candidate) => candidate.recordIndex === ri) && h("div", { className: "ledger-held-result", role: "group", "aria-label": "履歴内の抽出先候補" },
+            h("p", { className: "ledger-note" }, "履歴内の抽出先候補（取り込むものにチェック。曖昧な略称は候補を選んでください）"),
             h("div", { className: "stack-2" }, textPlan.identities.filter((candidate) => candidate.recordIndex === ri).map((candidate) => {
               const checked = Boolean(candidate.name) && !candidate.owned && !candidate.duplicate && !textIdentityExcluded.has(candidate.key);
               return h("div", { key: candidate.key, className: "ledger-unknown-row" },
@@ -7519,28 +7525,37 @@ h(Card, { className: "ledger-card" },
                               setTextIdentityResolved((previous) => ({ ...previous, [candidate.key]: option.name }));
                               setTextIdentityExcluded((previous) => { const next = new Set(previous); next.delete(candidate.key); return next; });
                             }
-                          }, h("span", { className: "chip-candidate-kind" }, "人格"), option.name)))
+                          }, h("span", { className: "chip-candidate-kind" }, option.kind === "ego" ? "E.G.O" : "人格"), option.name)))
                         : h("span", { className: "ledger-note" }, "DB一致なし。自動追加はしません。")
                     )
               );
             })
             )
           ),
-          rec.spends.map((spend, si) => h("label", { key: `sp-${ri}-${si}`, className: "chip is-sm" },
-            h("input", {
-              type: "checkbox",
-              checked: !spend.needsDecision && !textExcluded.has(`${ri}:${si}`),
-              disabled: Boolean(spend.needsDecision),
-              onChange: (e) => setTextExcluded((prev) => {
-                const next = new Set(prev);
-                const exclusionKey = `${ri}:${si}`;
-                if (e.target.checked) next.delete(exclusionKey); else next.add(exclusionKey);
-                return next;
-              })
-            }),
-            h("span", null, `${spend.name} ${spend.cost.lp ? `${spend.cost.lp}LP ` : ""}${spend.cost.shards ? `${spend.cost.shards}欠片` : ""}`.trim()),
-            spend.needsDecision && h("span", { className: "ledger-note" }, `（${spend.reason}）`)
-          ))
+          rec.spends.map((spend, si) => {
+            const resolvedSpend = textPlan?.spendResolutions?.[String(ri) + ":" + String(si)];
+            const unresolved = Boolean(spend.needsDecision) && !resolvedSpend;
+            const displayCost = resolvedSpend?.cost || spend.cost;
+            const exclusionKey = String(ri) + ":" + String(si);
+            return h("label", { key: "sp-" + exclusionKey, className: "chip is-sm" },
+              h("input", {
+                type: "checkbox",
+                checked: !unresolved && !textExcluded.has(exclusionKey),
+                disabled: unresolved,
+                onChange: (e) => setTextExcluded((prev) => {
+                  const next = new Set(prev);
+                  if (e.target.checked) next.delete(exclusionKey); else next.add(exclusionKey);
+                  return next;
+                })
+              }),
+              h("span", null, String(resolvedSpend?.name || spend.name) + " " +
+                (displayCost.lp ? String(displayCost.lp) + "LP " : "") +
+                (displayCost.shards ? String(displayCost.shards) + "欠片" : "")),
+              resolvedSpend?.fromDb
+                ? h("span", { className: "ledger-note" }, "（DB価格で補完）")
+                : unresolved && h("span", { className: "ledger-note" }, "（" + spend.reason + "）")
+            );
+          })
         )),
         visibleTextWarnings.length > 0 && h("div", { className: "ledger-held-result", role: "status" },
           h("p", { className: "ledger-note" }, `未確認の警告が ${visibleTextWarnings.length} 件あります。原文を確認してください。内容を確認して問題がなければ、各警告の「確認済みとして閉じる」で表示を消せます。`),
