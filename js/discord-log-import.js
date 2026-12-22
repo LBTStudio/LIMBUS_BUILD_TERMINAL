@@ -110,6 +110,79 @@
     return null;
   }
 
+
+  /* チケット名と交換先が同じ行に書かれている場合は、券の獲得ではなく
+     「券を消費して対象を獲得した」取引として分離する。
+     例: 抽出チケットx1：シュエ家私兵の人格 / 抽出1：LCE E.G.O:提灯の人格 */
+  function ticketRedemptionOf(line) {
+    const source = String(line || "").trim();
+    const text = toHalf(source);
+    if (!/(?:チケ(?:ット)?|抽出\s*[x×]?\s*\d)/i.test(text)) return null;
+
+    const quoted = text.match(/[「『"]([^」』"]+)[」』"]/);
+    let target = quoted ? quoted[1].trim() : "";
+    const ticketMatch = text.match(/チケ(?:ット)?/i);
+    const ticketEnd = ticketMatch ? ticketMatch.index + ticketMatch[0].length : -1;
+
+    if (!target && ticketEnd >= 0) {
+      let tail = text.slice(ticketEnd);
+      tail = tail.replace(/^\s*(?:[x×]\s*[+-]?\d[\d,]*|[+-]?\d[\d,]*\s*枚?)?\s*/, "");
+      tail = tail.replace(/^\s*[:：=→⇒\-–—]+\s*/, "");
+      if (tail) {
+        /* 「人格抽出チケット:理由：実名」のように理由欄を挟む旧書式だけ、
+           最後のコロン以降を対象名にする。E.G.O 名のコロンは保持する。 */
+        const pieces = tail.split(/[：:]/).map((part) => part.trim()).filter(Boolean);
+        if (pieces.length > 1 && /(?:ため|理由|確定|謝罪|補償)/.test(pieces.slice(0, -1).join(" "))) {
+          tail = pieces[pieces.length - 1];
+        }
+        target = tail;
+      }
+    }
+
+    if (!target) {
+      const draw = text.match(/(?:人格\s*)?抽出\s*([+-]?\d[\d,]*)?\s*[:：→⇒]\s*(.+)$/i);
+      if (draw) target = draw[2].trim();
+      else {
+        const drawNoCount = text.match(/(?:人格\s*)?抽出\s*[:：→⇒]\s*(.+)$/i);
+        if (drawNoCount) target = drawNoCount[1].trim();
+      }
+    }
+
+    target = String(target || "")
+      .replace(/^[「『"]\s*/, "")
+      .replace(/[」』"]\s*$/, "")
+      .replace(/(?:の)?人格(?:を)?(?:獲得|入手)?\s*$/, "")
+      .replace(/(?:を)?(?:獲得|入手)\s*$/, "")
+      .replace(/[。．\s]+$/, "")
+      .trim();
+
+    if (!target || target.length < 2 || /^(?:1枚|\d+枚|なし|未使用|使用済み)$/i.test(target)) return null;
+
+    const countMatch = text.match(/[x×]\s*([+-]?\d[\d,]*)/i)
+      || text.match(/チケ(?:ット)?\s*([+-]?\d[\d,]*)\s*枚?/i)
+      || text.match(/抽出\s*([+-]?\d[\d,]*)\s*[:：→⇒]/i);
+    const count = countMatch ? Number(countMatch[1].replace(/,/g, "")) : 1;
+    if (!Number.isSafeInteger(count) || count < 0) {
+      return { error: "チケット枚数が正の安全整数ではありません", raw: source, targetName: target };
+    }
+
+    const explicitKind = /(?:E\.?\s?G\.?\s?O|エゴ|イゴ|ガチャ)/i.test(text) ? "ego"
+      : /選択/.test(text) ? "choice"
+      : /人格/.test(text) ? "persona" : null;
+    return { kind: explicitKind, count, targetName: target, raw: source, sourceLine: source };
+  }
+
+  function personaAssetKinds(hit) {
+    return ((hit && hit.kinds) || []).filter((kind) =>
+      kind && kind.kind === "persona" && kind.no !== undefined &&
+      (kind.mode === "n" || kind.mode === "t"));
+  }
+
+  function egoAssetKinds(hit) {
+    return ((hit && hit.kinds) || []).filter((kind) =>
+      kind && kind.kind === "ego" && kind.rank && kind.no !== undefined);
+  }
+
   /* Discord の 1 行を読む。current を更新したら true。 */
   function readDiscordLine(line, current, state) {
     const raw = String(line || "");
@@ -148,13 +221,31 @@
       return true;
     }
 
-    /* 抽出チケット。枚数と種別だけを取り、人格名は注記として残す。 */
-    if (/チケット/.test(t)) {
-      const m = t.match(/(\d[\d,]*)\s*(?:枚|x)/) || t.match(/x\s*(\d[\d,]*)/) || t.match(/[+](\d[\d,]*)/);
-      const kind = /e\.?g\.?o/i.test(t) ? "ego" : /選択/.test(t) ? "choice" : /人格/.test(t) ? "persona" : null;
-      const note = (t.match(/[:：](.*)$/) || [])[1] || null;
-      current.tickets.push({ kind, count: m ? num(m[1]) : 1 });
-      if (note) current.notes.push(String(note).trim());
+    /* チケット＋対象名は「券を消費して交換先を得た」取引。
+       対象名のないチケット行だけを収入（券の獲得）にする。 */
+    if (/チケ(?:ット)?/.test(t) || /(?:人格\s*)?抽出\s*\d+\s*[:：→⇒]/i.test(t)) {
+      const redemption = ticketRedemptionOf(raw);
+      if (redemption) {
+        if (redemption.error) {
+          current.ticketUses.push(redemption);
+          current.notes.push(redemption.raw);
+        } else if (redemption.count > 0) {
+          current.ticketUses.push(redemption);
+          current.gains.push(redemption.targetName);
+        }
+        return true;
+      }
+      const countMatch = t.match(/[x×]\s*([+-]?\d[\d,]*)/i)
+        || t.match(/チケ(?:ット)?\s*([+-]?\d[\d,]*)\s*枚?/i);
+      const count = countMatch ? Number(countMatch[1].replace(/,/g, "")) : 1;
+      const kind = /(?:e\.?\s?g\.?\s?o|エゴ|イゴ|ガチャ)/i.test(t) ? "ego"
+        : /選択/.test(t) ? "choice" : /人格/.test(t) ? "persona" : null;
+      if (!Number.isSafeInteger(count) || count < 0) {
+        current.notes.push(raw);
+        current.ticketUses.push({ error: "チケット枚数が正の安全整数ではありません", raw, sourceLine: raw });
+      } else {
+        current.tickets.push({ kind, count, raw, sourceLine: raw });
+      }
       return true;
     }
 
@@ -448,7 +539,9 @@
       if (!current) return;
       /* 見出しも本文も無い帖はリザルトにならない */
       const empty = !current.title && !current.income.lp && !current.income.shards
-        && !current.tickets.length && !current.spends.length;
+        && !current.tickets.length && !(current.ticketUses || []).length && !current.spends.length
+        && !current.gains.length && !current.notes.length
+        && !(current.exchange?.lp || current.exchange?.shards);
       /* リザルトではない見出し（特異リスト/CT管理/保管物/獲得リスト 等）は除外する。 */
       const nonResult = /リスト|管理|保管物|リスト$|CT\d|^報酬$/.test(String(current.title || ""));
       if (empty || (nonResult && !current.income.lp && !current.income.shards && !current.tickets.length && !current.spends.length)) {
@@ -458,7 +551,7 @@
     const open = (title, author) => {
       flush();
       discordState.mode = null; // セクション（・支出等）はリザルトをまたがない
-      current = { title: title || null, author: author || null, income: { lp: 0, shards: 0 }, tickets: [], spends: [], deltas: [], notes: [], gains: [], exchange: { lp: 0, shards: 0 }, lastBalance: null, raw: [] };
+      current = { title: title || null, author: author || null, income: { lp: 0, shards: 0 }, tickets: [], ticketUses: [], spends: [], deltas: [], notes: [], gains: [], exchange: { lp: 0, shards: 0 }, lastBalance: null, raw: [] };
       return current;
     };
 
@@ -630,14 +723,121 @@
     const excluded = opts.excluded || new Set();
     const actions = [];
     const skipped = (parsed.skipped || []).slice();
+    const identities = [];
+    const excludedIdentities = opts.excludedIdentities instanceof Set ? opts.excludedIdentities : new Set();
+    const ownedPersonas = opts.ownedPersonas instanceof Set ? opts.ownedPersonas : new Set(opts.ownedPersonas || []);
+    const ownedEgos = opts.ownedEgos instanceof Set ? opts.ownedEgos : new Set(opts.ownedEgos || []);
+    const importedPersonaKeys = new Set();
+    const importedEgoKeys = new Set();
     const resolve = (name) => resolveSpendName(name, opts.resolve);
 
     for (const [recordIndex, record] of (parsed.records || []).entries()) {
       const title = record.title || "無題";
-      const note = [record.author ? `作：${record.author}` : "", ...(record.notes || [])].filter(Boolean).join(" / ");
+      const note = [record.author ? `作：${record.author}` : "", ...(record.notes || []),
+        ...(record.ticketUses || []).map((ticket) => ticket.targetName
+          ? `${ticket.kind || "抽出"}チケット ×${ticket.count} → ${ticket.targetName}` : "")].filter(Boolean).join(" / ");
       const exchange = (record.exchange?.lp || record.exchange?.shards)
         ? { lp: record.exchange.lp, shards: record.exchange.shards } : undefined;
       actions.push({ type: "ADD_RESULT", name: title, income: { lp: record.income.lp, shards: record.income.shards, tickets: ticketIncome(record.tickets) }, ...(exchange ? { exchange } : {}), note });
+
+      /* チケット交換先はDBの正式名・別名を優先順に照合する。
+         一意な人格/E.G.Oだけを所持へ加え、曖昧さがあればプレビューに残す。 */
+      const resolveAsset = (rawName) => {
+        const source = String(rawName || "").trim();
+        if (!source || typeof opts.resolve !== "function") return null;
+        const stripped = source
+          .replace(/(?:の)?人格(?:を)?(?:獲得|入手)?\s*$/,"")
+          .replace(/(?:を)?(?:獲得|入手)\s*$/,"").trim();
+        return opts.resolve(stripped) || opts.resolve(source);
+      };
+      (record.ticketUses || []).forEach((rawTicket, ticketIndex) => {
+        const ticket = { ...rawTicket };
+        if (ticket.error) {
+          skipped.push({ text: ticket.raw || "抽出チケット", reason: ticket.error });
+          return;
+        }
+        const source = String(ticket.targetName || "").trim();
+        const key = `${recordIndex}:ticket:${ticketIndex}`;
+        const overrideName = opts.identityResolved?.[key];
+        const hit = resolveAsset(overrideName || source);
+        const personas = personaAssetKinds(hit);
+        const egos = egoAssetKinds(hit);
+        const resolvedKind = personas.length === 1 && egos.length === 0 ? "persona"
+          : egos.length === 1 && personas.length === 0 ? "ego" : null;
+        if (!resolvedKind) {
+          const options = typeof opts.suggestPersona === "function"
+            ? (opts.suggestPersona(source) || []).filter((item) => item && item.kind === "persona" && item.name)
+                .filter((item, index, all) => all.findIndex((other) => other.name === item.name) === index).slice(0, 6)
+            : [];
+          identities.push({
+            key, recordIndex, rawIndex: ticketIndex, source, name: null, mode: null, no: null,
+            confidence: null, owned: false, duplicate: false, options, unresolved: true,
+            viaTicket: true, ticketKind: ticket.kind || null
+          });
+          if (!options.length) {
+            skipped.push({
+              text: ticket.raw || source,
+              reason: "抽出先を人格/E.G.OのDBへ一意に照合できませんでした。券の消費と所持追加を保留しました"
+            });
+          }
+          return;
+        }
+
+        if (ticket.kind && ticket.kind !== "choice" && ticket.kind !== resolvedKind) {
+          skipped.push({
+            text: ticket.raw || source,
+            reason: `券種（${ticket.kind}）とDBが判定した交換先（${resolvedKind}）が一致しません。券の消費を保留しました`
+          });
+          return;
+        }
+
+        if (resolvedKind === "persona") {
+          const kind = personas[0];
+          const personaKey = `${kind.mode}:${kind.no}`;
+          const owned = ownedPersonas.has(personaKey);
+          const duplicate = importedPersonaKeys.has(personaKey);
+          identities.push({
+            key, recordIndex, rawIndex: ticketIndex, source, name: hit.name || source,
+            mode: kind.mode, no: kind.no, confidence: hit.confidence || "unknown",
+            owned, duplicate, options: [], unresolved: false, viaTicket: true,
+            ticketKind: ticket.kind || resolvedKind
+          });
+          if (!owned && !duplicate && !excludedIdentities.has(key)) {
+            importedPersonaKeys.add(personaKey);
+            actions.push({
+              type: "ADD_ROSTER", mode: kind.mode, no: kind.no, purchase: false,
+              skipInitialTicketConsumption: true, via: title ? [title] : []
+            });
+          }
+        } else {
+          const kind = egos[0];
+          const egoKey = `${kind.rank}:${kind.no}`;
+          const owned = ownedEgos.has(egoKey);
+          const duplicate = importedEgoKeys.has(egoKey);
+          identities.push({
+            key, recordIndex, rawIndex: ticketIndex, source, name: hit.name || source,
+            mode: null, no: null, confidence: hit.confidence || "unknown",
+            owned, duplicate, options: [], unresolved: false, viaTicket: true,
+            ticketKind: ticket.kind || resolvedKind
+          });
+          if (!owned && !duplicate && !excludedIdentities.has(key)) {
+            importedEgoKeys.add(egoKey);
+            actions.push({ type: "ADD_ROSTER_EGO", rank: kind.rank, no: kind.no, purchase: false, via: title ? [title] : [] });
+          }
+        }
+
+        const override = opts.ticketResolved?.[ticketResolutionKey(recordIndex, ticket)];
+        const resolvedTicketKind = String(override?.kind || ticket.kind || resolvedKind);
+        const count = Number(ticket.count);
+        if ((resolvedTicketKind === "persona" || resolvedTicketKind === "ego" || resolvedTicketKind === "choice")
+          && Number.isSafeInteger(count) && count > 0) {
+          actions.push({
+            type: "SPEND_TICKET", kind: resolvedTicketKind,
+            count: -count, ref: { kind: "textImportTicketUse" }
+          });
+        }
+      });
+
       record.spends.forEach((spend, index) => {
         const exclusionKey = `${recordIndex}:${index}`;
         if (excluded.has(exclusionKey) || excluded.has(index)) return;
@@ -655,7 +855,7 @@
         actions.push({ type: "ADD_ENTRY", kind, name: dbName, cost, ...(fromDb ? { note: "DB価格で補完（原文に金額の明記なし）" } : {}) });
       });
     }
-    return { actions, skipped, identities: [] };
+    return { actions, skipped, identities };
   }
 
   /* 報酬のチケット数を受領の積に直す。種類が分からないものは choice ではなく
@@ -668,6 +868,8 @@
     return out;
   }
 
-  const api = { parseText, plan, isDiscordText };
+  const ticketResolutionKey = (recordIndex, ticket) =>
+    `${recordIndex}:${String(ticket?.sourceLine || "").trim()}::${String(ticket?.raw || "").trim()}`;
+  const api = { parseText, plan, isDiscordText, ticketResolutionKey };
   if (typeof window !== "undefined") window.LBT_discordImport = api;
 })();
