@@ -499,7 +499,7 @@
       return true;
     }
     const hasCurrency = /(?:\d[\d,]*\s*(?:lp|欠片|カケラ|かけら)|(?:lp|欠片|カケラ|かけら)\s*\d)/i.test(t);
-    if ((state.mode === "buy" && hasCurrency) || /購入|消費/.test(t)) {
+    if (state.mode === "buy" || /購入|消費/.test(t)) {
       if (hasDecimalAmount(t)) {
         const cleanDecimal = cleanNameDecimal(t) || t;
         current.spends.push({

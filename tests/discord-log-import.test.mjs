@@ -117,7 +117,7 @@ test("チケット＋交換先はチケット収入ではなく、券の消費�
   const record = parsed.records[0];
   assert.equal(record.tickets.length, 0, "交換済みチケットを獲得在庫にしない");
   assert.equal(record.ticketUses.length, 1);
-  assert.equal(record.ticketUses[0].kind, "persona");
+  assert.equal(record.ticketUses[0].kind, null, "「抽出チケット」だけでは券種を断定せず、交換先DBから計画時に推定する");
   assert.equal(record.ticketUses[0].count, 1);
   assert.equal(record.ticketUses[0].targetName, "シュエ家私兵");
 
@@ -141,12 +141,14 @@ test("全角枚数・省略表記「抽出チケット１：名前」を意味�
     "抽出1：LCE E.G.O:提灯の人格"
   ].join("\n"));
   assert.equal(parsed.records.length, 1);
-  assert.deepEqual(parsed.records[0].ticketUses.map((ticket) => [
-    ticket.kind, ticket.count, ticket.targetName
-  ]), [
-    ["persona", 1, "シュエ家私兵"],
-    [null, 1, "LCE E.G.O:提灯"]
-  ]);
+  const tickets = Array.from(parsed.records[0].ticketUses);
+  assert.equal(tickets.length, 2);
+  assert.equal(tickets[0].kind, "persona");
+  assert.equal(tickets[0].count, 1);
+  assert.equal(tickets[0].targetName, "シュエ家私兵");
+  assert.equal(tickets[1].kind, null);
+  assert.equal(tickets[1].count, 1);
+  assert.equal(tickets[1].targetName, "LCE E.G.O:提灯");
 });
 
 test("交換先の名前にE.G.Oと含まれても、DBが人格なら人格券として解決する", () => {
@@ -243,10 +245,13 @@ test("残高の片側欠落や未確定支出を挟む区間は、残高ミス�
     "【開始】",
     "100LP：現在100LP",
     "【不明支出】",
-    "名称不明の支出",
+    "・支出",
+    "名称不明の商品",
     "【次】",
     "20LP：現在70LP"
   ].join("\n"));
+  assert.equal(parsed.records[1].spends.length, 1, "支出セクションの金額なし明細を未確定支出として保持");
+  assert.equal(parsed.records[1].spends[0].needsDecision, true);
   const plan = T.plan(parsed, { resolve: baseResolve });
   assert.equal(plan.skipped.filter((item) => item.kind === "balance-mismatch").length, 0,
     "費用不明の区間は検証を保留し、LPの誤警告を出さない");
@@ -430,7 +435,7 @@ test("対象名がチケット表記より前にある保管済み選択券の�
   const use = parsed.records[0].ticketUses[0];
   assert.equal(use.kind, "choice");
   assert.equal(use.count, 1);
-  assert.equal(use.targetName, "ホーネット：女王蜂");
+  assert.equal(use.targetName, "ホーネット:女王蜂", "照合用に全角記号を半角へ正規化する");
 });
 
 
