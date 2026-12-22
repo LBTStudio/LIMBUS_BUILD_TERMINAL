@@ -729,6 +729,7 @@
     const ownedEgos = opts.ownedEgos instanceof Set ? opts.ownedEgos : new Set(opts.ownedEgos || []);
     const importedPersonaKeys = new Set();
     const importedEgoKeys = new Set();
+    const ticketUseResolutions = {};
     const resolve = (name) => resolveSpendName(name, opts.resolve);
 
     for (const [recordIndex, record] of (parsed.records || []).entries()) {
@@ -828,6 +829,9 @@
 
         const override = opts.ticketResolved?.[ticketResolutionKey(recordIndex, ticket)];
         const resolvedTicketKind = String(override?.kind || ticket.kind || resolvedKind);
+        ticketUseResolutions[ticketResolutionKey(recordIndex, ticket)] = {
+          kind: resolvedTicketKind, targetKind: resolvedKind, targetName: hit.name || source
+        };
         const count = Number(ticket.count);
         if ((resolvedTicketKind === "persona" || resolvedTicketKind === "ego" || resolvedTicketKind === "choice")
           && Number.isSafeInteger(count) && count > 0) {
@@ -855,7 +859,7 @@
         actions.push({ type: "ADD_ENTRY", kind, name: dbName, cost, ...(fromDb ? { note: "DB価格で補完（原文に金額の明記なし）" } : {}) });
       });
     }
-    return { actions, skipped, identities };
+    return { actions, skipped, identities, ticketUseResolutions };
   }
 
   /* 報酬のチケット数を受領の積に直す。種類が分からないものは choice ではなく
