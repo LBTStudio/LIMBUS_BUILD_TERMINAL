@@ -62,6 +62,12 @@ try {
         return sources.length === 1 && sources[0] === base;
       }, baseUrl, { timeout: 3000 });
       await page.keyboard.type(faceUrl.slice(partialDataUrl.length));
+      await page.waitForFunction((base) => {
+        const sources = [...document.querySelectorAll(".piece-url-preview-item img")]
+          .map((image) => image.getAttribute("src"));
+        return sources.length === 1 && sources[0] === base;
+      }, baseUrl, { timeout: 3000 });
+      await page.keyboard.type(faceUrl.slice(partialDataUrl.length));
       const expected = baseUrl + "\n" + faceUrl;
       assert.equal(await input.inputValue(), expected, profile.name + ": Enterで2件目を入力できる");
       assert.deepEqual(
@@ -84,6 +90,12 @@ try {
         return sources.length === 1 && sources[0] === base;
       }, baseUrl, { timeout: 3000 });
       await page.keyboard.type(faceUrl.slice(partialDataUrl.length));
+      await page.waitForFunction((base) => {
+        const sources = [...document.querySelectorAll(".piece-url-preview-item img")]
+          .map((image) => image.getAttribute("src"));
+        return sources.length === 1 && sources[0] === base;
+      }, baseUrl, { timeout: 3000 });
+      await page.keyboard.type(faceUrl.slice(partialDataUrl.length));
       assert.equal(await input.inputValue(), expected, profile.name + ": 追加ボタンから2件目を入力できる");
       assert.deepEqual(
         await page.evaluate((value) => window.LBT_gen.normalizeImageUrls(value), await input.inputValue()),
@@ -94,11 +106,15 @@ try {
           .map((image) => image.getAttribute("src"));
         return JSON.stringify(sources) === JSON.stringify(expectedSources);
       }, [baseUrl, faceUrl], { timeout: 3000 });
+      await page.waitForFunction((expectedSources) => {
+        const sources = [...document.querySelectorAll(".piece-url-preview-item img")]
+          .map((image) => image.getAttribute("src"));
+        return JSON.stringify(sources) === JSON.stringify(expectedSources);
+      }, [baseUrl, faceUrl], { timeout: 3000 });
       assert.deepEqual(
         await previewImages.evaluateAll((images) => images.map((image) => image.getAttribute("src"))),
         [baseUrl, faceUrl],
         profile.name + ": 有効なURLは編集中も即時反映し、不完全なdata URLは読み込まない"
-      );
       await activate(page, page.locator(".piece-image-details > summary").first(), profile.width);
       const featured = page.locator(".piece-url-preview-featured-frame > img");
       await featured.waitFor({ state: "visible", timeout: 5000 });

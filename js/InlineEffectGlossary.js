@@ -570,7 +570,10 @@
     const explicitTerms = [...explicitReferences.keys()].filter((term) => {
       return input.includes("[" + term + "]") || input.includes("［" + term + "］");
     });
+    // 「状態」は説明用の一般語であり、出血・火傷などの状態名に続けて
+    // 独立したホバーを付けると二重表示になるため、自動分割対象から除外する。
     const terms = [...new Set([...cachedTerms, ...activeTerms, ...ownerGlossary.keys(), ...explicitTerms, ...bracketedPackTerms])]
+      .filter((term) => term !== "状態")
       .sort((a, b) => b.length - a.length || a.localeCompare(b, "ja"));
     if (!terms.length) return [{ text: input, term: null, entries: [] }];
     const pattern = new RegExp(terms.map(escapeRegExp).join("|"), "gu");

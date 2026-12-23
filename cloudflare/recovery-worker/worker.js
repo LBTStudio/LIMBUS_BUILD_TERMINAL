@@ -5,7 +5,9 @@
  */
 const MAX_PAYLOAD_BYTES = 12 * 1024 * 1024;
 const MAX_ENTRIES = 1500;
-const HISTORY_LIMIT = 10;
+const HISTORY_LIMIT = 78;
+// D1 is the long-retention copy; cap each recovery-key vault independently at 12 MiB.
+const HISTORY_BYTES_LIMIT = 12 * 1024 * 1024;
 const CHUNK_CHARS = 350000; // <= 1.05 MB UTF-8 even for Japanese text.
 const ALLOWED_ORIGINS = new Set([
   "https://lbtstudio.github.io",
@@ -191,10 +193,48 @@ function buildCommitStatements(db, hash, current, payload, payloadHash, targetRe
     ).bind(hash, targetRevision, i, chunks[i], hash, writeToken));
   }
 
+  // Tiered retention: keep the newest snapshot in each of the last 48 hourly
+  // buckets, then one newest snapshot per UTC day for the preceding 30 days.
+  // The second cleanup removes chunk bodies whose version metadata was pruned.
   statements.push(db.prepare(
-    "DELETE FROM vault_versions WHERE recovery_hash = ? AND revision NOT IN " +
-    "(SELECT revision FROM vault_versions WHERE recovery_hash = ? ORDER BY revision DESC LIMIT ?)"
-  ).bind(hash, hash, HISTORY_LIMIT));
+    "WITH hourly_bucket_rows AS (" +
+    "SELECT revision, saved_at AS newest_at, ROW_NUMBER() OVER (" +
+    "PARTITION BY strftime('%Y-%m-%dT%H', saved_at) ORDER BY saved_at DESC, revision DESC" +
+    ") AS bucket_position FROM vault_versions WHERE recovery_hash = ? " +
+    "AND julianday(saved_at) >= julianday('now', '-48 hours')" +
+    "), hourly_candidates AS (" +
+    "SELECT revision, newest_at FROM hourly_bucket_rows WHERE bucket_position = 1" +
+    "), hourly_ranked AS (" +
+    "SELECT revision, newest_at, ROW_NUMBER() OVER (ORDER BY newest_at DESC, revision DESC) AS position " +
+    "FROM hourly_candidates" +
+    "), hourly_keep AS (" +
+    "SELECT revision, newest_at FROM hourly_ranked WHERE position <= 48" +
+    "), daily_bucket_rows AS (" +
+    "SELECT revision, saved_at AS newest_at, ROW_NUMBER() OVER (" +
+    "PARTITION BY date(saved_at) ORDER BY saved_at DESC, revision DESC" +
+    ") AS bucket_position FROM vault_versions WHERE recovery_hash = ? " +
+    "AND julianday(saved_at) < julianday('now', '-48 hours') " +
+    "AND julianday(saved_at) >= julianday('now', '-32 days')" +
+    "), daily_candidates AS (" +
+    "SELECT revision, newest_at FROM daily_bucket_rows WHERE bucket_position = 1" +
+    "), daily_ranked AS (" +
+    "SELECT revision, newest_at, ROW_NUMBER() OVER (ORDER BY newest_at DESC, revision DESC) AS position " +
+    "FROM daily_candidates" +
+    "), retained_revisions AS (" +
+    "SELECT revision FROM hourly_keep " +
+    "UNION SELECT revision FROM daily_ranked WHERE position <= 30" +
+    "), budget_ranked AS (" +
+    "SELECT versions.revision, " +
+    "ROW_NUMBER() OVER (ORDER BY versions.saved_at DESC, versions.revision DESC) AS generation_position, " +
+    "SUM(versions.payload_bytes) OVER (ORDER BY versions.saved_at DESC, versions.revision DESC " +
+    "ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS cumulative_bytes " +
+    "FROM vault_versions AS versions INNER JOIN retained_revisions USING (revision) " +
+    "WHERE versions.recovery_hash = ?" +
+    "), budget_keep AS (" +
+    "SELECT revision FROM budget_ranked WHERE generation_position <= 78 AND cumulative_bytes <= ?" +
+    ") DELETE FROM vault_versions WHERE recovery_hash = ? " +
+    "AND revision NOT IN (SELECT revision FROM budget_keep)"
+  ).bind(hash, hash, hash, HISTORY_BYTES_LIMIT, hash));
   statements.push(db.prepare(
     "DELETE FROM vault_version_chunks WHERE recovery_hash = ? AND revision NOT IN " +
     "(SELECT revision FROM vault_versions WHERE recovery_hash = ?)"
