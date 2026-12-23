@@ -5,7 +5,7 @@
 
 create or replace function public.lbt_prune_account_vault_history(
   p_vault_id uuid,
-  p_max_bytes bigint default 786432
+  p_max_bytes bigint default 1572864
 )
 returns integer
 language plpgsql
@@ -18,7 +18,7 @@ begin
   if p_vault_id is null
      or p_max_bytes is null
      or p_max_bytes < 65536
-     or p_max_bytes > 8388608 then
+     or p_max_bytes > 4194304 then
     raise exception 'Invalid per-vault history budget';
   end if;
 
