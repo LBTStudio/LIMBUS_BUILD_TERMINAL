@@ -195,15 +195,32 @@ function buildCommitStatements(db, hash, current, payload, payloadHash, targetRe
   // buckets, then one newest snapshot per UTC day for the preceding 30 days.
   // The second cleanup removes chunk bodies whose version metadata was pruned.
   statements.push(db.prepare(
-    "DELETE FROM vault_versions WHERE recovery_hash = ? AND revision NOT IN (" +
-    "SELECT MAX(revision) FROM vault_versions WHERE recovery_hash = ? " +
+    "WITH hourly_candidates AS (" +
+    "SELECT MAX(revision) AS revision, MAX(saved_at) AS newest_at " +
+    "FROM vault_versions WHERE recovery_hash = ? " +
     "AND julianday(saved_at) >= julianday('now', '-48 hours') " +
-    "GROUP BY strftime('%Y-%m-%dT%H', saved_at) " +
-    "UNION " +
-    "SELECT MAX(revision) FROM vault_versions WHERE recovery_hash = ? " +
-    "AND julianday(saved_at) < julianday('now', '-48 hours') " +
-    "AND julianday(saved_at) >= julianday('now', '-30 days') " +
-    "GROUP BY date(saved_at))"
+    "GROUP BY strftime('%Y-%m-%dT%H', saved_at)" +
+    "), hourly_ranked AS (" +
+    "SELECT revision, newest_at, ROW_NUMBER() OVER (ORDER BY newest_at DESC, revision DESC) AS position " +
+    "FROM hourly_candidates" +
+    "), hourly_keep AS (" +
+    "SELECT revision, newest_at FROM hourly_ranked WHERE position <= 48" +
+    "), hourly_edge AS (" +
+    "SELECT COALESCE(MIN(newest_at), datetime('now')) AS cutoff FROM hourly_keep" +
+    "), daily_candidates AS (" +
+    "SELECT MAX(revision) AS revision, MAX(saved_at) AS newest_at " +
+    "FROM vault_versions WHERE recovery_hash = ? " +
+    "AND julianday(saved_at) < julianday((SELECT cutoff FROM hourly_edge)) " +
+    "AND julianday(saved_at) >= julianday((SELECT cutoff FROM hourly_edge), '-30 days') " +
+    "GROUP BY date(saved_at)" +
+    "), daily_ranked AS (" +
+    "SELECT revision, newest_at, ROW_NUMBER() OVER (ORDER BY newest_at DESC, revision DESC) AS position " +
+    "FROM daily_candidates" +
+    "), retained_revisions AS (" +
+    "SELECT revision FROM hourly_keep " +
+    "UNION SELECT revision FROM daily_ranked WHERE position <= 30" +
+    ") DELETE FROM vault_versions WHERE recovery_hash = ? " +
+    "AND revision NOT IN (SELECT revision FROM retained_revisions)"
   ).bind(hash, hash, hash));
   statements.push(db.prepare(
     "DELETE FROM vault_version_chunks WHERE recovery_hash = ? AND revision NOT IN " +
