@@ -1123,7 +1123,7 @@ test("作業入力RESETは所持・収支記録・抽選記録・お気に入り
   assert.equal(result.entries[0].id, "ledger-1");
   assert.equal(result.entries[0].amount, 100);
   assert.equal(result.draws[0].id, "draw-1");
-  assert.deepEqual(result.appliedDrawBatchIds, ["batch-1"]);
+  assert.equal(JSON.stringify(result.appliedDrawBatchIds), JSON.stringify(["batch-1"]));
   assert.equal(result.inventory[0].id, "item-1");
   assert.equal(result.initialItems[0].id, "initial-1");
   assert.equal(result.customItems[0].id, "custom-1");
@@ -1134,6 +1134,6 @@ test("作業入力RESETは所持・収支記録・抽選記録・お気に入り
   assert.equal(result.formulas[0].id, "formula-1");
   assert.equal(result.builtinFormulasOverride.sample, "customized");
   assert.equal(result.gachaLog[0].id, "gacha-1");
-  assert.deepEqual(result.favorites, ["persona:1"]);
-  assert.deepEqual(result.historyRecent, ["n:1"]);
+  assert.equal(JSON.stringify(result.favorites), JSON.stringify(["persona:1"]));
+  assert.equal(JSON.stringify(result.historyRecent), JSON.stringify(["n:1"]));
 });

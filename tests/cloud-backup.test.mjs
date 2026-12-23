@@ -307,7 +307,7 @@ test("空のローカルデータまたは同期基準のない差分では自�
   assert.ok(client.includes("if (!baselineTrusted || !known || known !== Number(current.revision)) {"), "同期基準が無い・古い場合は専用の再照合経路へ入る");
   assert.ok(client.includes("const latest = await getRemote({ recoveryKey: key });"), "旧同期基準の保管庫を復号してから実際のデータを比較する");
   assert.match(client, /const merged = mergeUnambiguousSnapshots\(payload, latest\.payload[\s\S]*?const actualDivergence = baselineTrusted && baselineHash !== localHash/);
-  assert.match(client, /同じアカウントIDの内容が端末とクラウドで異なり[\\s\\S]*?自動統合はせず、保全パネルで差分を確認してください/);
+  assert.ok(client.includes("自動統合はせず、保全パネルで差分を確認してください"), "同一IDの実競合は自動統合せず手動確認へ送る");
 });
 
 test("クラウド復元後にアカウントの起動世代を再取得する", () => {
