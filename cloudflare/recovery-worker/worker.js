@@ -195,22 +195,26 @@ function buildCommitStatements(db, hash, current, payload, payloadHash, targetRe
   // buckets, then one newest snapshot per UTC day for the preceding 30 days.
   // The second cleanup removes chunk bodies whose version metadata was pruned.
   statements.push(db.prepare(
-    "WITH hourly_candidates AS (" +
-    "SELECT MAX(revision) AS revision, MAX(saved_at) AS newest_at " +
-    "FROM vault_versions WHERE recovery_hash = ? " +
-    "AND julianday(saved_at) >= julianday('now', '-48 hours') " +
-    "GROUP BY strftime('%Y-%m-%dT%H', saved_at)" +
+    "WITH hourly_bucket_rows AS (" +
+    "SELECT revision, saved_at AS newest_at, ROW_NUMBER() OVER (" +
+    "PARTITION BY strftime('%Y-%m-%dT%H', saved_at) ORDER BY saved_at DESC, revision DESC" +
+    ") AS bucket_position FROM vault_versions WHERE recovery_hash = ? " +
+    "AND julianday(saved_at) >= julianday('now', '-48 hours')" +
+    "), hourly_candidates AS (" +
+    "SELECT revision, newest_at FROM hourly_bucket_rows WHERE bucket_position = 1" +
     "), hourly_ranked AS (" +
     "SELECT revision, newest_at, ROW_NUMBER() OVER (ORDER BY newest_at DESC, revision DESC) AS position " +
     "FROM hourly_candidates" +
     "), hourly_keep AS (" +
     "SELECT revision, newest_at FROM hourly_ranked WHERE position <= 48" +
-    "), daily_candidates AS (" +
-    "SELECT MAX(revision) AS revision, MAX(saved_at) AS newest_at " +
-    "FROM vault_versions WHERE recovery_hash = ? " +
+    "), daily_bucket_rows AS (" +
+    "SELECT revision, saved_at AS newest_at, ROW_NUMBER() OVER (" +
+    "PARTITION BY date(saved_at) ORDER BY saved_at DESC, revision DESC" +
+    ") AS bucket_position FROM vault_versions WHERE recovery_hash = ? " +
     "AND julianday(saved_at) < julianday('now', '-48 hours') " +
-    "AND julianday(saved_at) >= julianday('now', '-32 days') " +
-    "GROUP BY date(saved_at)" +
+    "AND julianday(saved_at) >= julianday('now', '-32 days')" +
+    "), daily_candidates AS (" +
+    "SELECT revision, newest_at FROM daily_bucket_rows WHERE bucket_position = 1" +
     "), daily_ranked AS (" +
     "SELECT revision, newest_at, ROW_NUMBER() OVER (ORDER BY newest_at DESC, revision DESC) AS position " +
     "FROM daily_candidates" +
