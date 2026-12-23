@@ -6,6 +6,8 @@
 const MAX_PAYLOAD_BYTES = 12 * 1024 * 1024;
 const MAX_ENTRIES = 1500;
 const HISTORY_LIMIT = 78;
+// D1 is the long-retention copy; cap each recovery-key vault independently at 8 MiB.
+const HISTORY_BYTES_LIMIT = 8 * 1024 * 1024;
 const CHUNK_CHARS = 350000; // <= 1.05 MB UTF-8 even for Japanese text.
 const ALLOWED_ORIGINS = new Set([
   "https://lbtstudio.github.io",
@@ -221,9 +223,18 @@ function buildCommitStatements(db, hash, current, payload, payloadHash, targetRe
     "), retained_revisions AS (" +
     "SELECT revision FROM hourly_keep " +
     "UNION SELECT revision FROM daily_ranked WHERE position <= 30" +
+    "), budget_ranked AS (" +
+    "SELECT versions.revision, " +
+    "ROW_NUMBER() OVER (ORDER BY versions.saved_at DESC, versions.revision DESC) AS generation_position, " +
+    "SUM(versions.payload_bytes) OVER (ORDER BY versions.saved_at DESC, versions.revision DESC " +
+    "ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS cumulative_bytes " +
+    "FROM vault_versions AS versions INNER JOIN retained_revisions USING (revision) " +
+    "WHERE versions.recovery_hash = ?" +
+    "), budget_keep AS (" +
+    "SELECT revision FROM budget_ranked WHERE generation_position <= 78 AND cumulative_bytes <= ?" +
     ") DELETE FROM vault_versions WHERE recovery_hash = ? " +
-    "AND revision NOT IN (SELECT revision FROM retained_revisions)"
-  ).bind(hash, hash, hash));
+    "AND revision NOT IN (SELECT revision FROM budget_keep)"
+  ).bind(hash, hash, hash, HISTORY_BYTES_LIMIT, hash));
   statements.push(db.prepare(
     "DELETE FROM vault_version_chunks WHERE recovery_hash = ? AND revision NOT IN " +
     "(SELECT revision FROM vault_versions WHERE recovery_hash = ?)"
