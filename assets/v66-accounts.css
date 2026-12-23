@@ -2232,3 +2232,38 @@ main.acct-gate {
 }
 
 }
+
+
+/* Compact SINNER SELECT: character identity and one clear action take priority. */
+.acct-grid--gate {
+  grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr));
+  gap: var(--s-3);
+}
+.acct-card--gate {
+  min-height: 116px;
+  padding: var(--s-3) var(--s-3) calc(var(--s-3) + 22px);
+  gap: var(--s-1);
+}
+.acct-card--gate .acct-card-body {
+  gap: 4px;
+}
+.acct-card--gate .acct-gate-cta {
+  min-height: 24px;
+  padding: 3px 10px;
+}
+.acct-gate-panel > .acct-panel-head {
+  padding-bottom: var(--s-2);
+}
+.acct-gate-panel > .acct-panel-head .acct-gate-title {
+  margin: 0;
+}
+@media (max-width: 520px) {
+  .acct-grid--gate {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--s-2);
+    padding: var(--s-3);
+  }
+  .acct-card--gate {
+    min-height: 108px;
+  }
+}
