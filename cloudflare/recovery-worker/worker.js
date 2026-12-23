@@ -5,7 +5,7 @@
  */
 const MAX_PAYLOAD_BYTES = 12 * 1024 * 1024;
 const MAX_ENTRIES = 1500;
-const HISTORY_LIMIT = 28;
+const HISTORY_LIMIT = 78;
 const CHUNK_CHARS = 350000; // <= 1.05 MB UTF-8 even for Japanese text.
 const ALLOWED_ORIGINS = new Set([
   "https://lbtstudio.github.io",
@@ -191,10 +191,23 @@ function buildCommitStatements(db, hash, current, payload, payloadHash, targetRe
     ).bind(hash, targetRevision, i, chunks[i], hash, writeToken));
   }
 
+  // Tiered retention: keep the newest snapshot in each of the last 48 hourly
+  // buckets, then one newest snapshot per UTC day for the preceding 30 days.
+  // The second cleanup removes chunk bodies whose version metadata was pruned.
   statements.push(db.prepare(
-    "DELETE FROM vault_versions WHERE recovery_hash = ? AND revision NOT IN " +
-    "(SELECT revision FROM vault_versions WHERE recovery_hash = ? ORDER BY revision DESC LIMIT ?)"
-  ).bind(hash, hash, HISTORY_LIMIT));
+    "DELETE FROM vault_versions WHERE recovery_hash = ? AND revision NOT IN (" +
+    "SELECT MAX(revision) FROM vault_versions WHERE recovery_hash = ? " +
+    "AND julianday(saved_at) >= julianday('now', '-48 hours') " +
+    "GROUP BY strftime('%Y-%m-%dT%H', saved_at) " +
+    "UNION " +
+    "SELECT MAX(revision) FROM vault_versions WHERE recovery_hash = ? " +
+    "AND julianday(saved_at) < julianday('now', '-48 hours') " +
+    "AND julianday(saved_at) >= julianday('now', '-30 days') " +
+    "GROUP BY date(saved_at) " +
+    "UNION " +
+    "SELECT revision FROM (SELECT revision FROM vault_versions WHERE recovery_hash = ? " +
+    "AND julianday(saved_at) IS NULL ORDER BY revision DESC LIMIT ?))"
+  ).bind(hash, hash, hash, hash, HISTORY_LIMIT));
   statements.push(db.prepare(
     "DELETE FROM vault_version_chunks WHERE recovery_hash = ? AND revision NOT IN " +
     "(SELECT revision FROM vault_versions WHERE recovery_hash = ?)"
