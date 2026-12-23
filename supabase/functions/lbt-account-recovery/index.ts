@@ -9,6 +9,9 @@ const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? Deno.env.get("S
 const VAULT = "lbt_account_vaults";
 const VERSIONS = "lbt_account_vault_versions";
 const MAX_PAYLOAD_BYTES = 12 * 1024 * 1024;
+// Supabase Free is the shared primary store. Keep one current vault payload to 1.5 MiB;
+// larger users stay fully supported by the independent Cloudflare D1 copy (12 MiB max).
+const MAX_PRIMARY_PAYLOAD_BYTES = 1536 * 1024;
 const MAX_ENTRIES = 1500;
 const HISTORY_LIMIT = 62;
 // Per-recovery-key history budget. The encrypted/gzipped JSONB payload is measured
@@ -54,13 +57,20 @@ async function hashPayload(payload: Record<string, unknown>): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-function validatePayload(payload: unknown): Record<string, unknown> {
+function validatePayload(payload: unknown, options: { maxBytes?: number; tooLargeStatus?: number } = {}): Record<string, unknown> {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
     throw new Error("バックアップデータの形式が正しくありません。");
   }
   const encoded = JSON.stringify(payload);
-  if (new TextEncoder().encode(encoded).byteLength > MAX_PAYLOAD_BYTES) {
-    throw new Error("バックアップが大きすぎます（上限12MB）。画像を減らすか、JSONファイルで保存してください。");
+  const encodedBytes = new TextEncoder().encode(encoded).byteLength;
+  const maxBytes = Number(options.maxBytes) > 0 ? Number(options.maxBytes) : MAX_PAYLOAD_BYTES;
+  if (encodedBytes > maxBytes) {
+    const isPrimaryLimit = maxBytes === MAX_PRIMARY_PAYLOAD_BYTES;
+    const error = new Error(isPrimaryLimit
+      ? "Supabase主保全先の1保管庫あたり1.5MiB上限を超えました。Cloudflare D1へ自動的に切り替えて保全します。"
+      : "バックアップが大きすぎます（上限12MiB）。画像を減らすか、JSONファイルで保存してください。");
+    if (options.tooLargeStatus) (error as any).status = options.tooLargeStatus;
+    throw error;
   }
   const entries = (payload as Record<string, unknown>).entries;
   if ((payload as Record<string, unknown>).format !== "lbt-account-backup"
@@ -205,7 +215,7 @@ async function handle(body: any, req: Request) {
   }
 
   if (action === "create_recovery") {
-    const payload = validatePayload(body.payload);
+    const payload = validatePayload(body.payload, { maxBytes: MAX_PRIMARY_PAYLOAD_BYTES, tooLargeStatus: 413 });
     const key = normalizeRecoveryKey(body.recoveryKey);
     const hash = await hashRecoveryKey(key);
     const existing = await getVaultByHash(hash);
@@ -298,13 +308,13 @@ async function handle(body: any, req: Request) {
       `select=revision,payload&vault_id=eq.${vault.id}&revision=eq.${wanted}&limit=1`);
     const previous = Array.isArray(rows) ? rows[0] : null;
     if (!previous) throw new Error("その世代は保管されていません。");
-    const result = await updateVault(vault, validatePayload(previous.payload), Number(vault.revision));
+    const result = await updateVault(vault, validatePayload(previous.payload, { maxBytes: MAX_PRIMARY_PAYLOAD_BYTES, tooLargeStatus: 413 }), Number(vault.revision));
     if (result.conflict) return { conflict: true, revision: result.vault?.revision };
     return { found: true, revision: Number(result.vault.revision), payload: result.vault.payload, updatedAt: result.vault.updated_at };
   }
 
   if (action === "replicate") {
-    const payload = validatePayload(body.payload);
+    const payload = validatePayload(body.payload, { maxBytes: MAX_PRIMARY_PAYLOAD_BYTES, tooLargeStatus: 413 });
     const expectedRevision = Number(body.expectedRevision);
     const targetRevision = Number(body.targetRevision);
     const currentRevision = Number(vault.revision);
@@ -332,7 +342,7 @@ async function handle(body: any, req: Request) {
     return { found: true, revision: Number(rows[0].revision), payloadHash: await hashPayload(payload), updatedAt: rows[0].updated_at };
   }
 
-  const payload = validatePayload(body.payload);
+  const payload = validatePayload(body.payload, { maxBytes: MAX_PRIMARY_PAYLOAD_BYTES, tooLargeStatus: 413 });
   const expectedRevision = Number(body.expectedRevision);
   const result = await updateVault(vault, payload, expectedRevision);
   if (result.conflict) return { conflict: true, revision: Number(result.vault?.revision ?? 0), payload: result.vault?.payload ?? null, updatedAt: result.vault?.updated_at ?? null };
