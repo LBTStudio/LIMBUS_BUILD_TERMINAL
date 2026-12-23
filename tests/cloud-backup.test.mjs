@@ -318,6 +318,9 @@ test("自動保全は毎時実行し、履歴は復旧キー単位の容量予�
   assert.ok(recovery.includes("const HISTORY_BYTES_LIMIT = 1536 * 1024;"));
   assert.ok(recovery.includes("p_vault_id: String(vault.id)"));
   assert.ok(recovery.includes("const MAX_PRIMARY_PAYLOAD_BYTES = 1024 * 1024;"));
+  const createBlock = recovery.slice(recovery.indexOf('if (action === "create_recovery")'), recovery.indexOf('if (action === "head")'));
+  assert.equal((createBlock.match(/enforceRecoveryCreateLimit\(req\)/g) || []).length, 1);
+  assert.ok(createBlock.indexOf("enforceRecoveryCreateLimit(req)") < createBlock.indexOf("validatePayload(body.payload"));
   assert.ok(fallbackWorker.includes("const HISTORY_LIMIT = 78;"));
   assert.ok(fallbackWorker.includes("const HISTORY_BYTES_LIMIT = 12 * 1024 * 1024;"));
 });
