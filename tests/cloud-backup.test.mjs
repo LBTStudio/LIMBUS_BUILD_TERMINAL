@@ -13,6 +13,7 @@ const html = read("index.html");
 const cloudCss = read("assets/cloud-backup.css");
 const doc = read("docs/optional-account-cloud-backup.md");
 const migration = read("supabase/migrations/20261025211015_lbt_account_vaults.sql");
+const historyBudgetMigration = read("supabase/migrations/20261223120000_lbt_account_vault_history_budget.sql");
 const hardeningMigration = read("supabase/migrations/20261025212903_lbt_account_vault_access_hardening.sql");
 const anonymousMigration = read("supabase/migrations/202610260002_reject_anonymous_vault_access.sql");
 const recovery = read("supabase/functions/lbt-account-recovery/index.ts");
@@ -68,9 +69,8 @@ test("同期競合では古いデータを自動上書きせず、更新履歴�
   assert.match(recovery, /const HISTORY_LIMIT = 62/);
   assert.match(recovery, /HOURLY_RETENTION_MS = 48 \\* 60 \\* 60 \* 1000/);
   assert.match(recovery, /DAILY_RETENTION_MS = 30 \\* 24 \* 60 \* 60 \* 1000/);
-  assert.match(recovery, /DAILY_WINDOW_MS = HOURLY_RETENTION_MS \\+ DAILY_RETENTION_MS/);
-  assert.match(recovery, /\.slice\(0, 48\)/);
-  assert.match(recovery, /\.slice\(0, 30\)/);
+  assert.match(recovery, /lbt_prune_account_vault_history/);
+  assert.match(recovery, /p_vault_id: String\(vault\.id\)/);
   assert.match(recovery, /HOURLY_RETENTION_MS = 48 \* 60 \* 60 \* 1000/);
   assert.match(recovery, /DAILY_RETENTION_MS = 30 \* 24 \* 60 \* 60 \* 1000/);
 });
@@ -313,9 +313,24 @@ test("自動保全は1時間ごとの最新スナップショットにまとめ�
   assert.match(client, /端末の変更を次回保全予定/);
   assert.doesNotMatch(client, /setTimeout\(syncAutomatically, 1800\)/);
   assert.match(client, /最新データを1時間ごとにオンライン保全します/);
-  assert.match(recovery, /const HISTORY_LIMIT = 78/);
+  assert.match(recovery, /const HISTORY_LIMIT = 62/);
   assert.match(fallbackWorker, /HISTORY_LIMIT = 78/);
 });
+
+test("復旧キーごとに履歴容量を分離し、他ユーザーの世代を削除しない", () => {
+  assert.match(historyBudgetMigration, /lbt_prune_account_vault_history/);
+  assert.match(historyBudgetMigration, /where vault_id = p_vault_id/);
+  assert.match(historyBudgetMigration, /pg_column_size\(versions\.payload\)/);
+  assert.match(historyBudgetMigration, /p_max_bytes/);
+  assert.match(historyBudgetMigration, /security invoker/i);
+  assert.match(historyBudgetMigration, /grant execute[^;]*service_role/i);
+  assert.doesNotMatch(historyBudgetMigration, /delete from public\.lbt_account_vault_versions\s*;/i);
+  assert.match(recovery, /const HISTORY_BYTES_LIMIT = 768 \\* 1024/);
+  assert.match(recovery, /p_vault_id: String\(vault\.id\)/);
+  assert.match(client, /Number\(primaryError\.status\) === 413/);
+  assert.match(client, /const MAX_PRIMARY_PAYLOAD_BYTES = 1536 \\* 1024/);
+});
+
 
 test("削除済みアカウントの退避キーは生存アカウントとして数えず、削除と再追加の分岐は自動統合しない", () => {
   assert.match(client, /key === "lbt_account_trash"\s*\|\| key\.startsWith\("lbt_account_trash_"\)/);
