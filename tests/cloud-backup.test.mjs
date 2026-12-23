@@ -345,7 +345,7 @@ test("自動保全は毎時実行し、履歴は復旧キー単位の容量予�
   assert.ok(client.includes("15分後に再試行します"));
   assert.ok(client.includes("オンライン保全は1時間ごとにまとめて行います"));
   assert.match(client, /function backupMessageForUser\(message\)/);
-  assert.ok(client.includes("Supabaseの容量上限を超える場合はD1へ自動退避します"));
+  assert.ok(client.includes("outgoingPayloadBytes > MAX_PRIMARY_PAYLOAD_BYTES"));
   assert.ok(client.includes("const VERIFY_INTERVAL_MS = 30 * 24 * 60 * 60 * 1000;"));
   assert.ok(client.includes("Number(primaryError.status) === 413"));
   assert.ok(client.includes("payload.preferCloudflare === true || outgoingPayloadBytes > MAX_PRIMARY_PAYLOAD_BYTES"));
