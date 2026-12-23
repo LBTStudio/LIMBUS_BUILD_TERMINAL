@@ -10,7 +10,9 @@ const VAULT = "lbt_account_vaults";
 const VERSIONS = "lbt_account_vault_versions";
 const MAX_PAYLOAD_BYTES = 12 * 1024 * 1024;
 const MAX_ENTRIES = 1500;
-const HISTORY_LIMIT = 28;
+const HISTORY_LIMIT = 78;
+const HOURLY_RETENTION_MS = 48 * 60 * 60 * 1000;
+const DAILY_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const ALLOWED_PREFIXES = ["lbt_account_", "lbt_accounts_", "lbt_epoch_account_"];
 
 function json(data: unknown, status = 200, origin = "*") {
@@ -155,10 +157,35 @@ async function addHistory(vault: any) {
     payload: vault.payload,
     payload_hash: payloadHash
   }, "resolution=ignore-duplicates,return=minimal");
-  const older = await rest(VERSIONS, "GET",
-    `select=id,revision&vault_id=eq.${vault.id}&order=revision.desc&offset=${HISTORY_LIMIT}&limit=1000`);
-  if (Array.isArray(older) && older.length) {
-    const ids = older.map((item: any) => String(item.id)).filter((id: string) => /^[0-9a-f-]{36}$/i.test(id));
+  // Retain one newest checkpoint per hour for 48 hours, then one per UTC day
+  // for the preceding 30 days. Invalid legacy timestamps are conservatively kept.
+  const versions = await rest(VERSIONS, "GET",
+    `select=id,revision,saved_at&vault_id=eq.${vault.id}&order=revision.desc&limit=1000`);
+  if (Array.isArray(versions) && versions.length) {
+    const now = Date.now();
+    const hourly = new Map<string, any>();
+    const daily = new Map<string, any>();
+    const invalid = versions.filter((item: any) => !Number.isFinite(Date.parse(String(item.saved_at || ""))));
+    for (const item of versions) {
+      const savedAt = Date.parse(String(item.saved_at || ""));
+      if (!Number.isFinite(savedAt)) continue;
+      const age = now - savedAt;
+      if (age <= HOURLY_RETENTION_MS) {
+        const bucket = new Date(savedAt).toISOString().slice(0, 13);
+        const previous = hourly.get(bucket);
+        if (!previous || Number(item.revision) > Number(previous.revision)) hourly.set(bucket, item);
+      } else if (age <= DAILY_RETENTION_MS) {
+        const bucket = new Date(savedAt).toISOString().slice(0, 10);
+        const previous = daily.get(bucket);
+        if (!previous || Number(item.revision) > Number(previous.revision)) daily.set(bucket, item);
+      }
+    }
+    const keepIds = new Set<string>([
+      ...[...hourly.values(), ...daily.values(), ...invalid.slice(0, HISTORY_LIMIT)]
+        .map((item: any) => String(item.id))
+    ]);
+    const ids = versions.map((item: any) => String(item.id))
+      .filter((id: string) => /^[0-9a-f-]{36}$/i.test(id) && !keepIds.has(id));
     if (ids.length) {
       const inList = `(${ids.join(",")})`;
       await rest(VERSIONS, "DELETE", `id=in.${encodeURIComponent(inList)}`, undefined, "return=minimal");
