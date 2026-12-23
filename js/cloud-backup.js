@@ -347,7 +347,7 @@
       };
     }).sort((a, b) => a.id.localeCompare(b.id));
   }
-  function mergeUnambiguousSnapshots(local, remote) {
+  function mergeUnambiguousSnapshots(local, remote, { preferCloudChanges = false } = {}) {
     try {
       const localEntries = new Map((local?.entries || []).map((item) => [item.key, item.value]));
       const remoteEntries = new Map((remote?.entries || []).map((item) => [item.key, item.value]));
@@ -359,7 +359,7 @@
       const localBodies = new Map(localRows.map((row) => [row.id, localEntries.get("lbt_account_" + row.id)]));
       const remoteBodies = new Map(remoteRows.map((row) => [row.id, remoteEntries.get("lbt_account_" + row.id)]));
       for (const [id, value] of localBodies) {
-        if (remoteBodies.has(id) && remoteBodies.get(id) !== value) return null;
+        if (remoteBodies.has(id) && remoteBodies.get(id) !== value && !preferCloudChanges) return null;
       }
 
       const parseIndex = (entries, rows) => {
@@ -390,7 +390,8 @@
       remoteIndex.forEach((entry) => accountsById.set(entry.id, entry));
       localIndex.forEach((entry) => {
         const previous = accountsById.get(entry.id);
-        if (!previous || (Number(entry.updatedAt) || 0) >= (Number(previous.updatedAt) || 0)) {
+        if (!previous || (preferCloudChanges && (Number(entry.updatedAt) || 0) >= (Number(previous.updatedAt) || 0))
+          || (!preferCloudChanges && (Number(entry.updatedAt) || 0) >= (Number(previous.updatedAt) || 0))) {
           accountsById.set(entry.id, entry);
         }
       });
@@ -402,8 +403,10 @@
       // any unknown same-key disagreement is deliberately left for manual comparison.
       for (const [key, value] of remoteEntries) {
         if (key === "lbt_accounts_index" || key === "lbt_account_active" || key === "lbt_accounts_icons") continue;
-        if (merged.has(key) && merged.get(key) !== value) return null;
-        if (!merged.has(key)) merged.set(key, value);
+        if (merged.has(key) && merged.get(key) !== value) {
+          if (!preferCloudChanges) return null;
+          merged.set(key, value);
+        } else if (!merged.has(key)) merged.set(key, value);
       }
 
       const parseIcons = (entries) => {
@@ -413,12 +416,15 @@
         if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid account icon map");
         return value;
       };
-      const icons = { ...parseIcons(remoteEntries), ...parseIcons(localEntries) };
+      const icons = preferCloudChanges
+        ? { ...parseIcons(localEntries), ...parseIcons(remoteEntries) }
+        : { ...parseIcons(remoteEntries), ...parseIcons(localEntries) };
       merged.set("lbt_accounts_index", JSON.stringify({ version: 1, accounts }));
       const activeLocal = String(localEntries.get("lbt_account_active") || "");
       const activeRemote = String(remoteEntries.get("lbt_account_active") || "");
-      const active = accountIds.has(activeLocal) ? activeLocal
-        : accountIds.has(activeRemote) ? activeRemote : (accounts[0]?.id || "");
+      const active = preferCloudChanges && accountIds.has(activeRemote) ? activeRemote
+        : accountIds.has(activeLocal) ? activeLocal
+          : accountIds.has(activeRemote) ? activeRemote : (accounts[0]?.id || "");
       if (active) merged.set("lbt_account_active", active);
       else merged.delete("lbt_account_active");
       if (Object.keys(icons).length) merged.set("lbt_accounts_icons", JSON.stringify(icons));
