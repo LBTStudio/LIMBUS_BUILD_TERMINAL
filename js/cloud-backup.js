@@ -1318,46 +1318,76 @@
       const same = Boolean(baselineTrusted && baselineHash === localHash
         && known === Number(current.revision));
 
-      if (!same && (!known || known !== Number(current.revision))) {
-        // A missing baseline or moved remote revision is resolved against decrypted content,
-        // never by comparing local plaintext to the encrypted envelope hash.
+      if (!baselineTrusted || !known || known !== Number(current.revision)) {
+        // Existing clients can carry a stale/untagged baseline. Re-read and decrypt the
+        // current vault, then merge disjoint account sets instead of perpetuating a false conflict.
         const latest = await getRemote({ recoveryKey: key });
-        const latestHash = latest.found && latest.payload ? await hashSnapshot(latest.payload) : "";
-        if (latestHash && latestHash === localHash) {
+        if (!latest.found || !latest.payload) throw new Error("最新のオンライン保全データを復号できませんでした。");
+        const latestHash = await hashSnapshot(latest.payload);
+        if (latestHash === localHash) {
           writeSyncBaseline(localHash, latest.revision);
           const dualProtected = latest.mirrorSynced !== false && !latest.secondaryUnavailable && !latest.repairPending;
           emit({
             conflict: false, remoteExists: true, revision: Number(latest.revision),
             label: dualProtected ? "二重保全・同期済み" : "保全先の一部が未確認",
             mirrorSynced: dualProtected,
-            message: "暗号化バックアップを復号して端末の最新データと照合しました。内容が一致したため、新しい世代は作成せず同期基準だけを更新しました。"
+            message: "既存の同期競合表示を解消しました。暗号化バックアップを復号して端末の内容と照合した結果、一致したため同期基準だけを更新しました。"
           });
           return;
         }
-        const unverified = !baselineTrusted || !known;
-        emit({
-          conflict: !unverified, remoteExists: true, revision: Number(current.revision),
-          label: unverified ? "同期基準の確認が必要" : "同期競合あり",
-          message: unverified
-            ? "この端末には安全な同期基準がありません。復号した保全データとローカルデータの一致を確認できなかったため、自動上書きを停止しました。保全パネルで内容を比較してください。"
-            : "前回同期後にクラウド側の世代も更新されています。別々の変更を自動統合・上書きせず、保全パネルで差分を確認してください。"
-        });
-        return;
-      }
 
-      if (!baselineTrusted || !known) {
-        const latest = await getRemote({ recoveryKey: key });
-        const latestHash = latest.found && latest.payload ? await hashSnapshot(latest.payload) : "";
-        if (latestHash && latestHash === localHash) {
-          writeSyncBaseline(localHash, latest.revision);
-          emit({ conflict: false, remoteExists: true, revision: Number(latest.revision),
-            label: "二重保全・同期済み",
-            message: "復号したクラウド内容とこの端末の最新データが一致しました。重複した世代は作成しません。" });
+        const localUnchanged = baselineTrusted && baselineHash === localHash;
+        const merged = mergeUnambiguousSnapshots(payload, latest.payload, {
+          preferCloudChanges: localUnchanged
+        });
+        if (merged) {
+          const stillCurrent = await hashSnapshot(collectLocalSnapshot()) === localHash;
+          if (!stillCurrent) {
+            writeStorage(LAST_SYNC_CHECK_KEY, String(Date.now() - SYNC_INTERVAL_MS));
+            emit({ conflict: false, label: "ローカル更新を検出", message: "照合中に端末データが更新されました。最新内容を次のチェックで保全します。古いスナップショットは送信していません。" });
+            return;
+          }
+          const latestHead = await getRemote({ metadataOnly: true });
+          if (!latestHead.found || Number(latestHead.revision) !== Number(latest.revision)) {
+            const changedError = new Error("照合中にクラウド側の世代が更新されました。再照合してください。");
+            changedError.status = 409;
+            throw changedError;
+          }
+          const mergedHash = await hashSnapshot(merged);
+          const result = await callRecovery({
+            action: "backup", expectedRevision: Number(latest.revision), payload: merged, recoveryKey: key
+          });
+          if (result.conflict) {
+            const conflictError = new Error("同期中にクラウド側が更新されました。再照合してください。");
+            conflictError.status = 409;
+            throw conflictError;
+          }
+          if (!result.found) throw new Error("統合したオンライン保全データを保存できませんでした。");
+          if (mergedHash !== localHash) {
+            applySnapshot(merged, { enableSync: true, revision: Number(result.revision) });
+            announceRestored();
+          }
+          writeSyncBaseline(mergedHash, result.revision);
+          const dualProtected = result._mirror && result._mirror.ok;
+          emit({
+            conflict: false, remoteExists: true, revision: Number(result.revision),
+            label: dualProtected ? "既存データを統合・二重保全済み" : "既存データを統合・保全済み",
+            mirrorSynced: dualProtected,
+            message: "旧バージョンの同期基準を再照合し、同じアカウントの競合しないデータと片側だけにあるアカウントを統合しました。統合前のクラウド世代は復元履歴に残しています。"
+          });
           return;
         }
-        emit({ conflict: false, remoteExists: true, revision: Number(current.revision),
-          label: "同期基準の確認が必要",
-          message: "同期基準がないため自動アップロードを停止しました。保全パネルでローカルとクラウドを比較し、保存先を選択してください。" });
+
+        const actualDivergence = baselineTrusted && baselineHash !== localHash;
+        emit({
+          conflict: actualDivergence,
+          remoteExists: true,
+          revision: Number(latest.revision),
+          label: actualDivergence ? "同期競合あり" : "同期内容の確認が必要",
+          message: actualDivergence
+            ? "同じアカウントIDの内容が端末とクラウドで異なり、双方に変更がある可能性があります。自動統合はせず、保全パネルで差分を確認してください。"
+            : "旧バージョンの同期基準がない状態で同じアカウントの内容が異なっています。誤った側で上書きしないよう自動更新を止めました。保全パネルで差分を確認してください。"
+        });
         return;
       }
 
