@@ -1336,7 +1336,9 @@
     initialized = true;
     await refresh();
     if (readStorage(ENABLED_KEY) === "1") {
-      if (!Number(readStorage(LAST_SYNC_CHECK_KEY) || 0)) markSyncCheck();
+      if (!Number(readStorage(LAST_SYNC_CHECK_KEY) || 0)) {
+        writeStorage(LAST_SYNC_CHECK_KEY, String(Date.now() - SYNC_INTERVAL_MS));
+      }
       scheduleSync();
     }
   }
