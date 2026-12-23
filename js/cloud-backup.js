@@ -360,7 +360,8 @@
     const prefix = "lbt_account_";
     for (const key of values.keys()) {
       if (!key.startsWith(prefix) || key === "lbt_account_active"
-        || key === "lbt_accounts_icons" || key.startsWith("lbt_cloud_")) continue;
+        || key === "lbt_accounts_icons" || key === "lbt_account_trash"
+        || key.startsWith("lbt_account_trash_") || key.startsWith("lbt_cloud_")) continue;
       const id = key.slice(prefix.length);
       if (!id || id.includes(".corrupt.") || id.includes(".backup.")) continue;
       if (!indexed.has(id)) indexed.set(id, { id, name: id });
@@ -386,6 +387,24 @@
       const localRows = accountRowsFromSnapshot(local);
       const remoteRows = accountRowsFromSnapshot(remote);
       if (!hasCompleteMeaningfulAccountData(local) || !hasCompleteMeaningfulAccountData(remote)) return null;
+
+      const deletedAccountId = (entries) => {
+        const raw = entries.get("lbt_account_trash");
+        if (!raw) return "";
+        try {
+          const value = JSON.parse(raw);
+          return String(value?.id || "");
+        } catch (_) {
+          return null;
+        }
+      };
+      const localDeletedId = deletedAccountId(localEntries);
+      const remoteDeletedId = deletedAccountId(remoteEntries);
+      if (localDeletedId === null || remoteDeletedId === null) return null;
+      if (localDeletedId && (localRows.some((row) => row.id === localDeletedId)
+        || remoteRows.some((row) => row.id === localDeletedId))) return null;
+      if (remoteDeletedId && (remoteRows.some((row) => row.id === remoteDeletedId)
+        || localRows.some((row) => row.id === remoteDeletedId))) return null;
 
       const localBodies = new Map(localRows.map((row) => [row.id, localEntries.get("lbt_account_" + row.id)]));
       const remoteBodies = new Map(remoteRows.map((row) => [row.id, remoteEntries.get("lbt_account_" + row.id)]));
