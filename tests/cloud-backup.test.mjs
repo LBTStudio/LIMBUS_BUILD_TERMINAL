@@ -65,7 +65,9 @@ test("同期競合では古いデータを自動上書きせず、更新履歴�
   assert.match(client, /async function restoreRevision\(revision\)/);
   assert.match(recovery, /expectedRevision/);
   assert.match(recovery, /async function addHistory\(vault(?:: any)?\)/);
-  assert.match(recovery, /const HISTORY_LIMIT = 28/);
+  assert.match(recovery, /const HISTORY_LIMIT = 78/);
+  assert.match(recovery, /HOURLY_RETENTION_MS = 48 \* 60 \* 60 \* 1000/);
+  assert.match(recovery, /DAILY_RETENTION_MS = 30 \* 24 \* 60 \* 60 \* 1000/);
 });
 
 test("バックアップテーブルは所有者単位のRLSで保護される", () => {
@@ -200,7 +202,10 @@ test("保全APIはOAuthセッションではなく復旧キーのみを受け付
 test("Cloudflareの独立保管先は12MiBのチャンク保存・10世代履歴を備え、ページ解析を扱わない", () => {
   assert.match(fallbackWorker, /MAX_PAYLOAD_BYTES = 12 \* 1024 \* 1024/);
   assert.match(fallbackWorker, /CHUNK_CHARS = 350000/);
-  assert.match(fallbackWorker, /HISTORY_LIMIT = 28/);
+  assert.match(fallbackWorker, /HISTORY_LIMIT = 78/);
+  assert.match(fallbackWorker, /strftime\(\x27%Y-%m-%dT%H\x27, saved_at\)/);
+  assert.match(fallbackWorker, /date\(saved_at\)/);
+  assert.match(fallbackWorker, /julianday\(saved_at\) >= julianday\(\x27now\x27, \x27-48 hours\x27\)/);
   assert.match(fallbackSchema, /CREATE TABLE IF NOT EXISTS vault_chunks/);
   assert.match(fallbackSchema, /CREATE TABLE IF NOT EXISTS vault_version_chunks/);
   assert.doesNotMatch(fallbackSchema, /site_counters/);
@@ -277,27 +282,39 @@ test("クラウド比較はごみ箱本体をアカウント行として数え�
 
 test("空のローカルデータまたは同期基準のない差分では自動同期がクラウドを上書きしない", () => {
   assert.match(client, /if \(!hasCompleteMeaningfulAccountData\(payload\)\)[\s\S]*?不完全な内容の自動アップロードを停止しました/);
-  assert.match(client, /if \(!same && \(!known \|\| known !== Number\(current\.revision\)\)\)/);
+  assert.match(client, /if \(!baselineTrusted \|\| !known \|\| known !== Number\(current\.revision\)\)/);
 });
 
 
-test("自動保全は6時間ごとの最新スナップショットにまとめ、ローカル保存は既存方式のまま", () => {
-  assert.match(client, /const SYNC_INTERVAL_MS = 6 \* 60 \* 60 \* 1000/);
+test("自動保全は1時間ごとの最新スナップショットにまとめ、ローカル保存は既存方式のまま", () => {
+  assert.match(client, /const SYNC_INTERVAL_MS = 60 \* 60 \* 1000/);
   assert.match(client, /function scheduleSync\(options = \{\}\)/);
   assert.match(client, /if \(syncTimer && !reset && !immediate\) return/);
   assert.match(client, /scheduleSync\(\{ reset: true \}\)/);
   assert.match(client, /async function hasCompleteMeaningfulAccountData\(payload = null\)/);
-  assert.match(client, /const HISTORY_LIMIT = 28/);
+  assert.match(client, /const HISTORY_LIMIT = 78/);
   assert.match(client, /const SYNC_RETRY_MS = 15 \* 60 \* 1000/);
   assert.match(client, /15分後に再試行します/);
-  assert.match(client, /最新の全アカウントデータを6時間ごとにスナップショットとして保存します/);
+  assert.match(client, /最新データを1時間ごとにオンライン保全します/);
+  assert.match(client, /直近48時間は毎時、以降30日間は日次の復元ポイントを保持します/);
+  assert.match(client, /const VERIFY_INTERVAL_MS = 30 \* 24 \* 60 \* 60 \* 1000/);
+  assert.match(client, /async function verifyRemoteSnapshotIfDue/);
+  assert.match(client, /mergeUnambiguousSnapshots\(payload, latest\.payload/);
   assert.match(client, /baselineTrusted = readStorage\(BASELINE_KIND_KEY\) === "plaintext-v1"/);
   assert.match(client, /クラウドに新しい世代あり/);
   assert.match(client, /端末の変更を次回保全予定/);
   assert.doesNotMatch(client, /setTimeout\(syncAutomatically, 1800\)/);
-  assert.match(client, /最新の全アカウントデータを6時間ごとにスナップショットとして保存します/);
-  assert.match(recovery, /const HISTORY_LIMIT = 28/);
-  assert.match(fallbackWorker, /HISTORY_LIMIT = 28/);
+  assert.match(client, /最新データを1時間ごとにオンライン保全します/);
+  assert.match(recovery, /const HISTORY_LIMIT = 78/);
+  assert.match(fallbackWorker, /HISTORY_LIMIT = 78/);
+});
+
+test("旧同期基準の端末は初回照合し、競合しないアカウントだけを統合する", () => {
+  assert.match(client, /BASELINE_KIND_KEY\) === "plaintext-v1"/);
+  assert.match(client, /既存の同期競合表示を解消しました/);
+  assert.match(client, /function mergeUnambiguousSnapshots\(local, remote, \{ preferCloudChanges = false \} = \{\}\)/);
+  assert.match(client, /if \(remoteBodies\.has\(id\) && remoteBodies\.get\(id\) !== value && !preferCloudChanges\) return null/);
+  assert.match(client, /同じアカウントIDの内容が端末とクラウドで異なり/);
 });
 
 test("クラウド復元後にアカウントの起動世代を再取得する", () => {
