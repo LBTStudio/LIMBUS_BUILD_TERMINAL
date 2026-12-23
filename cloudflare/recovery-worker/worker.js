@@ -7,7 +7,7 @@ const MAX_PAYLOAD_BYTES = 12 * 1024 * 1024;
 const MAX_ENTRIES = 1500;
 const HISTORY_LIMIT = 78;
 // D1 is the long-retention copy; cap each recovery-key vault independently at 8 MiB.
-const HISTORY_BYTES_LIMIT = 8 * 1024 * 1024;
+const HISTORY_BYTES_LIMIT = 12 * 1024 * 1024;
 const CHUNK_CHARS = 350000; // <= 1.05 MB UTF-8 even for Japanese text.
 const ALLOWED_ORIGINS = new Set([
   "https://lbtstudio.github.io",
