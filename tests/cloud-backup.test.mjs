@@ -22,7 +22,7 @@ const shareHtml = read("share.html");
 
 test("復旧キーは任意で、初期化・ローカル保存だけではアップロードしない", () => {
   assert.match(client, /復旧キーは未設定です/);
-  assert.match(client, /function scheduleSync\(\)[\s\S]*?readStorage\(ENABLED_KEY\) !== "1"/);
+  assert.match(client, /function scheduleSync\(options = \{\}\)[\s\S]*?readStorage\(ENABLED_KEY\) !== "1"/);
   assert.match(client, /function setEnabled\(enabled\)/);
   assert.match(client, /window\.LBTCloudBackupPanel = CloudBackupPanel/);
   assert.match(ui, /window\.LBTCloudBackupPanel/);
@@ -62,7 +62,7 @@ test("同期競合では古いデータを自動上書きせず、更新履歴�
   assert.match(client, /async function restoreRevision\(revision\)/);
   assert.match(recovery, /expectedRevision/);
   assert.match(recovery, /async function addHistory\(vault(?:: any)?\)/);
-  assert.match(recovery, /const HISTORY_LIMIT = 10/);
+  assert.match(recovery, /const HISTORY_LIMIT = 28/);
 });
 
 test("バックアップテーブルは所有者単位のRLSで保護される", () => {
@@ -197,7 +197,7 @@ test("保全APIはOAuthセッションではなく復旧キーのみを受け付
 test("Cloudflareの独立保管先は12MiBのチャンク保存・10世代履歴を備え、ページ解析を扱わない", () => {
   assert.match(fallbackWorker, /MAX_PAYLOAD_BYTES = 12 \* 1024 \* 1024/);
   assert.match(fallbackWorker, /CHUNK_CHARS = 350000/);
-  assert.match(fallbackWorker, /HISTORY_LIMIT = 10/);
+  assert.match(fallbackWorker, /HISTORY_LIMIT = 28/);
   assert.match(fallbackSchema, /CREATE TABLE IF NOT EXISTS vault_chunks/);
   assert.match(fallbackSchema, /CREATE TABLE IF NOT EXISTS vault_version_chunks/);
   assert.doesNotMatch(fallbackSchema, /site_counters/);
@@ -275,6 +275,20 @@ test("クラウド比較はごみ箱本体をアカウント行として数え�
 test("空のローカルデータまたは同期基準のない差分では自動同期がクラウドを上書きしない", () => {
   assert.match(client, /if \(!hasCompleteMeaningfulAccountData\(payload\)\)[\s\S]*?自動同期を停止しました/);
   assert.match(client, /if \(!same && \(!known \|\| known !== Number\(current\.revision\)\)\)/);
+});
+
+
+test("自動保全は6時間ごとの最新スナップショットにまとめ、ローカル保存は即時のまま", () => {
+  assert.match(client, /const SYNC_INTERVAL_MS = 6 \* 60 \* 60 \* 1000/);
+  assert.match(client, /function scheduleSync\(options = \{\}\)/);
+  assert.match(client, /if \(syncTimer && !reset && !immediate\) return/);
+  assert.match(client, /scheduleSync\(\{ reset: true \}\)/);
+  assert.match(client, /async function hasCompleteMeaningfulAccountData\(payload = null\)/);
+  assert.match(client, /const HISTORY_LIMIT = 28/);
+  assert.doesNotMatch(client, /setTimeout\(syncAutomatically, 1800\)/);
+  assert.match(client, /最新の全アカウントデータを6時間ごとにスナップショットとして保存します/);
+  assert.match(recovery, /const HISTORY_LIMIT = 28/);
+  assert.match(fallbackWorker, /HISTORY_LIMIT = 28/);
 });
 
 test("クラウド復元後にアカウントの起動世代を再取得する", () => {
