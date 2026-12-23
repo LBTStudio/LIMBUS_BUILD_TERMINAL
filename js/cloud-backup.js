@@ -735,7 +735,7 @@
       outgoing = { ...payload, payload: await sealPayloadForCloud(payload.payload, key) };
     }
     let result;
-    const mutatingAction = key && ["create_recovery", "backup", "restore_revision"].includes(payload.action);
+    const mutatingAction = key && ["backup", "restore_revision"].includes(payload.action);
     const outgoingPayloadBytes = outgoing && outgoing.payload
       ? new TextEncoder().encode(JSON.stringify(outgoing.payload)).byteLength : 0;
     // Once a per-vault snapshot exceeds Supabase's server-side cap, write directly
@@ -759,7 +759,9 @@
       /* Best-effort backfill after a failover write. If Supabase is still down,
          the next dual-read will repair it when service returns. */
       if (key && ["create_recovery", "backup", "restore_revision"].includes(payload.action)) {
-        result._mirror = await mirrorMutation(payload.action, result, outgoing, key);
+        result._mirror = Number(primaryError.status) === 413
+          ? { ok: false, skipped: true, provider: "supabase", reason: "per-vault-payload-limit" }
+          : await mirrorMutation(payload.action, result, outgoing, key);
       }
       return result;
     }
