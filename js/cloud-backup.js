@@ -1099,10 +1099,11 @@
       emit({
         mode: "recovery",
         label,
-        message: remote.primaryCapacityBlocked
-          ? "この保管庫はSupabaseの1.5MiB上限を超えているため、Cloudflare D1を主な保全先として使っています。履歴は復旧キーごとの8MiB予算内で保持されます。"
-          : conflict
-          ? "前回同期後に端末とクラウドの両方が別々に更新されています。自動上書きは停止しました。保全パネルで内容を比較し、復元する側を選んでください."
+        message: conflict
+          ? "前回同期後に端末とクラウドの両方が別々に更新されています。自動上書きは停止しました。保全パネルで内容を比較し、復元する側を選んでください。"
+          : remote.primaryCapacityBlocked
+            ? "この保管庫はSupabaseの1MiB上限を超えているため、Cloudflare D1を主な保全先として使っています。履歴は復旧キーごとの12MiB予算内で保持されます。"
+
           : baselineNeedsReview
             ? "この端末には信頼できる同期基準がありません。暗号文ハッシュでは一致判定せず、初回の復号照合後に同期基準を登録します。自動上書きは行いません。"
             : cloudAhead
@@ -1233,7 +1234,7 @@
       message: dualProtected
         ? "全アカウントデータをSupabase・Cloudflareの両方へ保存しました。復旧キーは変わりません。"
         : cloudflareOnly
-          ? "この保管庫はSupabaseの1.5MiB上限を超えたため、Cloudflare D1へ保存しました。D1には最大12MiBの現行データを保管できます。Supabaseへの複製は容量上限により行っていません。"
+          ? "この保管庫はSupabaseの1MiB上限を超えたため、Cloudflare D1へ保存しました。D1には最大12MiBの現行データを保管できます。Supabaseへの複製は容量上限により行っていません。"
           : "Supabaseへの保存は完了しましたが、Cloudflareへの複製を確認できません。ローカル保存は維持されています。復旧キーは変わりません。" });
     return true;
   }
@@ -1278,7 +1279,7 @@
       message: result._mirror && result._mirror.ok
         ? "復旧キーとデータをSupabase・Cloudflareの両方へ保存しました。同じキーを継続して使えます。"
         : result._provider === "cloudflare"
-          ? "このデータはSupabaseの1.5MiB上限を超えたため、Cloudflare D1へ保存しました。復旧キーは変わりません。JSONバックアップも別途保管してください。"
+          ? "このデータはSupabaseの1MiB上限を超えたため、Cloudflare D1へ保存しました。復旧キーは変わりません。JSONバックアップも別途保管してください。"
           : "復旧キーを発行し、Supabaseへの保存は完了しましたが、Cloudflareへの複製は確認できません。復旧キーとJSONバックアップを別の安全な場所にも保管してください。"
     });
     return true;
@@ -1576,7 +1577,7 @@
         message: dualProtected
           ? "この時点の最新ローカル全アカウントデータをSupabase・Cloudflareへ保全しました。前の世代は履歴に残っています。次回は1時間後に確認します。"
           : cloudflareOnly
-            ? "Supabaseの1.5MiB上限を超えたためCloudflare D1へ最新データを保全しました。前の世代はD1の履歴に残しています。次回は1時間後に確認します。"
+            ? "Supabaseの1MiB上限を超えたためCloudflare D1へ最新データを保全しました。前の世代はD1の履歴に残しています。次回は1時間後に確認します。"
             : "最新ローカル全アカウントデータをSupabaseへ保存しましたが、Cloudflareへの複製は未確認です。次の確認は1時間後です。" });
     })().catch((error) => {
       const message = error.message || "同期に失敗しました。";
