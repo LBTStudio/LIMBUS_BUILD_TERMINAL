@@ -203,11 +203,8 @@ function buildCommitStatements(db, hash, current, payload, payloadHash, targetRe
     "SELECT MAX(revision) FROM vault_versions WHERE recovery_hash = ? " +
     "AND julianday(saved_at) < julianday('now', '-48 hours') " +
     "AND julianday(saved_at) >= julianday('now', '-30 days') " +
-    "GROUP BY date(saved_at) " +
-    "UNION " +
-    "SELECT revision FROM (SELECT revision FROM vault_versions WHERE recovery_hash = ? " +
-    "AND julianday(saved_at) IS NULL ORDER BY revision DESC LIMIT ?))"
-  ).bind(hash, hash, hash, hash, HISTORY_LIMIT));
+    "GROUP BY date(saved_at))"
+  ).bind(hash, hash, hash));
   statements.push(db.prepare(
     "DELETE FROM vault_version_chunks WHERE recovery_hash = ? AND revision NOT IN " +
     "(SELECT revision FROM vault_versions WHERE recovery_hash = ?)"
