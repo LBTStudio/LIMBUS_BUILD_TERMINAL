@@ -215,6 +215,9 @@ async function handle(body: any, req: Request) {
   }
 
   if (action === "create_recovery") {
+    // Apply the per-IP creation limit before parsing large payloads, so a 413
+    // primary quota response cannot be used to bypass the recovery-key rate limit.
+    await enforceRecoveryCreateLimit(req);
     const payload = validatePayload(body.payload, { maxBytes: MAX_PRIMARY_PAYLOAD_BYTES, tooLargeStatus: 413 });
     const key = normalizeRecoveryKey(body.recoveryKey);
     const hash = await hashRecoveryKey(key);
