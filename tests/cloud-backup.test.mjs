@@ -281,7 +281,7 @@ test("空のローカルデータまたは同期基準のない差分では自�
 });
 
 
-test("自動保全は6時間ごとの最新スナップショットにまとめ、ローカル保存は即時のまま", () => {
+test("自動保全は6時間ごとの最新スナップショットにまとめ、ローカル保存は既存方式のまま", () => {
   assert.match(client, /const SYNC_INTERVAL_MS = 6 \* 60 \* 60 \* 1000/);
   assert.match(client, /function scheduleSync\(options = \{\}\)/);
   assert.match(client, /if \(syncTimer && !reset && !immediate\) return/);
