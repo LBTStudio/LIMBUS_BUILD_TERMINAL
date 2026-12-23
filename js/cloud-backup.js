@@ -347,6 +347,97 @@
       };
     }).sort((a, b) => a.id.localeCompare(b.id));
   }
+  function mergeUnambiguousSnapshots(local, remote) {
+    try {
+      const localEntries = new Map((local?.entries || []).map((item) => [item.key, item.value]));
+      const remoteEntries = new Map((remote?.entries || []).map((item) => [item.key, item.value]));
+      if (!localEntries.size || !remoteEntries.size) return null;
+      const localRows = accountRowsFromSnapshot(local);
+      const remoteRows = accountRowsFromSnapshot(remote);
+      if (!hasCompleteMeaningfulAccountData(local) || !hasCompleteMeaningfulAccountData(remote)) return null;
+
+      const localBodies = new Map(localRows.map((row) => [row.id, localEntries.get("lbt_account_" + row.id)]));
+      const remoteBodies = new Map(remoteRows.map((row) => [row.id, remoteEntries.get("lbt_account_" + row.id)]));
+      for (const [id, value] of localBodies) {
+        if (remoteBodies.has(id) && remoteBodies.get(id) !== value) return null;
+      }
+
+      const parseIndex = (entries, rows) => {
+        const raw = entries.get("lbt_accounts_index");
+        let parsed = null;
+        if (raw != null) {
+          try { parsed = JSON.parse(raw); } catch (_) { return null; }
+          const list = Array.isArray(parsed) ? parsed : parsed && Array.isArray(parsed.accounts) ? parsed.accounts : null;
+          if (!list) return null;
+        }
+        const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.accounts) ? parsed.accounts : [];
+        const byId = new Map();
+        list.forEach((entry) => {
+          const id = String(entry?.id || "");
+          if (id) byId.set(id, { ...entry, id });
+        });
+        rows.forEach((row) => {
+          if (!byId.has(row.id)) byId.set(row.id, {
+            id: row.id, name: row.name, purpose: "", createdAt: 0, updatedAt: 0
+          });
+        });
+        return [...byId.values()];
+      };
+      const localIndex = parseIndex(localEntries, localRows);
+      const remoteIndex = parseIndex(remoteEntries, remoteRows);
+      if (!localIndex || !remoteIndex) return null;
+      const accountsById = new Map();
+      remoteIndex.forEach((entry) => accountsById.set(entry.id, entry));
+      localIndex.forEach((entry) => {
+        const previous = accountsById.get(entry.id);
+        if (!previous || (Number(entry.updatedAt) || 0) >= (Number(previous.updatedAt) || 0)) {
+          accountsById.set(entry.id, entry);
+        }
+      });
+      const accounts = [...accountsById.values()];
+      const accountIds = new Set(accounts.map((entry) => entry.id));
+      const merged = new Map(localEntries);
+
+      // Merge all non-conflicting body/archive values. A same-ID body conflict or
+      // any unknown same-key disagreement is deliberately left for manual comparison.
+      for (const [key, value] of remoteEntries) {
+        if (key === "lbt_accounts_index" || key === "lbt_account_active" || key === "lbt_accounts_icons") continue;
+        if (merged.has(key) && merged.get(key) !== value) return null;
+        if (!merged.has(key)) merged.set(key, value);
+      }
+
+      const parseIcons = (entries) => {
+        const raw = entries.get("lbt_accounts_icons");
+        if (raw == null) return {};
+        const value = JSON.parse(raw);
+        if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid account icon map");
+        return value;
+      };
+      const icons = { ...parseIcons(remoteEntries), ...parseIcons(localEntries) };
+      merged.set("lbt_accounts_index", JSON.stringify({ version: 1, accounts }));
+      const activeLocal = String(localEntries.get("lbt_account_active") || "");
+      const activeRemote = String(remoteEntries.get("lbt_account_active") || "");
+      const active = accountIds.has(activeLocal) ? activeLocal
+        : accountIds.has(activeRemote) ? activeRemote : (accounts[0]?.id || "");
+      if (active) merged.set("lbt_account_active", active);
+      else merged.delete("lbt_account_active");
+      if (Object.keys(icons).length) merged.set("lbt_accounts_icons", JSON.stringify(icons));
+      else merged.delete("lbt_accounts_icons");
+
+      const snapshot = {
+        format: "lbt-account-backup",
+        version: 1,
+        capturedAt: new Date().toISOString(),
+        entries: [...merged.entries()].map(([key, value]) => ({ key, value })).sort((a, b) => a.key.localeCompare(b.key))
+      };
+      validateSnapshot(snapshot);
+      if (!hasCompleteMeaningfulAccountData(snapshot)) return null;
+      return snapshot;
+    } catch (_) {
+      return null;
+    }
+  }
+
   function normalizeAccountLabel(value) {
     return String(value || "").normalize("NFKC").trim().replace(/\\s+/gu, " ").toLocaleLowerCase();
   }
