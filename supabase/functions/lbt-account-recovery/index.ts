@@ -11,12 +11,12 @@ const VERSIONS = "lbt_account_vault_versions";
 const MAX_PAYLOAD_BYTES = 12 * 1024 * 1024;
 // Supabase Free is the shared primary store. Keep one current vault payload to 1.5 MiB;
 // larger users stay fully supported by the independent Cloudflare D1 copy (12 MiB max).
-const MAX_PRIMARY_PAYLOAD_BYTES = 1536 * 1024;
+const MAX_PRIMARY_PAYLOAD_BYTES = 1024 * 1024;
 const MAX_ENTRIES = 1500;
 const HISTORY_LIMIT = 62;
 // Per-recovery-key history budget. The encrypted/gzipped JSONB payload is measured
 // inside Postgres with pg_column_size; never fetch other users' payloads to estimate size.
-const HISTORY_BYTES_LIMIT = 768 * 1024;
+const HISTORY_BYTES_LIMIT = 1536 * 1024;
 const ALLOWED_PREFIXES = ["lbt_account_", "lbt_accounts_", "lbt_epoch_account_"];
 
 function json(data: unknown, status = 200, origin = "*") {
