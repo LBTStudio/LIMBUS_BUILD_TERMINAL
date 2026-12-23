@@ -881,28 +881,40 @@
         });
         return getStatus();
       }
-      const localRevision = Number(readStorage(REVISION_KEY) || 0);
       const baselineHash = String(readStorage(BASELINE_HASH_KEY) || "").toLowerCase();
       const baselineRevision = Number(readStorage(REVISION_KEY) || 0);
-      /* 暗号化封緘後、metadata 応答の payloadHash は封筒（暗文）に対するもので
-         平文比較に使えない。代わりに「前回同期時の平文指紋と世代」で一致を判定する:
-         端末内容が前回同期から変わっておらず、保全先の世代も前回同期のままであれば
-         内容は一致している。ベースラインが無い（初回照合前）場合は一致と判定しない。 */
-      const same = baselineHash && baselineRevision > 0
-        ? baselineHash === localHash && Number(remote.revision) === baselineRevision
-        : (remoteHash => remoteHash ? localHash === remoteHash : sameData(local, remote.payload))(String(remote.payloadHash || remote.payload_hash || ""));
-      const conflict = hasMeaningfulLocalData(local) && !same && localRevision > 0 && localRevision !== Number(remote.revision);
+      const hasBaseline = /^[a-f0-9]{64}$/.test(baselineHash) && baselineRevision > 0;
+      const localChanged = hasBaseline && baselineHash !== localHash;
+      const remoteChanged = hasBaseline && Number(remote.revision) !== baselineRevision;
+      // payloadHash is a ciphertext-envelope hash. Never compare it with the local plaintext hash.
+      // Classify changes only from the last trusted plaintext baseline and the remote revision.
+      const same = hasBaseline && !localChanged && !remoteChanged;
+      const conflict = hasMeaningfulLocalData(local) && hasBaseline && localChanged && remoteChanged;
+      const cloudAhead = hasBaseline && !localChanged && remoteChanged;
+      const localPending = hasBaseline && localChanged && !remoteChanged;
+      const baselineNeedsReview = !hasBaseline;
       const dualProtected = remote.mirrorSynced !== false && !remote.secondaryUnavailable && !remote.repairPending;
+      const label = conflict ? "同期競合あり"
+        : baselineNeedsReview ? "同期基準の確認が必要"
+          : cloudAhead ? "クラウドに新しい世代あり"
+            : localPending ? "端末の変更を次回保全予定"
+              : dualProtected ? "二重保全を確認" : "保全先の一部が未確認";
       emit({
         mode: "recovery",
-        label: conflict ? "同期競合あり" : dualProtected ? "二重保全を確認" : "保全先の一部が未確認",
+        label,
         message: conflict
-          ? "別の端末または別タブで保全データが更新されています。自動上書きは停止しました。復元する内容を選んでください。"
-          : !dualProtected
-            ? "データは取得できましたが、Supabase・Cloudflareの両方への保存を確認できていません。利用は継続できますが、JSONバックアップも別途保管してください。"
-            : same
-              ? "この端末と保全先の内容は一致しています。SupabaseとCloudflareの双方で同じ世代を確認しました。復旧キーは変わりません。"
-              : "保全データがあります。端末に別のデータがある場合は、復元またはこの端末からの更新を選んでください。",
+          ? "前回同期後に端末とクラウドの両方が別々に更新されています。自動上書きは停止しました。保全パネルで内容を比較し、復元する側を選んでください。"
+          : baselineNeedsReview
+            ? "この端末には信頼できる同期基準がありません。暗号文ハッシュでは一致判定せず、初回の復号照合後に同期基準を登録します。自動上書きは行いません。"
+            : cloudAhead
+              ? "前回同期以降にクラウド側だけで新しい世代が作られています。端末データは自動上書きせず、保全パネルで内容を比較してください。"
+              : localPending
+                ? "この端末のローカルデータだけが前回保全後に変更されています。端末内の保存は済んでおり、次の6時間チェックでクラウドへ保全します。"
+                : same
+                  ? dualProtected
+                    ? "この端末と保全先の同期基準は一致しています。SupabaseとCloudflareの双方で同じ世代を確認しました。"
+                    : "端末と取得できた保全先は一致していますが、二重保全は未確認です。JSONバックアップも別途保管してください。"
+                  : "データは取得できましたが、Supabase・Cloudflareの両方への保存を確認できていません。JSONバックアップも別途保管してください。",
         remoteExists: true,
         revision: Number(remote.revision) || 0,
         conflict,
