@@ -306,6 +306,8 @@ test("自動保全は毎時実行し、履歴は復旧キー単位の容量予�
   assert.ok(client.includes("primaryCapacityBlocked = Number(cHead.payloadBytes || 0) > MAX_PRIMARY_PAYLOAD_BYTES"));
   assert.ok(client.includes('olderProvider === "supabase" && newerProvider === "cloudflare"'));
   assert.ok(client.includes("preferCloudflare: current.primaryCapacityBlocked === true"));
+  assert.ok(client.includes("Supabaseの1MiB上限を超えているため"));
+  assert.ok(client.includes("履歴は復旧キーごとの12MiB予算内で保持されます"));
 
   assert.ok(client.includes('const mutatingAction = key && ["backup", "restore_revision"].includes(payload.action)'));
   assert.ok(client.includes('result._mirror = Number(primaryError.status) === 413'));
