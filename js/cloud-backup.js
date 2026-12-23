@@ -352,33 +352,27 @@
   }
   async function compareSnapshotVersions(local, remote, recoveryKey) {
     const localHash = await hashSnapshot(local);
-    /* 暗号化封緘後、サーバ側の payloadHash は封筒（暗文）に対するものになる。
-       内容の比較は必ず平文側の指紋で行う: 復号済み payload があれば再計算し、
-       封筒に同梱された plainHash を検証に使う。payload が無い（metadata のみ）
-       場合は従来どおりサーバ指紋に落ちる（旧平文行では一致する）。 */
-    const remoteHash = (remote && remote.payload)
-      ? await hashSnapshot(remote.payload)
-      : String(remote.payloadHash || remote.payload_hash || "")
-        || await hashSnapshot(remote && remote.payload);
+    // Only compare plaintext snapshots. The server payloadHash fingerprints the encrypted envelope.
+    const remoteHash = remote && remote.payload ? await hashSnapshot(remote.payload) : "";
     const hasMatchingVaultBaseline = readRecoveryKey() === recoveryKey;
     const baselineHash = hasMatchingVaultBaseline && readStorage(BASELINE_KIND_KEY) === "plaintext-v1"
       ? String(readStorage(BASELINE_HASH_KEY) || "").toLowerCase() : "";
     const baselineRevision = baselineHash ? Number(readStorage(REVISION_KEY) || 0) : 0;
     const remoteRevision = Number(remote.revision) || 0;
     const localMeaningful = hasMeaningfulLocalData(local);
-    const cloudMeaningful = hasMeaningfulLocalData(remote.payload);
+    const cloudMeaningful = remote && remote.payload ? hasMeaningfulLocalData(remote.payload) : null;
     let relation = "unknown";
     let title = "新旧を確定できません";
     let explanation = "前回同期した内容の比較基準がありません。世代番号だけでは端末側とクラウド側のどちらが新しいか証明できないため、アカウント単位の一致状況を見て選択してください。";
-    if (localHash === remoteHash) {
+    if (remoteHash && localHash === remoteHash) {
       relation = "identical";
       title = "ローカルとクラウドは一致しています";
       explanation = "保存対象の全データが一致しています。復元・上書きは不要です。";
-    } else if (!localMeaningful && cloudMeaningful) {
+    } else if (cloudMeaningful === true && !localMeaningful) {
       relation = "cloud-only";
       title = "クラウド側に復元対象があります";
       explanation = "この端末に有効なアカウントデータは見つからず、クラウド側にはデータがあります。クラウドからの復元が安全な選択です。";
-    } else if (localMeaningful && !cloudMeaningful) {
+    } else if (cloudMeaningful === false && localMeaningful) {
       relation = "local-only";
       title = "この端末側にのみ有効なデータがあります";
       explanation = "クラウド側には有効なアカウントデータが見つかりません。この端末の内容をクラウドに保存する場合は、明示的に更新を選択してください。";
