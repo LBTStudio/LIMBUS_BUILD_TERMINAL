@@ -10,7 +10,7 @@ const VAULT = "lbt_account_vaults";
 const VERSIONS = "lbt_account_vault_versions";
 const MAX_PAYLOAD_BYTES = 12 * 1024 * 1024;
 const MAX_ENTRIES = 1500;
-const HISTORY_LIMIT = 10;
+const HISTORY_LIMIT = 28;
 const ALLOWED_PREFIXES = ["lbt_account_", "lbt_accounts_", "lbt_epoch_account_"];
 
 function json(data: unknown, status = 200, origin = "*") {
