@@ -740,7 +740,7 @@
       ? new TextEncoder().encode(JSON.stringify(outgoing.payload)).byteLength : 0;
     // Once a per-vault snapshot exceeds Supabase's server-side cap, write directly
     // to the D1 fallback instead of repeating a predictable 413 every checkpoint.
-    if (mutatingAction && outgoingPayloadBytes > MAX_PRIMARY_PAYLOAD_BYTES) {
+    if (mutatingAction && (payload.preferCloudflare === true || outgoingPayloadBytes > MAX_PRIMARY_PAYLOAD_BYTES)) {
       result = await callProvider(CLOUDFLARE_RECOVERY_ENDPOINT, outgoing, "cloudflare");
       result._failover = true;
       result._capacityFallback = true;
@@ -1216,7 +1216,10 @@
       return true;
     }
     const expectedRevision = latest.found ? Number(latest.revision) : 0;
-    const result = await callRecovery({ action: "backup", expectedRevision, payload, recoveryKey: key });
+    const result = await callRecovery({
+      action: "backup", expectedRevision, payload, recoveryKey: key,
+      preferCloudflare: current.primaryCapacityBlocked === true
+    });
     if (!result.found) throw new Error("オンライン保存先を確認できませんでした。復旧キーを確認してもう一度お試しください。");
     writeSyncBaseline(localHash, result.revision);
     if (options.recoveryKey) rememberRecoveryKey(key);
@@ -1554,7 +1557,8 @@
       }
 
       const result = await callRecovery({
-        action: "backup", expectedRevision: Number(current.revision), payload, recoveryKey: key
+        action: "backup", expectedRevision: Number(current.revision), payload, recoveryKey: key,
+        preferCloudflare: current.primaryCapacityBlocked === true
       });
       if (result.conflict) {
         const conflictError = new Error("同期競合が発生しました。最新状態を再読込して比較してください。");
