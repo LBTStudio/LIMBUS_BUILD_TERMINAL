@@ -19,6 +19,7 @@
   const SYNC_INTERVAL_MS = 60 * 60 * 1000;
   const SYNC_RETRY_MS = 15 * 60 * 1000;
   const HISTORY_LIMIT = 78;
+  const MAX_PRIMARY_PAYLOAD_BYTES = 1536 * 1024;
   const MAX_LOCAL_BYTES = 12 * 1024 * 1024;
   const MAX_JSON_BACKUP_BYTES = 100 * 1024 * 1024;
   const h = (...args) => React.createElement(...args);
@@ -734,6 +735,18 @@
       outgoing = { ...payload, payload: await sealPayloadForCloud(payload.payload, key) };
     }
     let result;
+    const mutatingAction = key && ["create_recovery", "backup", "restore_revision"].includes(payload.action);
+    const outgoingPayloadBytes = outgoing && outgoing.payload
+      ? new TextEncoder().encode(JSON.stringify(outgoing.payload)).byteLength : 0;
+    // Once a per-vault snapshot exceeds Supabase's server-side cap, write directly
+    // to the D1 fallback instead of repeating a predictable 413 every checkpoint.
+    if (mutatingAction && outgoingPayloadBytes > MAX_PRIMARY_PAYLOAD_BYTES) {
+      result = await callProvider(CLOUDFLARE_RECOVERY_ENDPOINT, outgoing, "cloudflare");
+      result._failover = true;
+      result._capacityFallback = true;
+      result._mirror = { ok: false, skipped: true, provider: "supabase", reason: "per-vault-payload-limit" };
+      return result;
+    }
     try {
       result = await callProvider(RECOVERY_ENDPOINT, outgoing, "supabase");
     } catch (primaryError) {
@@ -846,12 +859,15 @@
     }
     if (!sHead.found && cHead.found) {
       const latest = await getProviderPayload("cloudflare", key);
-      const mirrored = await replicateTo("supabase", key, 0, Number(cHead.revision), latest.payload)
-        .then(() => true).catch(() => false);
+      const primaryCapacityBlocked = Number(cHead.payloadBytes || 0) > MAX_PRIMARY_PAYLOAD_BYTES;
+      const mirrored = primaryCapacityBlocked ? false
+        : await replicateTo("supabase", key, 0, Number(cHead.revision), latest.payload)
+          .then(() => true).catch(() => false);
       return {
         ...latest, payload: metadataOnly ? null : await openSealedBackup(latest.payload, key),
         mode: "recovery", provider: "cloudflare",
-        mirrorSynced: mirrored, repairPending: !mirrored
+        mirrorSynced: mirrored, repairPending: !mirrored && !primaryCapacityBlocked,
+        primaryCapacityBlocked
       };
     }
 
@@ -904,13 +920,16 @@
       throw new Error("SupabaseとCloudflareの世代が分岐しているか、古い世代との系譜を検証できません。データを自動上書きせず、JSONバックアップを退避してから手動で復旧先を選んでください。");
     }
     const latest = await getProviderPayload(newerProvider, key);
-    const repaired = await replicateTo(
+    const primaryCapacityBlocked = olderProvider === "supabase" && newerProvider === "cloudflare"
+      && Number(newerHead.payloadBytes || 0) > MAX_PRIMARY_PAYLOAD_BYTES;
+    const repaired = primaryCapacityBlocked ? false : await replicateTo(
       olderProvider, key, Number(olderHead.revision), Number(newerHead.revision), latest.payload
     ).then(() => true).catch(() => false);
     return {
       ...latest, payload: metadataOnly ? null : await openSealedBackup(latest.payload, key),
       mode: "recovery", provider: newerProvider,
-      mirrorSynced: repaired, repairPending: !repaired
+      mirrorSynced: repaired, repairPending: !repaired && !primaryCapacityBlocked,
+      primaryCapacityBlocked
     };
   }
   function readRecoveryKey() {
@@ -1073,12 +1092,15 @@
         : baselineNeedsReview ? "同期基準の確認が必要"
           : cloudAhead ? "クラウドに新しい世代あり"
             : localPending ? "端末の変更を次回保全予定"
-              : dualProtected ? "二重保全を確認" : "保全先の一部が未確認";
+              : remote.primaryCapacityBlocked ? "Cloudflare D1へ保全中（Supabase容量上限）"
+                : dualProtected ? "二重保全を確認" : "保全先の一部が未確認";
       emit({
         mode: "recovery",
         label,
-        message: conflict
-          ? "前回同期後に端末とクラウドの両方が別々に更新されています。自動上書きは停止しました。保全パネルで内容を比較し、復元する側を選んでください。"
+        message: remote.primaryCapacityBlocked
+          ? "この保管庫はSupabaseの1.5MiB上限を超えているため、Cloudflare D1を主な保全先として使っています。履歴は復旧キーごとの8MiB予算内で保持されます。"
+          : conflict
+          ? "前回同期後に端末とクラウドの両方が別々に更新されています。自動上書きは停止しました。保全パネルで内容を比較し、復元する側を選んでください."
           : baselineNeedsReview
             ? "この端末には信頼できる同期基準がありません。暗号文ハッシュでは一致判定せず、初回の復号照合後に同期基準を登録します。自動上書きは行いません。"
             : cloudAhead
