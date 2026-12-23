@@ -1608,7 +1608,7 @@
         h("span", { className: "lbt-cloud-chevron", "aria-hidden": "true" }, "⌄")
       ),
       h("div", { className: "lbt-cloud-content" },
-      h("p", { className: "lbt-cloud-description" }, "編集内容は従来どおり端末内へ自動保存します。アプリを開いてオンラインの間は、操作ごとのアップロードを行わず最新データを1時間ごとにまとめて保全します。直近48時間は毎時、以降30日間は日次の復元ポイントを保持します。アプリを閉じていた間の変更は、次回起動時または再接続時に保全します。初回アップロードは明示的な操作が必要です。"),
+      h("p", { className: "lbt-cloud-description" }, "編集内容は従来どおり端末内へ自動保存します。アプリを開いてオンラインの間は、操作ごとのアップロードを行わず最新データを1時間ごとにまとめて保全します。最新48個の毎時スナップショットと、その前の30日分の最新日次スナップショットを保持します。アプリを閉じていた間の変更は、次回起動時または再接続時に保全します。初回アップロードは明示的な操作が必要です。"),
       h("p", { className: "lbt-cloud-message", role: "status", "aria-live": "polite" }, view.message),
       !hasKey ? h(React.Fragment, null,
         h("p", { className: "lbt-cloud-provider-note" }, "まだ復旧キーがない場合は発行してください。すでにキーを持っている場合は、下の入力欄から復元できます。")
