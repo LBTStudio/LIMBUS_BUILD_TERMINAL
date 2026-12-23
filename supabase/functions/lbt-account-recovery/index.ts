@@ -270,13 +270,13 @@ async function handle(body: any, req: Request) {
   const { vault, hash } = await getVaultForRequest(body);
   if (!vault) {
     if (action === "backup" && Number(body.expectedRevision) === 0) {
-      const payload = validatePayload(body.payload);
+      const payload = validatePayload(body.payload, { maxBytes: MAX_PRIMARY_PAYLOAD_BYTES, tooLargeStatus: 413 });
       await enforceRecoveryCreateLimit(req);
       const created = await createVault(null, hash, payload);
       return { found: true, revision: Number(created.revision), updatedAt: created.updated_at };
     }
     if (action === "replicate" && Number(body.expectedRevision) === 0) {
-      const payload = validatePayload(body.payload);
+      const payload = validatePayload(body.payload, { maxBytes: MAX_PRIMARY_PAYLOAD_BYTES, tooLargeStatus: 413 });
       const targetRevision = Number(body.targetRevision);
       if (!Number.isSafeInteger(targetRevision) || targetRevision < 1) throw new Error("複製先の世代番号が不正です。");
       await enforceRecoveryCreateLimit(req);
