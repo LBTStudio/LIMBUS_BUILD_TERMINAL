@@ -15,6 +15,7 @@ const doc = read("docs/optional-account-cloud-backup.md");
 const migration = read("supabase/migrations/20261025211015_lbt_account_vaults.sql");
 const hardeningMigration = read("supabase/migrations/20261025212903_lbt_account_vault_access_hardening.sql");
 const anonymousMigration = read("supabase/migrations/202610260002_reject_anonymous_vault_access.sql");
+const historyBudgetMigration = read("supabase/migrations/20261223120000_lbt_account_vault_history_budget.sql");
 const recovery = read("supabase/functions/lbt-account-recovery/index.ts");
 const fallbackWorker = read("cloudflare/recovery-worker/worker.js");
 const fallbackSchema = read("cloudflare/recovery-worker/schema.sql");
@@ -22,16 +23,16 @@ const shareHtml = read("share.html");
 
 test("復旧キーは任意で、初期化・ローカル保存だけではアップロードしない", () => {
   assert.match(client, /復旧キーは未設定です/);
-  assert.match(client, /function scheduleSync\(\)[\s\S]*?readStorage\(ENABLED_KEY\) !== "1"/);
+  assert.match(client, /function scheduleSync\(options = \{\}\)[\s\S]*?readStorage\(ENABLED_KEY\) !== "1"/);
   assert.match(client, /function setEnabled\(enabled\)/);
   assert.match(client, /window\.LBTCloudBackupPanel = CloudBackupPanel/);
   assert.match(ui, /window\.LBTCloudBackupPanel/);
-  assert.match(client, /初回アップロードは明示的な操作が必要です/);
+  assert.match(client, /復旧キーを発行し、この端末の全アカウントデータをオンラインへ初回保存します/);
 });
 
 test("別キーでの照合・復元は保存済みキーの置き換え前に確認する", () => {
   assert.match(client, /function confirmRecoveryKeyReplacement\(newKey\)/);
-  assert.match(client, /if \(!confirmRecoveryKeyReplacement\(key\)\)/, "restoreWithKey が確認を呼ぶ");
+  assert.match(client, /const restored = await restorePayload\(remote\.payload, Number\(remote\.revision\), key\)/, "restoreWithKey は共通復元処理へキーを渡す");
   assert.match(client, /if \(recoveryKey && !confirmRecoveryKeyReplacement\(recoveryKey\)\)/, "restorePayload も確認を呼ぶ");
   assert.match(client, /旧キーに紐づくクラウドデータにはこの端末からアクセスできなくなります/);
   /* キャンセル時はエラーを投げて既存キーとデータを両方保持する */
@@ -70,8 +71,8 @@ test("クラウドへ送るスナップショットはアカウント保存キ�
 
 test("クラウド復元・JSON復元はいずれも現在のデータを確認して保護する", () => {
   assert.match(client, /復元前に現在の全アカウントデータをJSONファイルとしてダウンロード/);
-  assert.match(client, /同じIDのアカウントはクラウドの内容に更新し/);
-  assert.match(client, /端末にだけある別アカウントは保持します/);
+  assert.match(client, /同じIDのアカウントは復元内容で更新し/);
+  assert.match(client, /端末にしかないアカウントは保持しています/);
   assert.match(client, /downloadSnapshot\(local, "before-cloud-restore"\)/);
   assert.match(client, /downloadSnapshot\(local, "before-json-restore"\)/);
   assert.match(client, /async function restoreWithKey/);
@@ -90,7 +91,7 @@ test("同期競合では古いデータを自動上書きせず、更新履歴�
   assert.match(client, /async function restoreRevision\(revision\)/);
   assert.match(recovery, /expectedRevision/);
   assert.match(recovery, /async function addHistory\(vault(?:: any)?\)/);
-  assert.match(recovery, /const HISTORY_LIMIT = 10/);
+  assert.match(recovery, /const HISTORY_LIMIT = 62/);
 });
 
 test("バックアップテーブルは所有者単位のRLSで保護される", () => {
@@ -158,7 +159,7 @@ test("復旧キーはデータ更新・履歴復元で失効せず、同じキ�
   assert.match(updateBlock, /revision: currentRevision \+ 1/);
   assert.match(updateBlock, /async function updateVault/);
   assert.match(client, /復旧キーはデータ更新・同期・世代変更・保存先切替で変化しません/);
-  assert.match(client, /const result = await callRecovery\(\{ action: "backup", expectedRevision, payload, recoveryKey: key \}\)/);
+  assert.match(client, /const expectedRevision = latest\.found \? Number\(latest\.revision\) : 0[\s\S]*?action: "backup", expectedRevision, payload, recoveryKey: key/);
   assert.match(client, /async function restoreRevision\(revision\)[\s\S]*?recoveryKey: key/);
   assert.doesNotMatch(client, /startOAuth|handleOAuthCallback|access_token|Googleと連携|Xと連携/);
 });
@@ -225,7 +226,7 @@ test("保全APIはOAuthセッションではなく復旧キーのみを受け付
 test("Cloudflareの独立保管先は12MiBのチャンク保存・10世代履歴を備え、ページ解析を扱わない", () => {
   assert.match(fallbackWorker, /MAX_PAYLOAD_BYTES = 12 \* 1024 \* 1024/);
   assert.match(fallbackWorker, /CHUNK_CHARS = 350000/);
-  assert.match(fallbackWorker, /HISTORY_LIMIT = 10/);
+  assert.match(fallbackWorker, /HISTORY_LIMIT = 78/);
   assert.match(fallbackSchema, /CREATE TABLE IF NOT EXISTS vault_chunks/);
   assert.match(fallbackSchema, /CREATE TABLE IF NOT EXISTS vault_version_chunks/);
   assert.doesNotMatch(fallbackSchema, /site_counters/);
@@ -301,8 +302,12 @@ test("クラウド比較はごみ箱本体をアカウント行として数え�
 });
 
 test("空のローカルデータまたは同期基準のない差分では自動同期がクラウドを上書きしない", () => {
-  assert.match(client, /if \(!hasCompleteMeaningfulAccountData\(payload\)\)[\s\S]*?自動同期を停止しました/);
-  assert.match(client, /if \(!same && \(!known \|\| known !== Number\(current\.revision\)\)\)/);
+  assert.match(client, /if \(!hasCompleteMeaningfulAccountData\(payload\)\)[\s\S]*?不完全な内容の自動アップロードを停止しました/);
+  assert.match(client, /const baselineTrusted = readStorage\(BASELINE_KIND_KEY\) === "plaintext-v1"[\s\S]*?const same = Boolean\(baselineTrusted && baselineHash === localHash[\s\S]*?known === Number\(current\.revision\)\)/);
+  assert.ok(client.includes("if (!baselineTrusted || !known || known !== Number(current.revision)) {"), "同期基準が無い・古い場合は専用の再照合経路へ入る");
+  assert.ok(client.includes("const latest = await getRemote({ recoveryKey: key });"), "旧同期基準の保管庫を復号してから実際のデータを比較する");
+  assert.match(client, /const merged = mergeUnambiguousSnapshots\(payload, latest\.payload[\s\S]*?const actualDivergence = baselineTrusted && baselineHash !== localHash/);
+  assert.ok(client.includes("自動統合はせず、保全パネルで差分を確認してください"), "同一IDの実競合は自動統合せず手動確認へ送る");
 });
 
 test("クラウド復元後にアカウントの起動世代を再取得する", () => {
@@ -327,4 +332,111 @@ test("クラウドとローカルのアカウント索引が異なっても、�
   assert.match(client, /const mergedIcons = \{/);
   assert.match(client, /parseIcons\(localMap\.get\("lbt_accounts_icons"\)\)/);
   assert.match(client, /parseIcons\(remoteMap\.get\("lbt_accounts_icons"\)\)/);
+});
+
+
+test("自動保全は毎時実行し、履歴は復旧キー単位の容量予算内に保持する", () => {
+  assert.ok(client.includes("const SYNC_INTERVAL_MS = 60 * 60 * 1000;"));
+  assert.ok(client.includes("function scheduleSync(options = {})"));
+  assert.ok(client.includes("if (syncTimer && !reset && !immediate) return"));
+  assert.ok(client.includes("scheduleSync({ reset: true })"));
+  assert.ok(client.includes("const HISTORY_LIMIT = 78;"));
+  assert.ok(client.includes("const SYNC_RETRY_MS = 15 * 60 * 1000;"));
+  assert.ok(client.includes("15分後に再試行します"));
+  assert.ok(client.includes("オンライン保全は1時間ごとにまとめて行います"));
+  assert.ok(client.includes("履歴容量は復旧キーごとに分離し"));
+  assert.ok(client.includes("Supabaseの容量上限を超える場合はD1へ自動退避します"));
+  assert.ok(client.includes("const VERIFY_INTERVAL_MS = 30 * 24 * 60 * 60 * 1000;"));
+  assert.ok(client.includes("Number(primaryError.status) === 413"));
+  assert.ok(client.includes("payload.preferCloudflare === true || outgoingPayloadBytes > MAX_PRIMARY_PAYLOAD_BYTES"));
+  assert.ok(client.includes("primaryCapacityBlocked = Number(cHead.payloadBytes || 0) > MAX_PRIMARY_PAYLOAD_BYTES"));
+  assert.ok(client.includes('olderProvider === "supabase" && newerProvider === "cloudflare"'));
+  assert.ok(client.includes("preferCloudflare: current.primaryCapacityBlocked === true"));
+  assert.ok(client.includes("Supabaseの1MiB上限を超えているため"));
+  assert.ok(client.includes("履歴は復旧キーごとの12MiB予算内で保持されます"));
+
+  assert.ok(client.includes('const mutatingAction = key && ["backup", "restore_revision"].includes(payload.action)'));
+  assert.ok(client.includes('result._mirror = Number(primaryError.status) === 413'));
+  assert.ok(recovery.indexOf("await enforceRecoveryCreateLimit(req);", recovery.indexOf('if (action === "create_recovery")'))
+    < recovery.indexOf("validatePayload(body.payload", recovery.indexOf('if (action === "create_recovery")')));
+
+  assert.ok(!client.includes("status === 429 || status >= 500"));
+  assert.ok(client.includes("async function verifyRemoteSnapshotIfDue"));
+  assert.ok(client.includes("mergeUnambiguousSnapshots(payload, latest.payload"));
+  assert.ok(client.includes('baselineTrusted = readStorage(BASELINE_KIND_KEY) === "plaintext-v1"'));
+  assert.ok(client.includes("クラウドに新しい世代あり"));
+  assert.ok(client.includes("端末の変更を次回保全予定"));
+  assert.ok(!client.includes("setTimeout(syncAutomatically, 1800)"));
+  assert.ok(recovery.includes("const HISTORY_LIMIT = 62;"));
+  assert.ok(recovery.includes("const HISTORY_BYTES_LIMIT = 1536 * 1024;"));
+  assert.ok(recovery.includes("p_vault_id: String(vault.id)"));
+  assert.ok(recovery.includes("const MAX_PRIMARY_PAYLOAD_BYTES = 1024 * 1024;"));
+  const createBlock = recovery.slice(recovery.indexOf('if (action === "create_recovery")'), recovery.indexOf('if (action === "head")'));
+  assert.equal((createBlock.match(/enforceRecoveryCreateLimit\(req\)/g) || []).length, 1);
+  assert.ok(createBlock.indexOf("enforceRecoveryCreateLimit(req)") < createBlock.indexOf("validatePayload(body.payload"));
+  assert.ok(fallbackWorker.includes("const HISTORY_LIMIT = 78;"));
+  assert.ok(fallbackWorker.includes("const HISTORY_BYTES_LIMIT = 12 * 1024 * 1024;"));
+});
+
+test("復旧キーごとに履歴容量を分離し、他ユーザーの世代を削除しない", () => {
+  assert.ok(historyBudgetMigration.includes("create or replace function public.lbt_prune_account_vault_history("));
+  assert.ok(historyBudgetMigration.includes("where vault_id = p_vault_id"));
+  assert.ok(historyBudgetMigration.includes("pg_column_size(versions.payload)"));
+  assert.ok(historyBudgetMigration.includes("p_max_bytes"));
+  assert.ok(historyBudgetMigration.includes("security invoker"));
+  assert.ok(historyBudgetMigration.includes("to service_role;"));
+  assert.ok(!historyBudgetMigration.includes("delete from public.lbt_account_vault_versions;"));
+  assert.ok(recovery.includes("const HISTORY_BYTES_LIMIT = 1536 * 1024;"));
+  assert.ok(recovery.includes("p_vault_id: String(vault.id)"));
+  assert.ok(client.includes("Number(primaryError.status) === 413"));
+  assert.ok(client.includes("const MAX_PRIMARY_PAYLOAD_BYTES = 1024 * 1024;"));
+});
+
+test("削除済みアカウントの退避キーは生存アカウントとして数えず、削除と再追加の分岐は自動統合しない", () => {
+  assert.match(client, /key === "lbt_account_trash"\s*\|\| key\.startsWith\("lbt_account_trash_"\)/);
+  assert.match(client, /const deletedAccountId = \(entries\) =>/);
+  assert.match(client, /localRows\.some\(\(row\) => row\.id === localDeletedId\)/);
+  assert.match(client, /remoteRows\.some\(\(row\) => row\.id === remoteDeletedId\)/);
+});
+
+test("旧同期基準の端末は初回照合し、競合しないアカウントだけを統合する", () => {
+  assert.match(client, /BASELINE_KIND_KEY\) === "plaintext-v1"/);
+  assert.match(client, /既存の同期競合表示を解消しました/);
+  assert.match(client, /function mergeUnambiguousSnapshots\(local, remote, \{ preferCloudChanges = false \} = \{\}\)/);
+  assert.match(client, /if \(remoteBodies\.has\(id\) && remoteBodies\.get\(id\) !== value && !preferCloudChanges\) return null/);
+  assert.match(client, /同じアカウントIDの内容が端末とクラウドで異なり/);
+});
+
+test("暗号化されたクラウドとの手動比較・上書き・復元は復号後の平文ハッシュで再確認する", () => {
+  assert.match(client, /const decryptedCurrent = await getRemote\(\{ recoveryKey: key \}\)/);
+  assert.match(client, /currentPlainHash = await hashSnapshot\(decryptedCurrent\.payload\)/);
+  assert.match(client, /const decryptedLatest = await getRemote\(\{ recoveryKey: key \}\)/);
+  assert.match(client, /latestPlainHash = await hashSnapshot\(decryptedLatest\.payload\)/);
+  assert.match(client, /const latestPlainHash = latest\.found && latest\.payload \? await hashSnapshot\(latest\.payload\) : ""/);
+  assert.match(client, /const currentPlainHash = current\.found && current\.payload \? await hashSnapshot\(current\.payload\) : ""/);
+  assert.doesNotMatch(client, /currentHash !== options\.comparedHash|latestHash !== options\.comparedHash|currentHash !== selected\.remoteHash|latestHash !== guard\.expectedRemoteHash/);
+});
+
+test("クラウドへの比較済み更新と復元は暗号文ハッシュではなく復号済みの内容を比較する", () => {
+  assert.match(client, /currentPlainHash = await hashSnapshot\(decryptedCurrent\.payload\)/);
+  assert.match(client, /latestPlainHash = await hashSnapshot\(decryptedLatest\.payload\)/);
+  assert.match(client, /const latestPlainHash = latest\.found && latest\.payload \? await hashSnapshot\(latest\.payload\) : ""/);
+  assert.match(client, /const currentPlainHash = current\.found && current\.payload \? await hashSnapshot\(current\.payload\) : ""/);
+  assert.match(client, /if \(!retryAfterFailure\) markSyncCheck\(\)/);
+  assert.match(client, /retryAfterFailure = true/);
+  assert.doesNotMatch(client, /currentHash !== options\.comparedHash|latestHash !== options\.comparedHash|currentHash !== selected\.remoteHash|latestHash !== guard\.expectedRemoteHash/);
+});
+
+test("毎時の自動保全チェックは、平文差分がなければ新しい世代を作成しない", () => {
+  const start = client.indexOf("async function syncAutomatically()");
+  const end = client.indexOf("function scheduleSync(", start);
+  assert.ok(start >= 0 && end > start, "自動同期関数を取得できる");
+  const sync = client.slice(start, end);
+  const unchangedStart = sync.indexOf("if (same) {");
+  const unchangedEnd = sync.indexOf("// Same known revision", unchangedStart);
+  assert.ok(unchangedStart >= 0 && unchangedEnd > unchangedStart, "無変更分岐を取得できる");
+  const unchanged = sync.slice(unchangedStart, unchangedEnd);
+  assert.match(unchanged, /verifyRemoteSnapshotIfDue/, "無変更時は月次の整合性検証だけ行う");
+  assert.doesNotMatch(unchanged, /callRecovery\(\s*\{\s*action:\s*["']backup/,
+    "無変更時はバックアップAPIを呼び出さず世代を追加しない");
 });

@@ -62,6 +62,11 @@ try {
         return sources.length === 1 && sources[0] === base;
       }, baseUrl, { timeout: 3000 });
       await page.keyboard.type(faceUrl.slice(partialDataUrl.length));
+      await page.waitForFunction((expectedSources) => {
+        const sources = [...document.querySelectorAll(".piece-url-preview-item img")]
+          .map((image) => image.getAttribute("src"));
+        return JSON.stringify(sources) === JSON.stringify(expectedSources);
+      }, [baseUrl, faceUrl], { timeout: 3000 });
       const expected = baseUrl + "\n" + faceUrl;
       assert.equal(await input.inputValue(), expected, profile.name + ": Enterで2件目を入力できる");
       assert.deepEqual(
@@ -84,11 +89,21 @@ try {
         return sources.length === 1 && sources[0] === base;
       }, baseUrl, { timeout: 3000 });
       await page.keyboard.type(faceUrl.slice(partialDataUrl.length));
+      await page.waitForFunction((expectedSources) => {
+        const sources = [...document.querySelectorAll(".piece-url-preview-item img")]
+          .map((image) => image.getAttribute("src"));
+        return JSON.stringify(sources) === JSON.stringify(expectedSources);
+      }, [baseUrl, faceUrl], { timeout: 3000 });
       assert.equal(await input.inputValue(), expected, profile.name + ": 追加ボタンから2件目を入力できる");
       assert.deepEqual(
         await page.evaluate((value) => window.LBT_gen.normalizeImageUrls(value), await input.inputValue()),
         [baseUrl, faceUrl]
       );
+      await page.waitForFunction((expectedSources) => {
+        const sources = [...document.querySelectorAll(".piece-url-preview-item img")]
+          .map((image) => image.getAttribute("src"));
+        return JSON.stringify(sources) === JSON.stringify(expectedSources);
+      }, [baseUrl, faceUrl], { timeout: 3000 });
       await page.waitForFunction((expectedSources) => {
         const sources = [...document.querySelectorAll(".piece-url-preview-item img")]
           .map((image) => image.getAttribute("src"));

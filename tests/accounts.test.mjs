@@ -952,15 +952,18 @@ test("作業入力RESETは所持・通帳・抽選記録・お気に入り・履
   seed.tickets = [{ id: "ticket-1", count: 2 }];
   seed.results = [{ id: "result-1", name: "抽選結果" }];
   seed.entries = [{ id: "ledger-1", amount: 100 }];
-  seed.draws = [{ id: "draw-1" }];
+  seed.draws = [{ id: "draw-1", records: [] }];
   seed.appliedDrawBatchIds = ["batch-1"];
-  seed.inventory = [{ id: "item-1", count: 3 }];
-  seed.initialItems = [{ id: "initial-1" }];
-  seed.customItems = [{ id: "custom-1" }];
+  seed.inventory = [{ uid: "inventory-1", itemId: "heal-bandage", quantity: 3 }];
+  seed.initialItems = ["initial-1"];
+  seed.customItems = [{ id: "custom-1", name: "検証用カスタムアイテム", category: "その他" }];
   seed.gachaLog = [{ id: "gacha-1" }];
   seed.favorites = ["persona:1"];
   seed.historyRecent = ["n:1"];
   const normalizedSeed = rt.__normalizeStateShape(seed);
+  // Pending free-text candidates are intentionally discarded on load. Inject one only
+  // after normalization to model a candidate created during the current live session.
+  normalizedSeed.selfStatusCandidates = seed.selfStatusCandidates;
   const result = rt.window.appReducer(normalizedSeed, { type: "RESET" });
   assert.equal(result.charName, "");
   for (const key of ["roster", "tickets", "results", "entries", "draws",
@@ -1082,4 +1085,60 @@ test("アカウント索引の変更操作は共通Web Lockに集約される", 
 test("バックアップからの復旧は非同期ロックで確保した同じ新規IDへ書き込む", () => {
   assert.match(stateSource, /function restoreBackupRecord\(key, targetIdOverride = null\)/);
   assert.match(stateSource, /restoreBackupRecord\(key, id\)/);
+});
+
+
+test("作業入力RESETは所持・収支記録・抽選記録・お気に入り・履歴を保持する", () => {
+  const rt = loadRuntime(createStorage());
+  const seed = JSON.parse(JSON.stringify(rt.window.INIT_STATE));
+  seed.charName = "消去対象";
+  seed.roster.personas = [{ uid: "p1", no: 1, mode: "n" }];
+  seed.roster.egos = [{ uid: "e1", no: 1 }];
+  seed.tickets = [{ id: "ticket-1", count: 2 }];
+  seed.results = [{ id: "result-1", name: "抽選結果" }];
+  seed.entries = [{ id: "ledger-1", amount: 100 }];
+  seed.draws = [{ id: "draw-1", records: [] }];
+  seed.appliedDrawBatchIds = ["batch-1"];
+  seed.inventory = [{ uid: "inventory-1", itemId: "heal-bandage", quantity: 3 }];
+  seed.initialItems = ["initial-1"];
+  seed.customItems = [{ id: "custom-1", name: "検証用カスタムアイテム", category: "その他" }];
+  seed.enhancements = [{ id: "enhancement-1" }];
+  seed.customStatuses = [{ id: "custom-status-1", label: "確認済み状態", initial: 0, max: 3, place: "status" }];
+  seed.defaultStatuses = [{ id: "default-status-1", label: "保持確認", initial: 0, max: 3, place: "status" }];
+  seed.selfStatusCandidates = [{ id: "candidate-1" }];
+  seed.formulas = [{ id: "formula-1", name: "保持確認式", expr: "1+1" }];
+  seed.builtinFormulasOverride = { sample: "customized" };
+  seed.gachaLog = [{ id: "gacha-1" }];
+  seed.favorites = ["persona:1"];
+  seed.historyRecent = ["n:1"];
+
+  const normalizedSeed = rt.__normalizeStateShape(seed);
+  // Loading intentionally clears legacy candidates. This fixture models a candidate
+  // created during the current live session, which RESET must retain.
+  normalizedSeed.selfStatusCandidates = seed.selfStatusCandidates;
+  const result = rt.window.appReducer(normalizedSeed, { type: "RESET" });
+  assert.equal(result.charName, "");
+  assert.equal(result.roster.personas[0].uid, "p1");
+  assert.equal(result.roster.egos[0].uid, "e1");
+  assert.equal(result.tickets[0].id, "ticket-1");
+  assert.ok(result.results.some((row) => row.id === "result-1"), "seeded result row survives");
+  assert.equal(result.results.find((row) => row.id === "result-1").name, "抽選結果");
+  assert.equal(result.entries[0].id, "ledger-1");
+  assert.equal(result.entries[0].amount, 100);
+  assert.equal(result.draws[0].id, "draw-1");
+  assert.equal(JSON.stringify(result.appliedDrawBatchIds), JSON.stringify(["batch-1"]));
+  assert.equal(result.inventory[0].uid, "inventory-1");
+  assert.equal(result.inventory[0].itemId, "heal-bandage");
+  assert.equal(result.inventory[0].quantity, 3);
+  assert.equal(result.initialItems[0], "initial-1");
+  assert.equal(result.customItems[0].id, "custom-1");
+  assert.equal(result.enhancements[0].id, "enhancement-1");
+  assert.equal(result.customStatuses[0].id, "custom-status-1");
+  assert.ok(result.defaultStatuses.some((row) => row.id === "default-status-1"));
+  assert.equal(result.selfStatusCandidates[0].id, "candidate-1");
+  assert.equal(result.formulas[0].id, "formula-1");
+  assert.equal(result.builtinFormulasOverride.sample, "customized");
+  assert.equal(result.gachaLog[0].id, "gacha-1");
+  assert.equal(JSON.stringify(result.favorites), JSON.stringify(["persona:1"]));
+  assert.equal(JSON.stringify(result.historyRecent), JSON.stringify(["n:1"]));
 });

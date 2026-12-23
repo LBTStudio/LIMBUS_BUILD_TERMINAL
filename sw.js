@@ -21,7 +21,7 @@
 "use strict";
 
 /* ==== GENERATED (tools/sync-asset-versions.mjs) ==== */
-const CACHE_NAME = "lbt-37a0be44";
+const CACHE_NAME = "lbt-a8fe822f";
 const PRECACHE_URLS = [
   "index.html",
   "share.html",
@@ -63,14 +63,14 @@ const PRECACHE_URLS = [
   "data/special-items.json?v=aaa21cfb",
   "js/App.js?v=653cf89c",
   "js/DataQuality.js?v=a8365c72",
-  "js/InlineEffectGlossary.js?v=b6e306c8",
+  "js/InlineEffectGlossary.js?v=394bdc47",
   "js/ItemCodex.js?v=3c394422",
   "js/LivePreview.js?v=69b4d6d2",
   "js/OtherSections.js?v=42f86fa0",
   "js/PersonaCodex.js?v=592eb9b4",
   "js/SkillDeck.js?v=f01e2426",
-  "js/accounts-ui.js?v=59d5c3b6",
-  "js/cloud-backup.js?v=f602a4da",
+  "js/accounts-ui.js?v=29f3c7ad",
+  "js/cloud-backup.js?v=fefdc86c",
   "js/core.js?v=6e4a5ff5",
   "js/discord-log-import.js?v=594fd319",
   "js/ego-slot-forms.js?v=85aa4887",
@@ -94,7 +94,7 @@ const PRECACHE_URLS = [
   "js/roster-resolver.js?v=bb84f9f2",
   "js/share-link.js?v=02313bf8",
   "js/share-viewer.js?v=e7677c97",
-  "js/state.js?v=1feed00a",
+  "js/state.js?v=4b1a2ddb",
   "js/ui.js?v=cec73d70",
   "vendor/react-dom.min.js?v=35f4f974",
   "vendor/react.min.js?v=d949f1c3",

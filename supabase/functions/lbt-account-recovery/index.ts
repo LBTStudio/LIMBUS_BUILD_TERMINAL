@@ -9,8 +9,14 @@ const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? Deno.env.get("S
 const VAULT = "lbt_account_vaults";
 const VERSIONS = "lbt_account_vault_versions";
 const MAX_PAYLOAD_BYTES = 12 * 1024 * 1024;
+// Supabase Free is the shared primary store. Keep one current vault payload to 1.5 MiB;
+// larger users stay fully supported by the independent Cloudflare D1 copy (12 MiB max).
+const MAX_PRIMARY_PAYLOAD_BYTES = 1024 * 1024;
 const MAX_ENTRIES = 1500;
-const HISTORY_LIMIT = 10;
+const HISTORY_LIMIT = 62;
+// Per-recovery-key history budget. The encrypted/gzipped JSONB payload is measured
+// inside Postgres with pg_column_size; never fetch other users' payloads to estimate size.
+const HISTORY_BYTES_LIMIT = 1536 * 1024;
 const ALLOWED_PREFIXES = ["lbt_account_", "lbt_accounts_", "lbt_epoch_account_"];
 
 function json(data: unknown, status = 200, origin = "*") {
@@ -51,13 +57,20 @@ async function hashPayload(payload: Record<string, unknown>): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-function validatePayload(payload: unknown): Record<string, unknown> {
+function validatePayload(payload: unknown, options: { maxBytes?: number; tooLargeStatus?: number } = {}): Record<string, unknown> {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
     throw new Error("バックアップデータの形式が正しくありません。");
   }
   const encoded = JSON.stringify(payload);
-  if (new TextEncoder().encode(encoded).byteLength > MAX_PAYLOAD_BYTES) {
-    throw new Error("バックアップが大きすぎます（上限12MB）。画像を減らすか、JSONファイルで保存してください。");
+  const encodedBytes = new TextEncoder().encode(encoded).byteLength;
+  const maxBytes = Number(options.maxBytes) > 0 ? Number(options.maxBytes) : MAX_PAYLOAD_BYTES;
+  if (encodedBytes > maxBytes) {
+    const isPrimaryLimit = maxBytes === MAX_PRIMARY_PAYLOAD_BYTES;
+    const error = new Error(isPrimaryLimit
+      ? "Supabase主保全先の1保管庫あたり1.5MiB上限を超えました。Cloudflare D1へ自動的に切り替えて保全します。"
+      : "バックアップが大きすぎます（上限12MiB）。画像を減らすか、JSONファイルで保存してください。");
+    if (options.tooLargeStatus) (error as any).status = options.tooLargeStatus;
+    throw error;
   }
   const entries = (payload as Record<string, unknown>).entries;
   if ((payload as Record<string, unknown>).format !== "lbt-account-backup"
@@ -153,17 +166,15 @@ async function addHistory(vault: any) {
     user_id: vault.user_id,
     revision: Number(vault.revision),
     payload: vault.payload,
-    payload_hash: payloadHash
+    payload_hash: payloadHash,
+    saved_at: vault.updated_at || new Date().toISOString()
   }, "resolution=ignore-duplicates,return=minimal");
-  const older = await rest(VERSIONS, "GET",
-    `select=id,revision&vault_id=eq.${vault.id}&order=revision.desc&offset=${HISTORY_LIMIT}&limit=1000`);
-  if (Array.isArray(older) && older.length) {
-    const ids = older.map((item: any) => String(item.id)).filter((id: string) => /^[0-9a-f-]{36}$/i.test(id));
-    if (ids.length) {
-      const inList = `(${ids.join(",")})`;
-      await rest(VERSIONS, "DELETE", `id=in.${encodeURIComponent(inList)}`, undefined, "return=minimal");
-    }
-  }
+  // Prune only this recovery-key vault. vault.id is resolved from the SHA-256
+  // recovery-key lookup above; the RPC cannot affect another user's vault.
+  await rest("rpc/lbt_prune_account_vault_history", "POST", "", {
+    p_vault_id: String(vault.id),
+    p_max_bytes: HISTORY_BYTES_LIMIT
+  });
 }
 
 async function createVault(userId: string | null, recoveryHash: string | null, payload: Record<string, unknown>, revision = 1) {
@@ -204,14 +215,16 @@ async function handle(body: any, req: Request) {
   }
 
   if (action === "create_recovery") {
-    const payload = validatePayload(body.payload);
+    // Apply the per-IP creation limit before parsing large payloads, so a 413
+    // primary quota response cannot be used to bypass the recovery-key rate limit.
+    await enforceRecoveryCreateLimit(req);
+    const payload = validatePayload(body.payload, { maxBytes: MAX_PRIMARY_PAYLOAD_BYTES, tooLargeStatus: 413 });
     const key = normalizeRecoveryKey(body.recoveryKey);
     const hash = await hashRecoveryKey(key);
     const existing = await getVaultByHash(hash);
     if (existing) {
       throw new Error("この復旧キーは既に保全データに使われています。既存データを上書きせず、復旧キー欄から復元してください。");
     }
-    await enforceRecoveryCreateLimit(req);
     const vault = await createVault(null, hash, payload);
     return { ok: true, revision: Number(vault.revision), updatedAt: vault.updated_at };
   }
@@ -259,13 +272,13 @@ async function handle(body: any, req: Request) {
   const { vault, hash } = await getVaultForRequest(body);
   if (!vault) {
     if (action === "backup" && Number(body.expectedRevision) === 0) {
-      const payload = validatePayload(body.payload);
+      const payload = validatePayload(body.payload, { maxBytes: MAX_PRIMARY_PAYLOAD_BYTES, tooLargeStatus: 413 });
       await enforceRecoveryCreateLimit(req);
       const created = await createVault(null, hash, payload);
       return { found: true, revision: Number(created.revision), updatedAt: created.updated_at };
     }
     if (action === "replicate" && Number(body.expectedRevision) === 0) {
-      const payload = validatePayload(body.payload);
+      const payload = validatePayload(body.payload, { maxBytes: MAX_PRIMARY_PAYLOAD_BYTES, tooLargeStatus: 413 });
       const targetRevision = Number(body.targetRevision);
       if (!Number.isSafeInteger(targetRevision) || targetRevision < 1) throw new Error("複製先の世代番号が不正です。");
       await enforceRecoveryCreateLimit(req);
@@ -297,13 +310,13 @@ async function handle(body: any, req: Request) {
       `select=revision,payload&vault_id=eq.${vault.id}&revision=eq.${wanted}&limit=1`);
     const previous = Array.isArray(rows) ? rows[0] : null;
     if (!previous) throw new Error("その世代は保管されていません。");
-    const result = await updateVault(vault, validatePayload(previous.payload), Number(vault.revision));
+    const result = await updateVault(vault, validatePayload(previous.payload, { maxBytes: MAX_PRIMARY_PAYLOAD_BYTES, tooLargeStatus: 413 }), Number(vault.revision));
     if (result.conflict) return { conflict: true, revision: result.vault?.revision };
     return { found: true, revision: Number(result.vault.revision), payload: result.vault.payload, updatedAt: result.vault.updated_at };
   }
 
   if (action === "replicate") {
-    const payload = validatePayload(body.payload);
+    const payload = validatePayload(body.payload, { maxBytes: MAX_PRIMARY_PAYLOAD_BYTES, tooLargeStatus: 413 });
     const expectedRevision = Number(body.expectedRevision);
     const targetRevision = Number(body.targetRevision);
     const currentRevision = Number(vault.revision);
@@ -331,7 +344,7 @@ async function handle(body: any, req: Request) {
     return { found: true, revision: Number(rows[0].revision), payloadHash: await hashPayload(payload), updatedAt: rows[0].updated_at };
   }
 
-  const payload = validatePayload(body.payload);
+  const payload = validatePayload(body.payload, { maxBytes: MAX_PRIMARY_PAYLOAD_BYTES, tooLargeStatus: 413 });
   const expectedRevision = Number(body.expectedRevision);
   const result = await updateVault(vault, payload, expectedRevision);
   if (result.conflict) return { conflict: true, revision: Number(result.vault?.revision ?? 0), payload: result.vault?.payload ?? null, updatedAt: result.vault?.updated_at ?? null };

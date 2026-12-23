@@ -3809,8 +3809,8 @@ function saveActiveAccountState(state, accountId) {
     return false;
   }
 
-  if (!sessionBackedUpAccounts.has(targetId)) {
-    if (existing !== serialized && !preserveAccountBackup(targetId, existing)) {
+  if (!sessionBackedUpAccounts.has(targetId) && existing !== serialized) {
+    if (!preserveAccountBackup(targetId, existing)) {
       blockSaveForLoadFailure(targetId, "backup-failed");
       return false;
     }
@@ -5376,6 +5376,12 @@ function appReducer(state, action) {
         inventory: state.inventory,
         initialItems: state.initialItems,
         customItems: state.customItems,
+        enhancements: state.enhancements,
+        customStatuses: state.customStatuses,
+        defaultStatuses: state.defaultStatuses,
+        selfStatusCandidates: state.selfStatusCandidates,
+        formulas: state.formulas,
+        builtinFormulasOverride: state.builtinFormulasOverride,
         gachaLog: state.gachaLog,
         favorites: state.favorites,
         historyRecent: state.historyRecent,

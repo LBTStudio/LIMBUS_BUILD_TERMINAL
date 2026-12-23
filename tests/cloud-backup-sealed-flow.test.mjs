@@ -46,10 +46,15 @@ function loadModule() {
     }
     return { ok: true, json: async () => ({ found: true, revision: serverVault.revision }) };
   };
+  const testSetTimeout = (...args) => {
+    const timer = setTimeout(...args);
+    timer?.unref?.();
+    return timer;
+  };
   const window = {
     console, localStorage,
     addEventListener: noop, removeEventListener: noop, dispatchEvent: noop,
-    confirm: () => true, location: { reload: noop }, setTimeout, clearTimeout,
+    confirm: () => true, location: { reload: noop }, setTimeout: testSetTimeout, clearTimeout,
     crypto: globalThis.crypto, URL, TextEncoder, TextDecoder, Blob, Response, atob, btoa,
     CompressionStream: globalThis.CompressionStream, DecompressionStream: globalThis.DecompressionStream,
     fetch: fetchMock,
