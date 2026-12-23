@@ -115,6 +115,7 @@ try {
         await previewImages.evaluateAll((images) => images.map((image) => image.getAttribute("src"))),
         [baseUrl, faceUrl],
         profile.name + ": 有効なURLは編集中も即時反映し、不完全なdata URLは読み込まない"
+      );
       await activate(page, page.locator(".piece-image-details > summary").first(), profile.width);
       const featured = page.locator(".piece-url-preview-featured-frame > img");
       await featured.waitFor({ state: "visible", timeout: 5000 });

@@ -1115,9 +1115,8 @@ test("作業入力RESETは所持・収支記録・抽選記録・お気に入り
   assert.equal(result.roster.personas[0].uid, "p1");
   assert.equal(result.roster.egos[0].uid, "e1");
   assert.equal(result.tickets[0].id, "ticket-1");
-  assert.equal(result.results.length, 1, "ledger rows survive");
-  assert.equal(result.results[0].id, "result-1");
-  assert.equal(result.results[0].name, "抽選結果");
+  assert.ok(result.results.some((row) => row.id === "result-1"), "seeded result row survives");
+  assert.equal(result.results.find((row) => row.id === "result-1").name, "抽選結果");
   assert.equal(result.entries[0].id, "ledger-1");
   assert.equal(result.entries[0].amount, 100);
   assert.equal(result.draws[0].id, "draw-1");

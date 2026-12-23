@@ -476,7 +476,7 @@ const AccountSwitcher = ({ open, onClose, initialEditId, existingResults = [] })
     setPendingIcon("");
     // The editing card is replaced by a fresh card node. Return keyboard focus
     // to its edit action (or the add card) only after React has committed it.
-    window.requestAnimationFrame(() => {
+    window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
       const panel = panelRef.current;
       if (!panel) return;
       const card = restoreId
@@ -486,7 +486,7 @@ const AccountSwitcher = ({ open, onClose, initialEditId, existingResults = [] })
       const target = card?.querySelector(".acct-edit-btn")
         || (restoreAdd ? panel.querySelector(".acct-card--add") : null);
       target?.focus({ preventScroll: true });
-    });
+    }));
   };
   cancelFormRef.current = cancelForm;
   const requiredName = () => {

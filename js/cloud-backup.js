@@ -1972,9 +1972,11 @@
   });
   window.addEventListener("online", () => { if (readStorage(ENABLED_KEY) === "1") scheduleSync({ immediate: true }); });
   window.addEventListener("focus", () => { if (readStorage(ENABLED_KEY) === "1") scheduleSync({ reset: true }); });
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden && readStorage(ENABLED_KEY) === "1") scheduleSync({ reset: true });
-  });
+  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && readStorage(ENABLED_KEY) === "1") scheduleSync({ reset: true });
+    });
+  }
   /* Local-only mode remains available when both cloud providers are unavailable. */
   initialize().catch((error) => emit({ label: "オンライン保全を初期化できません", message: error.message || "ローカル保存は利用できます。" }));
 })();
