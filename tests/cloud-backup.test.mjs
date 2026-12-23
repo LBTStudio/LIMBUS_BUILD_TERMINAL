@@ -273,7 +273,7 @@ test("クラウド比較はごみ箱本体をアカウント行として数え�
 });
 
 test("空のローカルデータまたは同期基準のない差分では自動同期がクラウドを上書きしない", () => {
-  assert.match(client, /if \(!hasCompleteMeaningfulAccountData\(payload\)\)[\s\S]*?自動同期を停止しました/);
+  assert.match(client, /if \(!hasCompleteMeaningfulAccountData\(payload\)\)[\s\S]*?不完全な内容の自動アップロードを停止しました/);
   assert.match(client, /if \(!same && \(!known \|\| known !== Number\(current\.revision\)\)\)/);
 });
 
@@ -285,6 +285,9 @@ test("自動保全は6時間ごとの最新スナップショットにまとめ�
   assert.match(client, /scheduleSync\(\{ reset: true \}\)/);
   assert.match(client, /async function hasCompleteMeaningfulAccountData\(payload = null\)/);
   assert.match(client, /const HISTORY_LIMIT = 28/);
+  assert.match(client, /const SYNC_RETRY_MS = 15 \* 60 \* 1000/);
+  assert.match(client, /15分後に再試行します/);
+  assert.match(client, /最新の全アカウントデータを6時間ごとにスナップショットとして保存します/);
   assert.doesNotMatch(client, /setTimeout\(syncAutomatically, 1800\)/);
   assert.match(client, /最新の全アカウントデータを6時間ごとにスナップショットとして保存します/);
   assert.match(recovery, /const HISTORY_LIMIT = 28/);
