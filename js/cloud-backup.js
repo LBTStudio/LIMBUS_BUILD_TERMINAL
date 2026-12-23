@@ -1628,7 +1628,7 @@
         h("span", { className: "lbt-cloud-chevron", "aria-hidden": "true" }, "⌄")
       ),
       h("div", { className: "lbt-cloud-content" },
-      h("p", { className: "lbt-cloud-description" }, "編集内容は従来どおり端末内へ自動保存します。アプリを開いてオンラインの間は、操作ごとのアップロードを行わず最新データを1時間ごとにまとめて保全します。最新48個の毎時スナップショットと、その前の30日分の最新日次スナップショットを保持します。アプリを閉じていた間の変更は、次回起動時または再接続時に保全します。初回アップロードは明示的な操作が必要です。"),
+      h("p", { className: "lbt-cloud-description" }, "編集内容は従来どおり端末内へ自動保存します。アプリを開いてオンラインの間は、操作ごとのアップロードを行わず最新データを1時間ごとにまとめて保全します。Supabaseは最新48個の毎時＋14日分の日次、Cloudflareは最新48個の毎時＋30日分の日次スナップショットを保持します。アプリを閉じていた間の変更は、次回起動時または再接続時に保全します。初回アップロードは明示的な操作が必要です。"),
       h("p", { className: "lbt-cloud-message", role: "status", "aria-live": "polite" }, view.message),
       !hasKey ? h(React.Fragment, null,
         h("p", { className: "lbt-cloud-provider-note" }, "まだ復旧キーがない場合は発行してください。すでにキーを持っている場合は、下の入力欄から復元できます。")
@@ -1706,7 +1706,7 @@
           hasKey ? button("過去の世代を確認", () => run(loadHistory)) : null
         ),
         Array.isArray(view.history) && view.history.length ? h("div", { className: "lbt-cloud-history" },
-          h("strong", null, "復元できる過去の世代（毎時48世代＋日次30世代）"),
+          h("strong", null, "復元できる過去の世代（Supabase: 毎時48＋日次14／Cloudflare: 毎時48＋日次30）"),
           view.history.map((item) => h("div", { className: "lbt-cloud-history-row", key: item.revision },
             h("span", null, "世代 " + item.revision + "・" + new Date(item.saved_at).toLocaleString()),
             button("この世代を復元", () => run(() => restoreRevision(item.revision)))
