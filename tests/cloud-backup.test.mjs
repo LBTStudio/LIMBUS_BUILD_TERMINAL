@@ -66,6 +66,11 @@ test("同期競合では古いデータを自動上書きせず、更新履歴�
   assert.match(recovery, /expectedRevision/);
   assert.match(recovery, /async function addHistory\(vault(?:: any)?\)/);
   assert.match(recovery, /const HISTORY_LIMIT = 78/);
+  assert.match(recovery, /HOURLY_RETENTION_MS = 48 \\* 60 \\* 60 \* 1000/);
+  assert.match(recovery, /DAILY_RETENTION_MS = 30 \\* 24 \* 60 \* 60 \* 1000/);
+  assert.match(recovery, /DAILY_WINDOW_MS = HOURLY_RETENTION_MS \\+ DAILY_RETENTION_MS/);
+  assert.match(recovery, /\.slice\(0, 48\)/);
+  assert.match(recovery, /\.slice\(0, 30\)/);
   assert.match(recovery, /HOURLY_RETENTION_MS = 48 \* 60 \* 60 \* 1000/);
   assert.match(recovery, /DAILY_RETENTION_MS = 30 \* 24 \* 60 \* 60 \* 1000/);
 });
