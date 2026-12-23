@@ -177,9 +177,6 @@ async function addHistory(vault: any) {
       .sort((a: any, b: any) => Date.parse(String(b.saved_at)) - Date.parse(String(a.saved_at))
         || Number(b.revision) - Number(a.revision))
       .slice(0, 48);
-    const oldestHourlyAt = hourly.length
-      ? Math.min(...hourly.map((item: any) => Date.parse(String(item.saved_at))))
-      : now;
     const dailyBuckets = new Map<string, any>();
     for (const item of versions) {
       const savedAt = Date.parse(String(item.saved_at || ""));
