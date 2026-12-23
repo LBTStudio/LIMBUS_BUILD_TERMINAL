@@ -21,7 +21,7 @@
 "use strict";
 
 /* ==== GENERATED (tools/sync-asset-versions.mjs) ==== */
-const CACHE_NAME = "lbt-f9ccddc7";
+const CACHE_NAME = "lbt-59af757a";
 const PRECACHE_URLS = [
   "index.html",
   "share.html",
@@ -45,7 +45,7 @@ const PRECACHE_URLS = [
   "assets/v65r43-ego-readability.css?v=563284f8",
   "assets/v65r44-ego-quick-detail.css?v=1bb6dfa1",
   "assets/v65r47-ego-card-marks.css?v=aaf12533",
-  "assets/v66-accounts.css?v=a3664014",
+  "assets/v66-accounts.css?v=db7e9f24",
   "assets/v67-persona-redesign.css?v=974c5650",
   "assets/v68-interaction-a11y.css?v=84ac6219",
   "assets/v69-mobile-ui-audit.css?v=50d098f5",
@@ -69,8 +69,8 @@ const PRECACHE_URLS = [
   "js/OtherSections.js?v=42f86fa0",
   "js/PersonaCodex.js?v=592eb9b4",
   "js/SkillDeck.js?v=f01e2426",
-  "js/accounts-ui.js?v=52f066c5",
-  "js/cloud-backup.js?v=d3e3bd29",
+  "js/accounts-ui.js?v=1e393f1d",
+  "js/cloud-backup.js?v=4a1564d5",
   "js/core.js?v=6e4a5ff5",
   "js/discord-log-import.js?v=594fd319",
   "js/ego-slot-forms.js?v=85aa4887",
