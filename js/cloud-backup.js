@@ -13,6 +13,9 @@
   const BASELINE_HASH_KEY = "lbt_cloud_last_synced_hash_v1";
   const BASELINE_KIND_KEY = "lbt_cloud_last_synced_hash_kind_v1";
   const LAST_SYNC_CHECK_KEY = "lbt_cloud_last_sync_check_at_v1";
+  const LAST_VERIFIED_AT_KEY = "lbt_cloud_last_verified_at_v1";
+  const LAST_VERIFIED_KEY_HASH_KEY = "lbt_cloud_last_verified_key_hash_v1";
+  const VERIFY_INTERVAL_MS = 30 * 24 * 60 * 60 * 1000;
   const SYNC_INTERVAL_MS = 60 * 60 * 1000;
   const SYNC_RETRY_MS = 15 * 60 * 1000;
   const HISTORY_LIMIT = 78;
@@ -300,6 +303,34 @@
     if (Number.isSafeInteger(version) && version > 0) writeStorage(REVISION_KEY, String(version));
     markSyncCheck();
   }
+  async function hashRecoveryKey(key) {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(key || "")));
+    return Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  }
+  async function verifyRemoteSnapshotIfDue(recoveryKey, expectedHash, expectedRevision) {
+    const keyHash = await hashRecoveryKey(recoveryKey);
+    const savedKeyHash = String(readStorage(LAST_VERIFIED_KEY_HASH_KEY) || "");
+    const lastVerified = savedKeyHash === keyHash ? Number(readStorage(LAST_VERIFIED_AT_KEY) || 0) : 0;
+    if (lastVerified > 0 && Date.now() - lastVerified < VERIFY_INTERVAL_MS) return false;
+    const remote = await getRemote({ recoveryKey });
+    if (!remote.found || !remote.payload) throw new Error("定期バックアップ検証のためのデータを取得できませんでした。");
+    if (Number(remote.revision) !== Number(expectedRevision)) {
+      const error = new Error("検証中にクラウド側の世代が更新されました。次回の照合で再確認します。");
+      error.status = 409;
+      throw error;
+    }
+    const verifiedPayload = validateSnapshot(remote.payload, { enforceCloudLimit: false });
+    const actualHash = await hashSnapshot(verifiedPayload);
+    if (actualHash !== expectedHash) {
+      const error = new Error("定期バックアップ検証で内容の不一致を検出しました。自動上書きを停止しました。過去の世代を確認してください。");
+      error.status = 409;
+      throw error;
+    }
+    writeStorage(LAST_VERIFIED_KEY_HASH_KEY, keyHash);
+    writeStorage(LAST_VERIFIED_AT_KEY, String(Date.now()));
+    return true;
+  }
+
   function stableValue(value) {
     if (Array.isArray(value)) return value.map(stableValue);
     if (!value || typeof value !== "object") return value;
@@ -1269,6 +1300,8 @@
     removeStorage(BASELINE_HASH_KEY);
     removeStorage(BASELINE_KIND_KEY);
     removeStorage(LAST_SYNC_CHECK_KEY);
+    removeStorage(LAST_VERIFIED_AT_KEY);
+    removeStorage(LAST_VERIFIED_KEY_HASH_KEY);
     pendingComparison = null;
     emit({ mode: "local", label: "JSONから復元しました", message: "ローカルJSONから復元しました。オンラインへは送信していません。", remoteExists: false, revision: 0, conflict: false, comparison: null });
     announceRestored();
@@ -1395,11 +1428,14 @@
       }
 
       if (same) {
+        const verified = await verifyRemoteSnapshotIfDue(key, localHash, current.revision);
         const dualProtected = current.mirrorSynced !== false && !current.secondaryUnavailable && !current.repairPending;
         emit({ conflict: false, remoteExists: true, revision: Number(current.revision),
           label: dualProtected ? "二重保全・同期済み" : "単一保全先で同期済み・要確認",
           mirrorSynced: dualProtected,
-          message: "ローカルの内容は前回保全時から変わっていません。新しい世代は作成せず、1時間後に次の確認を行います。" });
+          message: verified
+            ? "月次のバックアップ整合性検証が完了しました。暗号化バックアップを実際に取得・復号し、保存内容とハッシュを確認しました。次回は1時間後に確認します。"
+            : "ローカルの内容は前回保全時から変わっていません。新しい世代は作成せず、次回は1時間後に確認します。" });
         return;
       }
 
