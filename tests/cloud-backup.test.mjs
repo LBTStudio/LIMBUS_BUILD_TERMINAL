@@ -67,10 +67,10 @@ test("同期競合では古いデータを自動上書きせず、更新履歴�
   assert.ok(recovery.includes("expectedRevision"));
   assert.ok(recovery.includes("async function addHistory(vault: any)"));
   assert.ok(recovery.includes("const HISTORY_LIMIT = 62;"));
-  assert.ok(recovery.includes("const HISTORY_BYTES_LIMIT = 768 * 1024;"));
+  assert.ok(recovery.includes("const HISTORY_BYTES_LIMIT = 1536 * 1024;"));
   assert.ok(recovery.includes("lbt_prune_account_vault_history"));
   assert.ok(fallbackWorker.includes("const HISTORY_LIMIT = 78;"));
-  assert.ok(fallbackWorker.includes("const HISTORY_BYTES_LIMIT = 8 * 1024 * 1024;"));
+  assert.ok(fallbackWorker.includes("const HISTORY_BYTES_LIMIT = 12 * 1024 * 1024;"));
 });
 
 test("バックアップテーブルは所有者単位のRLSで保護される", () => {
@@ -315,11 +315,11 @@ test("自動保全は毎時実行し、履歴は復旧キー単位の容量予�
   assert.ok(client.includes("端末の変更を次回保全予定"));
   assert.ok(!client.includes("setTimeout(syncAutomatically, 1800)"));
   assert.ok(recovery.includes("const HISTORY_LIMIT = 62;"));
-  assert.ok(recovery.includes("const HISTORY_BYTES_LIMIT = 768 * 1024;"));
+  assert.ok(recovery.includes("const HISTORY_BYTES_LIMIT = 1536 * 1024;"));
   assert.ok(recovery.includes("p_vault_id: String(vault.id)"));
-  assert.ok(recovery.includes("const MAX_PRIMARY_PAYLOAD_BYTES = 1536 * 1024;"));
+  assert.ok(recovery.includes("const MAX_PRIMARY_PAYLOAD_BYTES = 1024 * 1024;"));
   assert.ok(fallbackWorker.includes("const HISTORY_LIMIT = 78;"));
-  assert.ok(fallbackWorker.includes("const HISTORY_BYTES_LIMIT = 8 * 1024 * 1024;"));
+  assert.ok(fallbackWorker.includes("const HISTORY_BYTES_LIMIT = 12 * 1024 * 1024;"));
 });
 test("復旧キーごとに履歴容量を分離し、他ユーザーの世代を削除しない", () => {
   assert.ok(historyBudgetMigration.includes("create or replace function public.lbt_prune_account_vault_history("));
@@ -329,10 +329,10 @@ test("復旧キーごとに履歴容量を分離し、他ユーザーの世代�
   assert.ok(historyBudgetMigration.includes("security invoker"));
   assert.ok(historyBudgetMigration.includes("to service_role;"));
   assert.ok(!historyBudgetMigration.includes("delete from public.lbt_account_vault_versions;"));
-  assert.ok(recovery.includes("const HISTORY_BYTES_LIMIT = 768 * 1024;"));
+  assert.ok(recovery.includes("const HISTORY_BYTES_LIMIT = 1536 * 1024;"));
   assert.ok(recovery.includes("p_vault_id: String(vault.id)"));
   assert.ok(client.includes("Number(primaryError.status) === 413"));
-  assert.ok(client.includes("const MAX_PRIMARY_PAYLOAD_BYTES = 1536 * 1024;"));
+  assert.ok(client.includes("const MAX_PRIMARY_PAYLOAD_BYTES = 1024 * 1024;"));
 });
 test("削除済みアカウントの退避キーは生存アカウントとして数えず、削除と再追加の分岐は自動統合しない", () => {
   assert.match(client, /key === "lbt_account_trash"\s*\|\| key\.startsWith\("lbt_account_trash_"\)/);
