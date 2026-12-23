@@ -155,7 +155,8 @@ async function addHistory(vault: any) {
     user_id: vault.user_id,
     revision: Number(vault.revision),
     payload: vault.payload,
-    payload_hash: payloadHash
+    payload_hash: payloadHash,
+    saved_at: vault.updated_at || new Date().toISOString()
   }, "resolution=ignore-duplicates,return=minimal");
   // Retain one newest checkpoint per hour for 48 hours, then one per UTC day
   // for the preceding 30 days. The timestamp column is timestamptz and always valid.
