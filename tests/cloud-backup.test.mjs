@@ -296,7 +296,7 @@ test("自動保全は1時間ごとの最新スナップショットにまとめ�
   assert.match(client, /const SYNC_RETRY_MS = 15 \* 60 \* 1000/);
   assert.match(client, /15分後に再試行します/);
   assert.match(client, /最新データを1時間ごとにオンライン保全します/);
-  assert.match(client, /直近48時間は毎時、以降30日間は日次の復元ポイントを保持します/);
+  assert.match(client, /最新48個の毎時スナップショットと、その前の30日分の最新日次スナップショットを保持します/);
   assert.match(client, /const VERIFY_INTERVAL_MS = 30 \* 24 \* 60 \* 60 \* 1000/);
   assert.match(client, /async function verifyRemoteSnapshotIfDue/);
   assert.match(client, /mergeUnambiguousSnapshots\(payload, latest\.payload/);
