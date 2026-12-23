@@ -55,23 +55,24 @@ test("クラウド復元・JSON復元はいずれも現在のデータを確認�
 });
 
 test("同期競合では古いデータを自動上書きせず、更新履歴を復元できる", () => {
-  assert.match(client, /const known = Number\\(readStorage\\(REVISION_KEY\\) \\|\\| 0\\)/);
-  assert.match(client, /getRemote\\(\\{ metadataOnly: true \\}\\)/);
-  assert.match(client, /async function hashSnapshot\\(payload\\)/);
-  assert.match(client, /const BASELINE_KIND_KEY = "lbt_cloud_last_synced_hash_kind_v1"/);
-  assert.match(client, /writeStorage\\(BASELINE_KIND_KEY, "plaintext-v1"\\)/);
-  assert.doesNotMatch(client, /String\\(remote\\.payloadHash \\|\\| remote\\.payload_hash \\|\\| ""\\)\\s*\\|\\|\\s*await hashSnapshot\\(remote && remote\\.payload\\)/);
-  assert.match(client, /同期競合のため自動上書きを停止しました/);
-  assert.match(client, /async function loadHistory\\(\\)/);
-  assert.match(client, /async function restoreRevision\\(revision\\)/);
-  assert.match(recovery, /expectedRevision/);
-  assert.match(recovery, /async function addHistory\\(vault(?:: any)?\\)/);
-  assert.match(recovery, /const HISTORY_LIMIT = 62/);
-  assert.match(recovery, /const HISTORY_BYTES_LIMIT = 768 \\* 1024/);
-  assert.match(recovery, /lbt_prune_account_vault_history/);
-  assert.match(fallbackWorker, /HISTORY_LIMIT = 78/);
-  assert.match(fallbackWorker, /HISTORY_BYTES_LIMIT = 8 \\* 1024 \\* 1024/);
+  assert.ok(client.includes("const known = Number(readStorage(REVISION_KEY) || 0);"));
+  assert.ok(client.includes("getRemote({ metadataOnly: true })"));
+  assert.ok(client.includes("async function hashSnapshot(payload)"));
+  assert.ok(client.includes('const BASELINE_KIND_KEY = "lbt_cloud_last_synced_hash_kind_v1"'));
+  assert.ok(client.includes('writeStorage(BASELINE_KIND_KEY, "plaintext-v1")'));
+  assert.ok(!client.includes('String(remote.payloadHash || remote.payload_hash || "") || await hashSnapshot(remote && remote.payload)'));
+  assert.ok(client.includes("同期競合のため自動上書きを停止しました"));
+  assert.ok(client.includes("async function loadHistory()"));
+  assert.ok(client.includes("async function restoreRevision(revision)"));
+  assert.ok(recovery.includes("expectedRevision"));
+  assert.ok(recovery.includes("async function addHistory(vault: any)"));
+  assert.ok(recovery.includes("const HISTORY_LIMIT = 62;"));
+  assert.ok(recovery.includes("const HISTORY_BYTES_LIMIT = 768 * 1024;"));
+  assert.ok(recovery.includes("lbt_prune_account_vault_history"));
+  assert.ok(fallbackWorker.includes("const HISTORY_LIMIT = 78;"));
+  assert.ok(fallbackWorker.includes("const HISTORY_BYTES_LIMIT = 8 * 1024 * 1024;"));
 });
+
 test("バックアップテーブルは所有者単位のRLSで保護される", () => {
   assert.match(migration, /alter table public\.lbt_account_vaults enable row level security/i);
   assert.match(migration, /alter table public\.lbt_account_vault_versions enable row level security/i);
@@ -289,47 +290,45 @@ test("空のローカルデータまたは同期基準のない差分では自�
 
 
 test("自動保全は毎時実行し、履歴は復旧キー単位の容量予算内に保持する", () => {
-  assert.match(client, /const SYNC_INTERVAL_MS = 60 \\* 60 \\* 1000/);
-  assert.match(client, /function scheduleSync\\(options = \\{\\}\\)/);
-  assert.match(client, /if \\(syncTimer && !reset && !immediate\\) return/);
-  assert.match(client, /scheduleSync\\(\\{ reset: true \\}\\)/);
-  assert.match(client, /const HISTORY_LIMIT = 78/);
-  assert.match(client, /const SYNC_RETRY_MS = 15 \\* 60 \\* 1000/);
-  assert.match(client, /15分後に再試行します/);
-  assert.match(client, /オンライン保全は1時間ごとにまとめて行います/);
-  assert.match(client, /履歴容量は復旧キーごとに分離し/);
-  assert.match(client, /Supabaseの容量上限を超える場合はD1へ自動退避します/);
-  assert.match(client, /const VERIFY_INTERVAL_MS = 30 \\* 24 \\* 60 \\* 60 \* 1000/);
-  assert.match(client, /Number\\(primaryError\\.status\\) === 413/);
-  assert.doesNotMatch(client, /status === 429 \\|\\| status >= 500/);
-  assert.match(client, /async function verifyRemoteSnapshotIfDue/);
-  assert.match(client, /mergeUnambiguousSnapshots\\(payload, latest\\.payload/);
-  assert.match(client, /baselineTrusted = readStorage\\(BASELINE_KIND_KEY\\) === "plaintext-v1"/);
-  assert.match(client, /クラウドに新しい世代あり/);
-  assert.match(client, /端末の変更を次回保全予定/);
-  assert.doesNotMatch(client, /setTimeout\\(syncAutomatically, 1800\\)/);
-  assert.match(recovery, /const HISTORY_LIMIT = 62/);
-  assert.match(recovery, /const HISTORY_BYTES_LIMIT = 768 \\* 1024/);
-  assert.match(recovery, /p_vault_id: String\\(vault\\.id\\)/);
-  assert.match(recovery, /const MAX_PRIMARY_PAYLOAD_BYTES = 1536 \\* 1024/);
-  assert.match(fallbackWorker, /HISTORY_LIMIT = 78/);
-  assert.match(fallbackWorker, /HISTORY_BYTES_LIMIT = 8 \\* 1024 \* 1024/);
+  assert.ok(client.includes("const SYNC_INTERVAL_MS = 60 * 60 * 1000;"));
+  assert.ok(client.includes("function scheduleSync(options = {})"));
+  assert.ok(client.includes("if (syncTimer && !reset && !immediate) return"));
+  assert.ok(client.includes("scheduleSync({ reset: true })"));
+  assert.ok(client.includes("const HISTORY_LIMIT = 78;"));
+  assert.ok(client.includes("const SYNC_RETRY_MS = 15 * 60 * 1000;"));
+  assert.ok(client.includes("15分後に再試行します"));
+  assert.ok(client.includes("オンライン保全は1時間ごとにまとめて行います"));
+  assert.ok(client.includes("履歴容量は復旧キーごとに分離し"));
+  assert.ok(client.includes("Supabaseの容量上限を超える場合はD1へ自動退避します"));
+  assert.ok(client.includes("const VERIFY_INTERVAL_MS = 30 * 24 * 60 * 60 * 1000;"));
+  assert.ok(client.includes("Number(primaryError.status) === 413"));
+  assert.ok(!client.includes("status === 429 || status >= 500"));
+  assert.ok(client.includes("async function verifyRemoteSnapshotIfDue"));
+  assert.ok(client.includes("mergeUnambiguousSnapshots(payload, latest.payload"));
+  assert.ok(client.includes('baselineTrusted = readStorage(BASELINE_KIND_KEY) === "plaintext-v1"'));
+  assert.ok(client.includes("クラウドに新しい世代あり"));
+  assert.ok(client.includes("端末の変更を次回保全予定"));
+  assert.ok(!client.includes("setTimeout(syncAutomatically, 1800)"));
+  assert.ok(recovery.includes("const HISTORY_LIMIT = 62;"));
+  assert.ok(recovery.includes("const HISTORY_BYTES_LIMIT = 768 * 1024;"));
+  assert.ok(recovery.includes("p_vault_id: String(vault.id)"));
+  assert.ok(recovery.includes("const MAX_PRIMARY_PAYLOAD_BYTES = 1536 * 1024;"));
+  assert.ok(fallbackWorker.includes("const HISTORY_LIMIT = 78;"));
+  assert.ok(fallbackWorker.includes("const HISTORY_BYTES_LIMIT = 8 * 1024 * 1024;"));
 });
 test("復旧キーごとに履歴容量を分離し、他ユーザーの世代を削除しない", () => {
-  assert.match(historyBudgetMigration, /lbt_prune_account_vault_history/);
-  assert.match(historyBudgetMigration, /where vault_id = p_vault_id/);
-  assert.match(historyBudgetMigration, /pg_column_size\(versions\.payload\)/);
-  assert.match(historyBudgetMigration, /p_max_bytes/);
-  assert.match(historyBudgetMigration, /security invoker/i);
-  assert.match(historyBudgetMigration, /grant execute[^;]*service_role/i);
-  assert.doesNotMatch(historyBudgetMigration, /delete from public\.lbt_account_vault_versions\s*;/i);
-  assert.match(recovery, /const HISTORY_BYTES_LIMIT = 768 \\* 1024/);
-  assert.match(recovery, /p_vault_id: String\(vault\.id\)/);
-  assert.match(client, /Number\(primaryError\.status\) === 413/);
-  assert.match(client, /const MAX_PRIMARY_PAYLOAD_BYTES = 1536 \\* 1024/);
+  assert.ok(historyBudgetMigration.includes("create or replace function public.lbt_prune_account_vault_history("));
+  assert.ok(historyBudgetMigration.includes("where vault_id = p_vault_id"));
+  assert.ok(historyBudgetMigration.includes("pg_column_size(versions.payload)"));
+  assert.ok(historyBudgetMigration.includes("p_max_bytes"));
+  assert.ok(historyBudgetMigration.includes("security invoker"));
+  assert.ok(historyBudgetMigration.includes("to service_role;"));
+  assert.ok(!historyBudgetMigration.includes("delete from public.lbt_account_vault_versions;"));
+  assert.ok(recovery.includes("const HISTORY_BYTES_LIMIT = 768 * 1024;"));
+  assert.ok(recovery.includes("p_vault_id: String(vault.id)"));
+  assert.ok(client.includes("Number(primaryError.status) === 413"));
+  assert.ok(client.includes("const MAX_PRIMARY_PAYLOAD_BYTES = 1536 * 1024;"));
 });
-
-
 test("削除済みアカウントの退避キーは生存アカウントとして数えず、削除と再追加の分岐は自動統合しない", () => {
   assert.match(client, /key === "lbt_account_trash"\s*\|\| key\.startsWith\("lbt_account_trash_"\)/);
   assert.match(client, /const deletedAccountId = \(entries\) =>/);
