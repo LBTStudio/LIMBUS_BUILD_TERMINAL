@@ -1016,12 +1016,35 @@
         && /^[a-f0-9]{64}$/.test(baselineHash) && baselineRevision > 0;
       const localChanged = hasBaseline && baselineHash !== localHash;
       const remoteChanged = hasBaseline && Number(remote.revision) !== baselineRevision;
-      // payloadHash is a ciphertext-envelope hash. Never compare it with the local plaintext hash.
-      // Classify changes only from the last trusted plaintext baseline and the remote revision.
-      const same = hasBaseline && !localChanged && !remoteChanged;
-      const conflict = hasMeaningfulLocalData(local) && hasBaseline && localChanged && remoteChanged;
-      const cloudAhead = hasBaseline && !localChanged && remoteChanged;
-      const localPending = hasBaseline && localChanged && !remoteChanged;
+      // A changed revision is only a hint. Decrypt the actual payload before showing a
+      // conflict, because mirrored/repaired generations can contain identical plaintext.
+      let same = hasBaseline && !localChanged && !remoteChanged;
+      let conflict = hasMeaningfulLocalData(local) && hasBaseline && localChanged && remoteChanged;
+      let cloudAhead = hasBaseline && !localChanged && remoteChanged;
+      let localPending = hasBaseline && localChanged && !remoteChanged;
+      if (hasBaseline && remoteChanged) {
+        const decrypted = await getRemote({ recoveryKey: key });
+        if (decrypted.found && decrypted.payload) {
+          const remotePlainHash = await hashSnapshot(decrypted.payload);
+          if (remotePlainHash === localHash) {
+            writeSyncBaseline(localHash, decrypted.revision);
+            same = true;
+            conflict = false;
+            cloudAhead = false;
+            localPending = false;
+          } else if (remotePlainHash === baselineHash) {
+            same = false;
+            conflict = false;
+            cloudAhead = false;
+            localPending = localChanged;
+          } else {
+            same = false;
+            cloudAhead = !localChanged;
+            localPending = false;
+            conflict = localChanged;
+          }
+        }
+      }
       const baselineNeedsReview = !hasBaseline;
       const dualProtected = remote.mirrorSynced !== false && !remote.secondaryUnavailable && !remote.repairPending;
       const label = conflict ? "同期競合あり"
@@ -1566,7 +1589,7 @@
         h("span", { className: "lbt-cloud-chevron", "aria-hidden": "true" }, "⌄")
       ),
       h("div", { className: "lbt-cloud-content" },
-      h("p", { className: "lbt-cloud-description" }, "編集内容は従来どおり端末内へ自動保存します。オンライン保全は操作ごとにアップロードせず、最新データを1時間ごとにオンライン保全します。直近48時間は毎時、以降30日間は日次の復元ポイントを保持します。初回アップロードは明示的な操作が必要です。"),
+      h("p", { className: "lbt-cloud-description" }, "編集内容は従来どおり端末内へ自動保存します。アプリを開いてオンラインの間は、操作ごとのアップロードを行わず最新データを1時間ごとにまとめて保全します。直近48時間は毎時、以降30日間は日次の復元ポイントを保持します。アプリを閉じていた間の変更は、次回起動時または再接続時に保全します。初回アップロードは明示的な操作が必要です。"),
       h("p", { className: "lbt-cloud-message", role: "status", "aria-live": "polite" }, view.message),
       !hasKey ? h(React.Fragment, null,
         h("p", { className: "lbt-cloud-provider-note" }, "まだ復旧キーがない場合は発行してください。すでにキーを持っている場合は、下の入力欄から復元できます。")
@@ -1699,6 +1722,10 @@
     scheduleSync();
   });
   window.addEventListener("online", () => { if (readStorage(ENABLED_KEY) === "1") scheduleSync({ immediate: true }); });
+  window.addEventListener("focus", () => { if (readStorage(ENABLED_KEY) === "1") scheduleSync({ reset: true }); });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && readStorage(ENABLED_KEY) === "1") scheduleSync({ reset: true });
+  });
   /* Local-only mode remains available when both cloud providers are unavailable. */
   initialize().catch((error) => emit({ label: "オンライン保全を初期化できません", message: error.message || "ローカル保存は利用できます。" }));
 })();
