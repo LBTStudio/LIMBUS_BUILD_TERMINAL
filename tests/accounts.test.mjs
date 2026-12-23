@@ -954,7 +954,7 @@ test("作業入力RESETは所持・通帳・抽選記録・お気に入り・履
   seed.entries = [{ id: "ledger-1", amount: 100 }];
   seed.draws = [{ id: "draw-1", records: [] }];
   seed.appliedDrawBatchIds = ["batch-1"];
-  seed.inventory = [{ id: "item-1", count: 3 }];
+  seed.inventory = [{ uid: "inventory-1", itemId: "heal-bandage", quantity: 3 }];
   seed.initialItems = [{ id: "initial-1" }];
   seed.customItems = [{ id: "custom-1" }];
   seed.gachaLog = [{ id: "gacha-1" }];
@@ -1099,7 +1099,7 @@ test("作業入力RESETは所持・収支記録・抽選記録・お気に入り
   seed.entries = [{ id: "ledger-1", amount: 100 }];
   seed.draws = [{ id: "draw-1", records: [] }];
   seed.appliedDrawBatchIds = ["batch-1"];
-  seed.inventory = [{ id: "item-1", count: 3 }];
+  seed.inventory = [{ uid: "inventory-1", itemId: "heal-bandage", quantity: 3 }];
   seed.initialItems = [{ id: "initial-1" }];
   seed.customItems = [{ id: "custom-1" }];
   seed.enhancements = [{ id: "enhancement-1" }];
@@ -1124,7 +1124,9 @@ test("作業入力RESETは所持・収支記録・抽選記録・お気に入り
   assert.equal(result.entries[0].amount, 100);
   assert.equal(result.draws[0].id, "draw-1");
   assert.equal(JSON.stringify(result.appliedDrawBatchIds), JSON.stringify(["batch-1"]));
-  assert.equal(result.inventory[0].id, "item-1");
+  assert.equal(result.inventory[0].uid, "inventory-1");
+  assert.equal(result.inventory[0].itemId, "heal-bandage");
+  assert.equal(result.inventory[0].quantity, 3);
   assert.equal(result.initialItems[0].id, "initial-1");
   assert.equal(result.customItems[0].id, "custom-1");
   assert.equal(result.enhancements[0].id, "enhancement-1");
