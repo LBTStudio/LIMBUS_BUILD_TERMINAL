@@ -1,5 +1,6 @@
 -- LBT recovery failover storage only; site analytics are handled by Cloudflare Web Analytics.
--- D1 500 MB Free tier; chunk payloads so every row remains below the 2 MB limit.
+-- Keep per-vault current/history limits enforced in worker.js; D1 Free has 5 GB total account storage.
+-- Chunk payloads so every row remains below the 2 MB limit.
 CREATE TABLE IF NOT EXISTS vaults (
   recovery_hash TEXT PRIMARY KEY,
   revision INTEGER NOT NULL CHECK (revision >= 1),
