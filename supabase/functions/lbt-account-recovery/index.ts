@@ -13,6 +13,7 @@ const MAX_ENTRIES = 1500;
 const HISTORY_LIMIT = 78;
 const HOURLY_RETENTION_MS = 48 * 60 * 60 * 1000;
 const DAILY_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+const DAILY_WINDOW_MS = HOURLY_RETENTION_MS + DAILY_RETENTION_MS;
 const ALLOWED_PREFIXES = ["lbt_account_", "lbt_accounts_", "lbt_epoch_account_"];
 
 function json(data: unknown, status = 200, origin = "*") {
@@ -182,8 +183,8 @@ async function addHistory(vault: any) {
     const dailyBuckets = new Map<string, any>();
     for (const item of versions) {
       const savedAt = Date.parse(String(item.saved_at || ""));
-      if (!Number.isFinite(savedAt) || savedAt >= oldestHourlyAt
-        || savedAt < oldestHourlyAt - DAILY_RETENTION_MS) continue;
+      if (!Number.isFinite(savedAt) || savedAt >= now - HOURLY_RETENTION_MS
+        || savedAt < now - DAILY_WINDOW_MS) continue;
       const bucket = new Date(savedAt).toISOString().slice(0, 10);
       const previous = dailyBuckets.get(bucket);
       if (!previous || Number(item.revision) > Number(previous.revision)) dailyBuckets.set(bucket, item);
