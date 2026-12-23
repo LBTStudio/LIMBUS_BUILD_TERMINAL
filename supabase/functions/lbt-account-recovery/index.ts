@@ -171,7 +171,10 @@ async function addHistory(vault: any) {
       if (!Number.isFinite(savedAt) || now - savedAt > HOURLY_RETENTION_MS) continue;
       const bucket = new Date(savedAt).toISOString().slice(0, 13);
       const previous = hourlyBuckets.get(bucket);
-      if (!previous || Number(item.revision) > Number(previous.revision)) hourlyBuckets.set(bucket, item);
+      const savedAtMs = Date.parse(String(item.saved_at));
+      const previousMs = previous ? Date.parse(String(previous.saved_at)) : -Infinity;
+      if (!previous || savedAtMs > previousMs
+        || (savedAtMs === previousMs && Number(item.revision) > Number(previous.revision))) hourlyBuckets.set(bucket, item);
     }
     const hourly = [...hourlyBuckets.values()]
       .sort((a: any, b: any) => Date.parse(String(b.saved_at)) - Date.parse(String(a.saved_at))
@@ -184,7 +187,10 @@ async function addHistory(vault: any) {
         || savedAt < now - DAILY_WINDOW_MS) continue;
       const bucket = new Date(savedAt).toISOString().slice(0, 10);
       const previous = dailyBuckets.get(bucket);
-      if (!previous || Number(item.revision) > Number(previous.revision)) dailyBuckets.set(bucket, item);
+      const savedAtMs = Date.parse(String(item.saved_at));
+      const previousMs = previous ? Date.parse(String(previous.saved_at)) : -Infinity;
+      if (!previous || savedAtMs > previousMs
+        || (savedAtMs === previousMs && Number(item.revision) > Number(previous.revision))) dailyBuckets.set(bucket, item);
     }
     const daily = [...dailyBuckets.values()]
       .sort((a: any, b: any) => Date.parse(String(b.saved_at)) - Date.parse(String(a.saved_at))
