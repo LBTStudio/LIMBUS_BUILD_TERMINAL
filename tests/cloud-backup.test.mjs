@@ -330,6 +330,16 @@ test("旧同期基準の端末は初回照合し、競合しないアカウン�
   assert.match(client, /同じアカウントIDの内容が端末とクラウドで異なり/);
 });
 
+test("暗号化されたクラウドとの手動比較・上書き・復元は復号後の平文ハッシュで再確認する", () => {
+  assert.match(client, /const decryptedCurrent = await getRemote\(\{ recoveryKey: key \}\)/);
+  assert.match(client, /currentPlainHash = await hashSnapshot\(decryptedCurrent\.payload\)/);
+  assert.match(client, /const decryptedLatest = await getRemote\(\{ recoveryKey: key \}\)/);
+  assert.match(client, /latestPlainHash = await hashSnapshot\(decryptedLatest\.payload\)/);
+  assert.match(client, /const latestPlainHash = latest\.found && latest\.payload \? await hashSnapshot\(latest\.payload\) : ""/);
+  assert.match(client, /const currentPlainHash = current\.found && current\.payload \? await hashSnapshot\(current\.payload\) : ""/);
+  assert.doesNotMatch(client, /currentHash !== options\.comparedHash|latestHash !== options\.comparedHash|currentHash !== selected\.remoteHash|latestHash !== guard\.expectedRemoteHash/);
+});
+
 test("クラウド復元後にアカウントの起動世代を再取得する", () => {
   assert.match(client, /window\.LBT_accounts\?\.rebaseAfterRestore\?\.\(\)/);
   assert.match(storage, /rebaseAfterRestore: rebaseActiveAccountAfterRestore/);
