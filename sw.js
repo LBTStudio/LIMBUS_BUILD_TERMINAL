@@ -21,8 +21,11 @@
 "use strict";
 
 /* ==== GENERATED (tools/sync-asset-versions.mjs) ==== */
-const CACHE_NAME = "lbt-2b9588bb";
+const CACHE_NAME = "lbt-95647f00";
 const PRECACHE_URLS = [
+  "index.html",
+  "share.html",
+  "mobile-preview.html",
   "assets/b-type-ui-parity.css?v=eafe7886",
   "assets/b-type-workbench.css?v=e376f9b4",
   "assets/cloud-backup.css?v=e566fbbd",
@@ -58,17 +61,16 @@ const PRECACHE_URLS = [
   "data/items.json?v=b185394a",
   "data/provenance/persona-origins.json?v=29d99df2",
   "data/special-items.json?v=aaa21cfb",
-  "index.html",
   "js/App.js?v=2458c2ed",
   "js/DataQuality.js?v=a8365c72",
-  "js/InlineEffectGlossary.js?v=b6e306c8",
+  "js/InlineEffectGlossary.js?v=394bdc47",
   "js/ItemCodex.js?v=3c394422",
   "js/LivePreview.js?v=69b4d6d2",
   "js/OtherSections.js?v=e029db96",
   "js/PersonaCodex.js?v=592eb9b4",
   "js/SkillDeck.js?v=f01e2426",
   "js/accounts-ui.js?v=c091302a",
-  "js/cloud-backup.js?v=6a41e6d1",
+  "js/cloud-backup.js?v=65a1240a",
   "js/core.js?v=6e4a5ff5",
   "js/discord-log-import.js?v=344c52ca",
   "js/ego-slot-forms.js?v=85aa4887",
@@ -94,8 +96,6 @@ const PRECACHE_URLS = [
   "js/share-viewer.js?v=e7677c97",
   "js/state.js?v=ca9319cc",
   "js/ui.js?v=cec73d70",
-  "mobile-preview.html",
-  "share.html",
   "vendor/react-dom.min.js?v=35f4f974",
   "vendor/react.min.js?v=d949f1c3",
 ];
