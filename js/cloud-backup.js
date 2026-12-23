@@ -735,8 +735,9 @@
     try {
       result = await callProvider(RECOVERY_ENDPOINT, outgoing, "supabase");
     } catch (primaryError) {
-      const canUseFallback = isServiceUnavailable(primaryError) ||
-        (payload.action === "restore_revision" && Number(primaryError.status) === 404);
+      const canUseFallback = isServiceUnavailable(primaryError)
+        || Number(primaryError.status) === 413
+        || (payload.action === "restore_revision" && Number(primaryError.status) === 404);
       if (!canUseFallback) throw primaryError;
       result = await callProvider(CLOUDFLARE_RECOVERY_ENDPOINT, outgoing, "cloudflare");
       result._failover = true;
