@@ -57,6 +57,9 @@ test("同期競合では古いデータを自動上書きせず、更新履歴�
   assert.match(client, /const known = Number\(readStorage\(REVISION_KEY\) \|\| 0\)/);
   assert.match(client, /getRemote\(\{ metadataOnly: true \}\)/);
   assert.match(client, /async function hashSnapshot\(payload\)/);
+  assert.match(client, /const BASELINE_KIND_KEY = "lbt_cloud_last_synced_hash_kind_v1"/);
+  assert.match(client, /writeStorage\(BASELINE_KIND_KEY, "plaintext-v1"\)/);
+  assert.doesNotMatch(client, /String\(remote\.payloadHash \|\| remote\.payload_hash \|\| ""\)\s*\|\|\s*await hashSnapshot\(remote && remote\.payload\)/);
   assert.match(client, /同期競合のため自動上書きを停止しました/);
   assert.match(client, /async function loadHistory\(\)/);
   assert.match(client, /async function restoreRevision\(revision\)/);
@@ -288,6 +291,9 @@ test("自動保全は6時間ごとの最新スナップショットにまとめ�
   assert.match(client, /const SYNC_RETRY_MS = 15 \* 60 \* 1000/);
   assert.match(client, /15分後に再試行します/);
   assert.match(client, /最新の全アカウントデータを6時間ごとにスナップショットとして保存します/);
+  assert.match(client, /baselineTrusted = readStorage\(BASELINE_KIND_KEY\) === "plaintext-v1"/);
+  assert.match(client, /クラウドに新しい世代あり/);
+  assert.match(client, /端末の変更を次回保全予定/);
   assert.doesNotMatch(client, /setTimeout\(syncAutomatically, 1800\)/);
   assert.match(client, /最新の全アカウントデータを6時間ごとにスナップショットとして保存します/);
   assert.match(recovery, /const HISTORY_LIMIT = 28/);
