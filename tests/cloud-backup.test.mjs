@@ -304,8 +304,8 @@ test("クラウド比較はごみ箱本体をアカウント行として数え�
 test("空のローカルデータまたは同期基準のない差分では自動同期がクラウドを上書きしない", () => {
   assert.match(client, /if \(!hasCompleteMeaningfulAccountData\(payload\)\)[\s\S]*?不完全な内容の自動アップロードを停止しました/);
   assert.match(client, /const baselineTrusted = readStorage\(BASELINE_KIND_KEY\) === "plaintext-v1"[\s\S]*?const same = Boolean\(baselineTrusted && baselineHash === localHash[\s\S]*?known === Number\(current\.revision\)\)/);
-  assert.match(client, /if \\(!baselineTrusted \\|\\| !known \\|\\| known !== Number\\(current\\.revision\\)\\) \\{[\\s\\S]*?getRemote\\(\\{ recoveryKey: key \\}\\)/,
-    "同期基準が無い・古い場合は暗号化データを復号してから比較する");
+  assert.ok(client.includes("if (!baselineTrusted || !known || known !== Number(current.revision)) {"), "同期基準が無い・古い場合は専用の再照合経路へ入る");
+  assert.ok(client.includes("const latest = await getRemote({ recoveryKey: key });"), "旧同期基準の保管庫を復号してから実際のデータを比較する");
   assert.match(client, /const merged = mergeUnambiguousSnapshots\(payload, latest\.payload[\s\S]*?const actualDivergence = baselineTrusted && baselineHash !== localHash/);
   assert.match(client, /同じアカウントIDの内容が端末とクラウドで異なり[\\s\\S]*?自動統合はせず、保全パネルで差分を確認してください/);
 });

@@ -1097,7 +1097,7 @@ test("作業入力RESETは所持・収支記録・抽選記録・お気に入り
   seed.tickets = [{ id: "ticket-1", count: 2 }];
   seed.results = [{ id: "result-1", name: "抽選結果" }];
   seed.entries = [{ id: "ledger-1", amount: 100 }];
-  seed.draws = [{ id: "draw-1" }];
+  seed.draws = [{ id: "draw-1", records: [] }];
   seed.appliedDrawBatchIds = ["batch-1"];
   seed.inventory = [{ id: "item-1", count: 3 }];
   seed.initialItems = [{ id: "initial-1" }];
