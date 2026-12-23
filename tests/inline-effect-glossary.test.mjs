@@ -106,6 +106,18 @@ test("tokenization prefers the longest term belonging to the active persona", ()
   assert.equal(pieces.map((piece) => piece.text).join(""), text);
 });
 
+test("「出血状態」などは状態名だけを参照し、一般語「状態」を独立表示しない", () => {
+  const api = loadGlossary();
+  const text = "出血状態、火傷状態、混乱状態、恐慌状態。状態そのものは一般語。";
+  const pieces = api.tokenize(text, db, "人格スキル:検証用人格");
+  const terms = pieces.filter((piece) => piece.term).map((piece) => piece.term);
+  for (const term of ["出血", "火傷", "混乱", "恐慌"]) {
+    assert.ok(terms.includes(term), term + " は通常どおり参照できる");
+  }
+  assert.equal(terms.includes("状態"), false, "状態を独立したホバー用語にしない");
+  assert.equal(pieces.map((piece) => piece.text).join(""), text, "表示文字列は変更しない");
+});
+
 test("same-named persona unique buffs use only the active owner's explanation", () => {
   const fixture = {
     normal_personas: [
