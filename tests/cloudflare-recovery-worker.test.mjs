@@ -61,6 +61,8 @@ test("Cloudflare D1 stores chunked snapshots and caps history", () => {
   assert.match(worker, /SUM\(versions\.payload_bytes\) OVER/);
   assert.match(worker, /WHERE versions\.recovery_hash = \?/);
   assert.match(worker, /cumulative_bytes <= \?/);
+  assert.match(worker, /\.bind\(hash, hash, hash, HISTORY_BYTES_LIMIT, hash\)/);
+  assert.match(worker, /DELETE FROM vault_version_chunks WHERE recovery_hash = \?/);
   assert.match(schema, /CREATE TABLE IF NOT EXISTS vault_chunks/);
   assert.match(schema, /CREATE TABLE IF NOT EXISTS vault_version_chunks/);
   assert.doesNotMatch(schema, /site_counters/);
