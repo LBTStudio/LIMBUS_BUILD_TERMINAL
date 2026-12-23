@@ -53,8 +53,8 @@ test("Cloudflare D1 stores chunked snapshots and caps history", () => {
   assert.match(worker, /HISTORY_LIMIT = 78/);
   assert.match(worker, /julianday\(saved_at\) >= julianday\(\x27now\x27, \x27-48 hours\x27\)/);
   assert.match(worker, /julianday\(saved_at\) >= julianday\(\x27now\x27, \x27-32 days\x27\)/);
-  assert.match(worker, /GROUP BY strftime\(\x27%Y-%m-%dT%H\x27, saved_at\)/);
-  assert.match(worker, /GROUP BY date\(saved_at\)/);
+  assert.match(worker, /PARTITION BY strftime\(\x27%Y-%m-%dT%H\x27, saved_at\)/);
+  assert.match(worker, /PARTITION BY date\(saved_at\)/);
   assert.match(worker, /position <= 48/);
   assert.match(worker, /position <= 30/);
   assert.match(schema, /CREATE TABLE IF NOT EXISTS vault_chunks/);
