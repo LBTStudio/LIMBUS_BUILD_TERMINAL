@@ -329,7 +329,7 @@ const AccountCard = ({ entry, index, active, editing, selecting = false, draft, 
       )
     );
   }
-  const cardLabel = `アカウント「${entry.name}」へ切替（${entry.purpose ? `用途 ${entry.purpose}・` : ""}最終更新 ${relativeUpdatedAt(entry.updatedAt)}）`;
+  const cardLabel = `アカウント「${entry.name}」へ切替`;
   return h("div", { className: `acct-card${active ? " is-active" : ""}${selecting ? " is-selecting" : ""}`, style: { "--i": index }, "data-account-id": entry.id },
     active ? null : h("button", { type: "button", className: "acct-card-hit", onClick: onSelect, "aria-label": cardLabel, title: `${entry.name} を開く` }),
     h("div", { className: "acct-card-body" },
@@ -795,11 +795,6 @@ const AccountGate = ({ onEditAccount }) => {
           h("h1", { className: "acct-kicker acct-gate-title", id: "acct-gate-title" },
             accounts.length === 0 ? "最初のキャラクターを作る" : "作業するキャラクターを選ぶ"
           ),
-          h("p", { className: "acct-lead" },
-            accounts.length === 0
-              ? "名前だけで始められます。人格・立ち絵・スキルは作成後に設定できます。"
-              : "キャラクターを選ぶと、そのビルド・所持品・リザルトが開きます。"
-          )
         )
       ),
       h("div", { className: "acct-panel-layout" },
@@ -829,10 +824,8 @@ const AccountGate = ({ onEditAccount }) => {
           h("div", { className: "acct-card-body" },
             h(AccountMark, { icon: info.icons?.[entry.id], name: entry.name }),
             h("span", { className: "acct-name" }, entry.name),
-            entry.purpose ? h("span", { className: "acct-purpose" }, entry.purpose) : null,
-            h("span", { className: "acct-meta" }, `最終更新 ${relativeUpdatedAt(entry.updatedAt)}`)
           ),
-          h("span", { className: "acct-gate-cta" }, "このキャラで開く")
+          h("span", { className: "acct-gate-cta" }, "開く")
         )),
         creating ? h("div", { className: "acct-card acct-card--form", style: { "--i": accounts.length } },
           h("span", { className: "acct-form-kicker" }, "新しいキャラクター"),
@@ -896,10 +889,6 @@ const AccountGate = ({ onEditAccount }) => {
         h("aside", { className: "acct-panel-cloud", "aria-label": "オンライン保全・復元" },
           h(window.LBTCloudBackupPanel || "div", { compact: true })
         )
-      ),
-      h("footer", { className: "acct-panel-foot" },
-        h("span", null, accounts.length > 0 ? `${accounts.length}件のキャラクター・この端末内に保存` : "キャラクター名だけで開始できます"),
-        h("span", { className: "acct-foot-note" }, "ローカル保存はこの端末のブラウザに残ります。別端末で使う場合は、作成後に保存・共有を設定できます。")
       ),
       iconEditor.editor
     )
