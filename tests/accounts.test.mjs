@@ -956,7 +956,7 @@ test("作業入力RESETは所持・通帳・抽選記録・お気に入り・履
   seed.appliedDrawBatchIds = ["batch-1"];
   seed.inventory = [{ uid: "inventory-1", itemId: "heal-bandage", quantity: 3 }];
   seed.initialItems = ["initial-1"];
-  seed.customItems = [{ id: "custom-1" }];
+  seed.customItems = [{ id: "custom-1", name: "検証用カスタムアイテム", category: "その他" }];
   seed.gachaLog = [{ id: "gacha-1" }];
   seed.favorites = ["persona:1"];
   seed.historyRecent = ["n:1"];
@@ -1101,7 +1101,7 @@ test("作業入力RESETは所持・収支記録・抽選記録・お気に入り
   seed.appliedDrawBatchIds = ["batch-1"];
   seed.inventory = [{ uid: "inventory-1", itemId: "heal-bandage", quantity: 3 }];
   seed.initialItems = ["initial-1"];
-  seed.customItems = [{ id: "custom-1" }];
+  seed.customItems = [{ id: "custom-1", name: "検証用カスタムアイテム", category: "その他" }];
   seed.enhancements = [{ id: "enhancement-1" }];
   seed.customStatuses = [{ id: "custom-status-1", label: "確認済み状態", initial: 0, max: 3, place: "status" }];
   seed.defaultStatuses = [{ id: "default-status-1", label: "保持確認", initial: 0, max: 3, place: "status" }];
@@ -1113,6 +1113,9 @@ test("作業入力RESETは所持・収支記録・抽選記録・お気に入り
   seed.historyRecent = ["n:1"];
 
   const normalizedSeed = rt.__normalizeStateShape(seed);
+  // Loading intentionally clears legacy candidates. This fixture models a candidate
+  // created during the current live session, which RESET must retain.
+  normalizedSeed.selfStatusCandidates = seed.selfStatusCandidates;
   const result = rt.window.appReducer(normalizedSeed, { type: "RESET" });
   assert.equal(result.charName, "");
   assert.equal(result.roster.personas[0].uid, "p1");
