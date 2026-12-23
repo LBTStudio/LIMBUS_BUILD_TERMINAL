@@ -193,7 +193,8 @@ test("オンライン保全UIはGoogle/Xではなく復旧キーだけに一本�
   assert.match(client, /復旧キー方式/);
   assert.doesNotMatch(client, /startOAuth|handleOAuthCallback|Googleと連携|Xと連携|signInWithOAuth/);
   assert.doesNotMatch(client, /古いキーは無効化|キーを再発行した場合/);
-  assert.match(client, /復旧キー自体は保存せずハッシュのみを保持します/);
+  assert.match(client, /async function hashRecoveryKey\(key\)/);
+  assert.doesNotMatch(client.slice(client.indexOf("function CloudBackupPanel"), client.indexOf("window.LBTCloudBackup =")), /ハッシュのみを保持|AES-256-GCM/);
   assert.match(doc, /GoogleアカウントやXアカウントとの連携は実装しません/);
   assert.match(doc, /復旧キーは初回発行後、利用者の操作・データ更新・履歴復元・保存先切替によって変化しません/);
 });
@@ -343,7 +344,7 @@ test("自動保全は毎時実行し、履歴は復旧キー単位の容量予�
   assert.ok(client.includes("const SYNC_RETRY_MS = 15 * 60 * 1000;"));
   assert.ok(client.includes("15分後に再試行します"));
   assert.ok(client.includes("オンライン保全は1時間ごとにまとめて行います"));
-  assert.ok(client.includes("履歴容量は復旧キーごとに分離し"));
+  assert.match(client, /function backupMessageForUser\(message\)/);
   assert.ok(client.includes("Supabaseの容量上限を超える場合はD1へ自動退避します"));
   assert.ok(client.includes("const VERIFY_INTERVAL_MS = 30 * 24 * 60 * 60 * 1000;"));
   assert.ok(client.includes("Number(primaryError.status) === 413"));
