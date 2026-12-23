@@ -340,6 +340,16 @@ test("暗号化されたクラウドとの手動比較・上書き・復元は�
   assert.doesNotMatch(client, /currentHash !== options\.comparedHash|latestHash !== options\.comparedHash|currentHash !== selected\.remoteHash|latestHash !== guard\.expectedRemoteHash/);
 });
 
+test("クラウドへの比較済み更新と復元は暗号文ハッシュではなく復号済みの内容を比較する", () => {
+  assert.match(client, /currentPlainHash = await hashSnapshot\(decryptedCurrent\.payload\)/);
+  assert.match(client, /latestPlainHash = await hashSnapshot\(decryptedLatest\.payload\)/);
+  assert.match(client, /const latestPlainHash = latest\.found && latest\.payload \? await hashSnapshot\(latest\.payload\) : ""/);
+  assert.match(client, /const currentPlainHash = current\.found && current\.payload \? await hashSnapshot\(current\.payload\) : ""/);
+  assert.match(client, /if \(!retryAfterFailure\) markSyncCheck\(\)/);
+  assert.match(client, /retryAfterFailure = true/);
+  assert.doesNotMatch(client, /currentHash !== options\.comparedHash|latestHash !== options\.comparedHash|currentHash !== selected\.remoteHash|latestHash !== guard\.expectedRemoteHash/);
+});
+
 test("クラウド復元後にアカウントの起動世代を再取得する", () => {
   assert.match(client, /window\.LBT_accounts\?\.rebaseAfterRestore\?\.\(\)/);
   assert.match(storage, /rebaseAfterRestore: rebaseActiveAccountAfterRestore/);
