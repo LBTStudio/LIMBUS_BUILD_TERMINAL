@@ -956,10 +956,10 @@
       emit({ comparison: null, label: "ローカルデータが変更されました", message: "比較後に端末内データが変わりました。再照合してください。" });
       throw new Error("ローカルデータが比較後に変更されています。再照合してください。");
     }
-    const current = await getRemote({ recoveryKey: selected.key, metadataOnly: true });
-    const currentHash = String(current.payloadHash || current.payload_hash || "");
-    if (!current.found || Number(current.revision) !== selected.revision
-      || (currentHash && currentHash !== selected.remoteHash)) {
+    const current = await getRemote({ recoveryKey: selected.key });
+    const currentPlainHash = current.found && current.payload ? await hashSnapshot(current.payload) : "";
+    if (!current.found || !current.payload || Number(current.revision) !== selected.revision
+      || (selected.remoteHash && currentPlainHash !== selected.remoteHash)) {
       pendingComparison = null;
       emit({ comparison: null, label: "クラウドが更新されました", message: "比較後にクラウド側が更新されました。再照合してください。" });
       throw new Error("比較後にクラウド側が更新されています。再照合してください。");
@@ -1110,10 +1110,17 @@
     }
     const current = await getRemote({ metadataOnly: true, recoveryKey: key });
     const exists = Boolean(current.found);
-    const currentHash = String(current.payloadHash || current.payload_hash || "");
+    let currentPlainHash = "";
+    if (exists && options.comparedHash) {
+      const decryptedCurrent = await getRemote({ recoveryKey: key });
+      if (!decryptedCurrent.found || !decryptedCurrent.payload) {
+        throw new Error("比較対象のクラウドデータを復号できません。上書きを中止しました。");
+      }
+      currentPlainHash = await hashSnapshot(decryptedCurrent.payload);
+    }
     if (Number.isSafeInteger(options.comparedRevision)
       && (!exists || Number(current.revision) !== options.comparedRevision
-        || (options.comparedHash && currentHash !== options.comparedHash))) {
+        || (options.comparedHash && currentPlainHash !== options.comparedHash))) {
       pendingComparison = null;
       emit({ comparison: null, label: "クラウドが更新されました", message: "照合後にクラウド側が更新されました。再照合してください。" });
       throw new Error("照合後にクラウド側が更新されています。再照合してください。");
@@ -1149,10 +1156,17 @@
       return false;
     }
     const latest = await getRemote({ metadataOnly: true, recoveryKey: key });
-    const latestHash = String(latest.payloadHash || latest.payload_hash || "");
+    let latestPlainHash = "";
+    if (latest.found && options.comparedHash) {
+      const decryptedLatest = await getRemote({ recoveryKey: key });
+      if (!decryptedLatest.found || !decryptedLatest.payload) {
+        throw new Error("保存直前のクラウドデータを復号できません。上書きを中止しました。");
+      }
+      latestPlainHash = await hashSnapshot(decryptedLatest.payload);
+    }
     if (Number.isSafeInteger(options.comparedRevision)
       && (!latest.found || Number(latest.revision) !== options.comparedRevision
-        || (options.comparedHash && latestHash !== options.comparedHash))) {
+        || (options.comparedHash && latestPlainHash !== options.comparedHash))) {
       pendingComparison = null;
       emit({ comparison: null, label: "クラウドが更新されました", message: "保存確認中にクラウド側が変わりました。再照合してください。" });
       throw new Error("照合後にクラウド側が更新されています。再照合してください。");
@@ -1299,10 +1313,10 @@
       }
     }
     if (guard && recoveryKey) {
-      const latest = await getRemote({ recoveryKey, metadataOnly: true });
-      const latestHash = String(latest.payloadHash || latest.payload_hash || "");
-      if (!latest.found || Number(latest.revision) !== Number(guard.expectedRemoteRevision)
-        || (guard.expectedRemoteHash && latestHash !== guard.expectedRemoteHash)) {
+      const latest = await getRemote({ recoveryKey });
+      const latestPlainHash = latest.found && latest.payload ? await hashSnapshot(latest.payload) : "";
+      if (!latest.found || !latest.payload || Number(latest.revision) !== Number(guard.expectedRemoteRevision)
+        || (guard.expectedRemoteHash && latestPlainHash !== guard.expectedRemoteHash)) {
         pendingComparison = null;
         emit({ comparison: null, label: "クラウドが更新されました", message: "確認中にクラウド側が更新されました。端末データは置き換えていません。再照合してください。" });
         throw new Error("クラウド側の世代が変わりました。再照合してください。");
