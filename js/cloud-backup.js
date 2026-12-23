@@ -1385,8 +1385,10 @@
     if (syncPromise) return syncPromise;
     const key = readRecoveryKey();
     if (!key) return;
+    let retryAfterFailure = false;
     syncPromise = (async () => {
-      markSyncCheck();
+      // Do not advance the persisted checkpoint until this run finishes. If the tab or
+      // browser closes mid-upload, the next open must retry immediately rather than wait another hour.
       // Capture the complete current browser-local account set only when a checkpoint is due.
       const payload = collectLocalSnapshot();
       const localHash = await hashSnapshot(payload);
@@ -1534,7 +1536,10 @@
       const message = error.message || "同期に失敗しました。";
       const conflict = Number(error.status) === 409 || /同期競合|世代が分岐|同じ世代に異なる/.test(message);
       if (conflict) markSyncCheck();
-      else writeStorage(LAST_SYNC_CHECK_KEY, String(Date.now() - SYNC_INTERVAL_MS + SYNC_RETRY_MS));
+      else {
+        writeStorage(LAST_SYNC_CHECK_KEY, String(Date.now() - SYNC_INTERVAL_MS + SYNC_RETRY_MS));
+        retryAfterFailure = true;
+      }
       emit({
         conflict,
         label: conflict ? "同期競合あり" : "同期待ち",
@@ -1543,6 +1548,7 @@
           : message + " ローカルデータは保存済みです。15分後に再試行します。"
       });
     }).finally(() => {
+      if (!retryAfterFailure) markSyncCheck();
       syncPromise = null;
       scheduleSync({ reset: true });
     });
