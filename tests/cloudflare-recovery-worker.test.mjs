@@ -57,7 +57,7 @@ test("Cloudflare D1 stores chunked snapshots and caps history", () => {
   assert.match(worker, /PARTITION BY date\(saved_at\)/);
   assert.match(worker, /position <= 48/);
   assert.match(worker, /position <= 30/);
-  assert.match(worker, /HISTORY_BYTES_LIMIT = 8 \* 1024 \* 1024/);
+  assert.match(worker, /HISTORY_BYTES_LIMIT = 12 \\* 1024 \\* 1024/);
   assert.match(worker, /SUM\(versions\.payload_bytes\) OVER/);
   assert.match(worker, /WHERE versions\.recovery_hash = \?/);
   assert.match(worker, /cumulative_bytes <= \?/);
