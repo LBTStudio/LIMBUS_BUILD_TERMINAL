@@ -11,6 +11,7 @@
   const ENABLED_KEY = "lbt_cloud_sync_enabled";
   const REVISION_KEY = "lbt_cloud_last_revision_v1";
   const BASELINE_HASH_KEY = "lbt_cloud_last_synced_hash_v1";
+  const BASELINE_KIND_KEY = "lbt_cloud_last_synced_hash_kind_v1";
   const LAST_SYNC_CHECK_KEY = "lbt_cloud_last_sync_check_at_v1";
   const SYNC_INTERVAL_MS = 6 * 60 * 60 * 1000;
   const SYNC_RETRY_MS = 15 * 60 * 1000;
@@ -291,7 +292,10 @@
   }
   function writeSyncBaseline(payloadHash, revision) {
     const hash = String(payloadHash || "").toLowerCase();
-    if (/^[a-f0-9]{64}$/.test(hash)) writeStorage(BASELINE_HASH_KEY, hash);
+    if (/^[a-f0-9]{64}$/.test(hash)) {
+      writeStorage(BASELINE_HASH_KEY, hash);
+      writeStorage(BASELINE_KIND_KEY, "plaintext-v1");
+    }
     const version = Number(revision);
     if (Number.isSafeInteger(version) && version > 0) writeStorage(REVISION_KEY, String(version));
     markSyncCheck();
@@ -357,7 +361,7 @@
       : String(remote.payloadHash || remote.payload_hash || "")
         || await hashSnapshot(remote && remote.payload);
     const hasMatchingVaultBaseline = readRecoveryKey() === recoveryKey;
-    const baselineHash = hasMatchingVaultBaseline
+    const baselineHash = hasMatchingVaultBaseline && readStorage(BASELINE_KIND_KEY) === "plaintext-v1"
       ? String(readStorage(BASELINE_HASH_KEY) || "").toLowerCase() : "";
     const baselineRevision = baselineHash ? Number(readStorage(REVISION_KEY) || 0) : 0;
     const remoteRevision = Number(remote.revision) || 0;
@@ -883,7 +887,8 @@
       }
       const baselineHash = String(readStorage(BASELINE_HASH_KEY) || "").toLowerCase();
       const baselineRevision = Number(readStorage(REVISION_KEY) || 0);
-      const hasBaseline = /^[a-f0-9]{64}$/.test(baselineHash) && baselineRevision > 0;
+      const hasBaseline = readStorage(BASELINE_KIND_KEY) === "plaintext-v1"
+        && /^[a-f0-9]{64}$/.test(baselineHash) && baselineRevision > 0;
       const localChanged = hasBaseline && baselineHash !== localHash;
       const remoteChanged = hasBaseline && Number(remote.revision) !== baselineRevision;
       // payloadHash is a ciphertext-envelope hash. Never compare it with the local plaintext hash.
@@ -950,7 +955,8 @@
        サーバ指紋は封筒側なので平文比較に使えない）。ベースラインが無ければ一致としない。 */
     const baselineHashHere = String(readStorage(BASELINE_HASH_KEY) || "").toLowerCase();
     const baselineRevisionHere = Number(readStorage(REVISION_KEY) || 0);
-    const same = exists && baselineHashHere === localHash && baselineRevisionHere > 0
+    const same = exists && readStorage(BASELINE_KIND_KEY) === "plaintext-v1"
+      && baselineHashHere === localHash && baselineRevisionHere > 0
       && Number(current.revision) === baselineRevisionHere;
     if (exists && same) {
       writeSyncBaseline(localHash, current.revision);
@@ -986,7 +992,8 @@
     }
     const baselineHashLate = String(readStorage(BASELINE_HASH_KEY) || "").toLowerCase();
     const baselineRevisionLate = Number(readStorage(REVISION_KEY) || 0);
-    if (latest.found && baselineHashLate === localHash && baselineRevisionLate > 0
+    if (latest.found && readStorage(BASELINE_KIND_KEY) === "plaintext-v1"
+      && baselineHashLate === localHash && baselineRevisionLate > 0
       && Number(latest.revision) === baselineRevisionLate) {
       writeSyncBaseline(localHash, latest.revision);
       if (options.recoveryKey) rememberRecoveryKey(key);
@@ -1166,6 +1173,7 @@
     removeStorage(ENABLED_KEY);
     removeStorage(REVISION_KEY);
     removeStorage(BASELINE_HASH_KEY);
+    removeStorage(BASELINE_KIND_KEY);
     removeStorage(LAST_SYNC_CHECK_KEY);
     pendingComparison = null;
     emit({ mode: "local", label: "JSONから復元しました", message: "ローカルJSONから復元しました。オンラインへは送信していません。", remoteExists: false, revision: 0, conflict: false, comparison: null });
@@ -1214,8 +1222,10 @@
       }
       const known = Number(readStorage(REVISION_KEY) || 0);
       const baselineHash = String(readStorage(BASELINE_HASH_KEY) || "").toLowerCase();
-      const same = Boolean(baselineHash && baselineHash === localHash
-        && known > 0 && known === Number(current.revision));
+      const baselineTrusted = readStorage(BASELINE_KIND_KEY) === "plaintext-v1"
+        && /^[a-f0-9]{64}$/.test(baselineHash) && known > 0;
+      const same = Boolean(baselineTrusted && baselineHash === localHash
+        && known === Number(current.revision));
 
       if (!same && (!known || known !== Number(current.revision))) {
         // A missing baseline or moved remote revision is resolved against decrypted content,
@@ -1233,7 +1243,7 @@
           });
           return;
         }
-        const unverified = !baselineHash || !known;
+        const unverified = !baselineTrusted || !known;
         emit({
           conflict: !unverified, remoteExists: true, revision: Number(current.revision),
           label: unverified ? "同期基準の確認が必要" : "同期競合あり",
@@ -1244,7 +1254,7 @@
         return;
       }
 
-      if (!baselineHash || !known) {
+      if (!baselineTrusted || !known) {
         const latest = await getRemote({ recoveryKey: key });
         const latestHash = latest.found && latest.payload ? await hashSnapshot(latest.payload) : "";
         if (latestHash && latestHash === localHash) {
