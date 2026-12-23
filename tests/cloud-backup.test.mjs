@@ -302,6 +302,11 @@ test("自動保全は毎時実行し、履歴は復旧キー単位の容量予�
   assert.ok(client.includes("Supabaseの容量上限を超える場合はD1へ自動退避します"));
   assert.ok(client.includes("const VERIFY_INTERVAL_MS = 30 * 24 * 60 * 60 * 1000;"));
   assert.ok(client.includes("Number(primaryError.status) === 413"));
+  assert.ok(client.includes('const mutatingAction = key && ["backup", "restore_revision"].includes(payload.action)'));
+  assert.ok(client.includes('result._mirror = Number(primaryError.status) === 413'));
+  assert.ok(recovery.indexOf("await enforceRecoveryCreateLimit(req);", recovery.indexOf('if (action === "create_recovery")'))
+    < recovery.indexOf("validatePayload(body.payload", recovery.indexOf('if (action === "create_recovery")')));
+
   assert.ok(!client.includes("status === 429 || status >= 500"));
   assert.ok(client.includes("async function verifyRemoteSnapshotIfDue"));
   assert.ok(client.includes("mergeUnambiguousSnapshots(payload, latest.payload"));
