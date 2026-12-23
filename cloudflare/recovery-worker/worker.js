@@ -205,13 +205,11 @@ function buildCommitStatements(db, hash, current, payload, payloadHash, targetRe
     "FROM hourly_candidates" +
     "), hourly_keep AS (" +
     "SELECT revision, newest_at FROM hourly_ranked WHERE position <= 48" +
-    "), hourly_edge AS (" +
-    "SELECT COALESCE(MIN(newest_at), datetime('now')) AS cutoff FROM hourly_keep" +
     "), daily_candidates AS (" +
     "SELECT MAX(revision) AS revision, MAX(saved_at) AS newest_at " +
     "FROM vault_versions WHERE recovery_hash = ? " +
-    "AND julianday(saved_at) < julianday((SELECT cutoff FROM hourly_edge)) " +
-    "AND julianday(saved_at) >= julianday((SELECT cutoff FROM hourly_edge), '-30 days') " +
+    "AND julianday(saved_at) < julianday('now', '-48 hours') " +
+    "AND julianday(saved_at) >= julianday('now', '-32 days') " +
     "GROUP BY date(saved_at)" +
     "), daily_ranked AS (" +
     "SELECT revision, newest_at, ROW_NUMBER() OVER (ORDER BY newest_at DESC, revision DESC) AS position " +
