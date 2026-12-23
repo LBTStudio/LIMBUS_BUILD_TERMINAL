@@ -5,7 +5,7 @@
  */
 const MAX_PAYLOAD_BYTES = 12 * 1024 * 1024;
 const MAX_ENTRIES = 1500;
-const HISTORY_LIMIT = 10;
+const HISTORY_LIMIT = 28;
 const CHUNK_CHARS = 350000; // <= 1.05 MB UTF-8 even for Japanese text.
 const ALLOWED_ORIGINS = new Set([
   "https://lbtstudio.github.io",
