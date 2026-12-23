@@ -164,25 +164,35 @@ async function addHistory(vault: any) {
     `select=id,revision,saved_at&vault_id=eq.${vault.id}&order=revision.desc&limit=1000`);
   if (Array.isArray(versions) && versions.length) {
     const now = Date.now();
-    const hourly = new Map<string, any>();
-    const daily = new Map<string, any>();
+    const hourlyBuckets = new Map<string, any>();
     for (const item of versions) {
       const savedAt = Date.parse(String(item.saved_at || ""));
-      if (!Number.isFinite(savedAt)) continue;
-      const age = now - savedAt;
-      if (age <= HOURLY_RETENTION_MS) {
-        const bucket = new Date(savedAt).toISOString().slice(0, 13);
-        const previous = hourly.get(bucket);
-        if (!previous || Number(item.revision) > Number(previous.revision)) hourly.set(bucket, item);
-      } else if (age <= DAILY_RETENTION_MS) {
-        const bucket = new Date(savedAt).toISOString().slice(0, 10);
-        const previous = daily.get(bucket);
-        if (!previous || Number(item.revision) > Number(previous.revision)) daily.set(bucket, item);
-      }
+      if (!Number.isFinite(savedAt) || now - savedAt > HOURLY_RETENTION_MS) continue;
+      const bucket = new Date(savedAt).toISOString().slice(0, 13);
+      const previous = hourlyBuckets.get(bucket);
+      if (!previous || Number(item.revision) > Number(previous.revision)) hourlyBuckets.set(bucket, item);
     }
-    const keepIds = new Set<string>([
-      ...[...hourly.values(), ...daily.values()].map((item: any) => String(item.id))
-    ]);
+    const hourly = [...hourlyBuckets.values()]
+      .sort((a: any, b: any) => Date.parse(String(b.saved_at)) - Date.parse(String(a.saved_at))
+        || Number(b.revision) - Number(a.revision))
+      .slice(0, 48);
+    const oldestHourlyAt = hourly.length
+      ? Math.min(...hourly.map((item: any) => Date.parse(String(item.saved_at))))
+      : now;
+    const dailyBuckets = new Map<string, any>();
+    for (const item of versions) {
+      const savedAt = Date.parse(String(item.saved_at || ""));
+      if (!Number.isFinite(savedAt) || savedAt >= oldestHourlyAt
+        || savedAt < oldestHourlyAt - DAILY_RETENTION_MS) continue;
+      const bucket = new Date(savedAt).toISOString().slice(0, 10);
+      const previous = dailyBuckets.get(bucket);
+      if (!previous || Number(item.revision) > Number(previous.revision)) dailyBuckets.set(bucket, item);
+    }
+    const daily = [...dailyBuckets.values()]
+      .sort((a: any, b: any) => Date.parse(String(b.saved_at)) - Date.parse(String(a.saved_at))
+        || Number(b.revision) - Number(a.revision))
+      .slice(0, 30);
+    const keepIds = new Set<string>([...hourly, ...daily].map((item: any) => String(item.id)));
     const ids = versions.map((item: any) => String(item.id))
       .filter((id: string) => /^[0-9a-f-]{36}$/i.test(id) && !keepIds.has(id));
     if (ids.length) {
