@@ -309,6 +309,14 @@ test("自動保全は1時間ごとの最新スナップショットにまとめ�
   assert.match(fallbackWorker, /HISTORY_LIMIT = 78/);
 });
 
+test("削除済みアカウントの退避キーは生存アカウントとして数えず、削除と再追加の分岐は自動統合しない", () => {
+  assert.match(client, /key === "lbt_account_trash"\s*\|\| key\.startsWith\("lbt_account_trash_"\)/);
+  assert.match(client, /const deletedAccountId = \(entries\) =>/);
+  assert.match(client, /localRows\.some\(\(row\) => row\.id === localDeletedId\)/);
+  assert.match(client, /remoteRows\.some\(\(row\) => row\.id === remoteDeletedId\)/);
+});
+
+
 test("旧同期基準の端末は初回照合し、競合しないアカウントだけを統合する", () => {
   assert.match(client, /BASELINE_KIND_KEY\) === "plaintext-v1"/);
   assert.match(client, /既存の同期競合表示を解消しました/);
