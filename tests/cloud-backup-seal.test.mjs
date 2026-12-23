@@ -24,11 +24,16 @@ function loadModule({ withCrypto = true } = {}) {
     key: (i) => [...storage.keys()][i] ?? null,
     get length() { return storage.size; }
   };
+  const testSetTimeout = (...args) => {
+    const timer = setTimeout(...args);
+    timer?.unref?.();
+    return timer;
+  };
   const window = {
     console, localStorage,
     addEventListener: noop, removeEventListener: noop, dispatchEvent: noop,
     confirm: () => true, location: { reload: noop },
-    setTimeout, clearTimeout,
+    setTimeout: testSetTimeout, clearTimeout,
     crypto: withCrypto ? globalThis.crypto : undefined,
     URL, TextEncoder, TextDecoder, Blob, Response, atob, btoa,
     CompressionStream: withCrypto ? globalThis.CompressionStream : undefined,

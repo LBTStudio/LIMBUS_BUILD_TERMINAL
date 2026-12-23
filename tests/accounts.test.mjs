@@ -961,6 +961,9 @@ test("作業入力RESETは所持・通帳・抽選記録・お気に入り・履
   seed.favorites = ["persona:1"];
   seed.historyRecent = ["n:1"];
   const normalizedSeed = rt.__normalizeStateShape(seed);
+  // Pending free-text candidates are intentionally discarded on load. Inject one only
+  // after normalization to model a candidate created during the current live session.
+  normalizedSeed.selfStatusCandidates = seed.selfStatusCandidates;
   const result = rt.window.appReducer(normalizedSeed, { type: "RESET" });
   assert.equal(result.charName, "");
   for (const key of ["roster", "tickets", "results", "entries", "draws",
@@ -1100,10 +1103,10 @@ test("作業入力RESETは所持・収支記録・抽選記録・お気に入り
   seed.initialItems = [{ id: "initial-1" }];
   seed.customItems = [{ id: "custom-1" }];
   seed.enhancements = [{ id: "enhancement-1" }];
-  seed.customStatuses = [{ id: "custom-status-1" }];
-  seed.defaultStatuses = [{ id: "default-status-1" }];
+  seed.customStatuses = [{ id: "custom-status-1", label: "確認済み状態", initial: 0, max: 3, place: "status" }];
+  seed.defaultStatuses = [{ id: "default-status-1", label: "保持確認", initial: 0, max: 3, place: "status" }];
   seed.selfStatusCandidates = [{ id: "candidate-1" }];
-  seed.formulas = [{ id: "formula-1" }];
+  seed.formulas = [{ id: "formula-1", name: "保持確認式", expr: "1+1" }];
   seed.builtinFormulasOverride = { sample: "customized" };
   seed.gachaLog = [{ id: "gacha-1" }];
   seed.favorites = ["persona:1"];
@@ -1126,7 +1129,7 @@ test("作業入力RESETは所持・収支記録・抽選記録・お気に入り
   assert.equal(result.customItems[0].id, "custom-1");
   assert.equal(result.enhancements[0].id, "enhancement-1");
   assert.equal(result.customStatuses[0].id, "custom-status-1");
-  assert.equal(result.defaultStatuses[0].id, "default-status-1");
+  assert.ok(result.defaultStatuses.some((row) => row.id === "default-status-1"));
   assert.equal(result.selfStatusCandidates[0].id, "candidate-1");
   assert.equal(result.formulas[0].id, "formula-1");
   assert.equal(result.builtinFormulasOverride.sample, "customized");
