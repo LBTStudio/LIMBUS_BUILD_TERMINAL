@@ -689,7 +689,9 @@
   }
   function isServiceUnavailable(error) {
     const status = Number(error && error.status || 0);
-    return status === 0 || status === 408 || status === 425 || status === 429 || status >= 500;
+    // A 429 is an explicit rate-limit decision, not an availability failure.
+    // Do not bypass the Supabase per-IP recovery-key creation limit via failover.
+    return status === 0 || status === 408 || status === 425 || status >= 500;
   }
   async function replicateTo(provider, recoveryKey, expectedRevision, targetRevision, payload) {
     const endpoint = provider === "supabase" ? RECOVERY_ENDPOINT : CLOUDFLARE_RECOVERY_ENDPOINT;
@@ -1195,11 +1197,17 @@
     writeSyncBaseline(localHash, result.revision);
     if (options.recoveryKey) rememberRecoveryKey(key);
     setEnabled(true);
+    const dualProtected = result._mirror && result._mirror.ok;
+    const cloudflareOnly = result._provider === "cloudflare" && !dualProtected;
     emit({ remoteExists: true, revision: Number(result.revision), conflict: false,
-      label: result._mirror && result._mirror.ok ? "二重保全済み" : "主系保全済み・代替系未確認",
-      message: result._mirror && result._mirror.ok
+      label: dualProtected ? "二重保全済み"
+        : cloudflareOnly ? "Cloudflare D1へ保全済み・Supabase容量上限"
+          : "Supabase保全済み・Cloudflare複製未確認",
+      message: dualProtected
         ? "全アカウントデータをSupabase・Cloudflareの両方へ保存しました。復旧キーは変わりません。"
-        : "主保全先への保存は完了しましたが、Cloudflareへの複製を確認できません。ローカル保存は維持されています。復旧キーは変わりません。" });
+        : cloudflareOnly
+          ? "この保管庫はSupabaseの1.5MiB上限を超えたため、Cloudflare D1へ保存しました。D1には最大12MiBの現行データを保管できます。Supabaseへの複製は容量上限により行っていません。"
+          : "Supabaseへの保存は完了しましたが、Cloudflareへの複製を確認できません。ローカル保存は維持されています。復旧キーは変わりません。" });
     return true;
   }
   function downloadRecoveryKeyFile(key, suffix = "recovery-key") {
@@ -1237,10 +1245,14 @@
       revision: Number(result.revision) || 1,
       recoveryKeyEnabled: true,
       conflict: false,
-      label: result._mirror && result._mirror.ok ? "二重保全済み" : "主系へ保全済み・代替系未確認",
+      label: result._mirror && result._mirror.ok ? "二重保全済み"
+        : result._provider === "cloudflare" ? "Cloudflare D1へ保全済み・Supabase容量上限"
+          : "Supabaseへ保全済み・Cloudflare複製未確認",
       message: result._mirror && result._mirror.ok
         ? "復旧キーとデータをSupabase・Cloudflareの両方へ保存しました。同じキーを継続して使えます。"
-        : "復旧キーを発行し、主保全先への保存は完了しました。Cloudflareへの複製は確認できていません。復旧キーとJSONバックアップを別の安全な場所にも保管してください。"
+        : result._provider === "cloudflare"
+          ? "このデータはSupabaseの1.5MiB上限を超えたため、Cloudflare D1へ保存しました。復旧キーは変わりません。JSONバックアップも別途保管してください。"
+          : "復旧キーを発行し、Supabaseへの保存は完了しましたが、Cloudflareへの複製は確認できません。復旧キーとJSONバックアップを別の安全な場所にも保管してください。"
     });
     return true;
   }
@@ -1528,11 +1540,16 @@
       if (!result.found) throw new Error("オンライン保存先を確認できませんでした。");
       writeSyncBaseline(localHash, result.revision);
       const dualProtected = result._mirror && result._mirror.ok;
+      const cloudflareOnly = result._provider === "cloudflare" && !dualProtected;
       emit({ conflict: false, remoteExists: true, revision: Number(result.revision),
-        label: dualProtected ? "二重保全済み" : "主系保全済み・代替系未確認",
+        label: dualProtected ? "二重保全済み"
+          : cloudflareOnly ? "Cloudflare D1へ保全済み・Supabase容量上限"
+            : "Supabase保全済み・Cloudflare複製未確認",
         message: dualProtected
           ? "この時点の最新ローカル全アカウントデータをSupabase・Cloudflareへ保全しました。前の世代は履歴に残っています。次回は1時間後に確認します。"
-          : "最新ローカル全アカウントデータを主保全先へ保存しましたが、Cloudflareへの複製は未確認です。次の確認は1時間後です。" });
+          : cloudflareOnly
+            ? "Supabaseの1.5MiB上限を超えたためCloudflare D1へ最新データを保全しました。前の世代はD1の履歴に残しています。次回は1時間後に確認します。"
+            : "最新ローカル全アカウントデータをSupabaseへ保存しましたが、Cloudflareへの複製は未確認です。次の確認は1時間後です。" });
     })().catch((error) => {
       const message = error.message || "同期に失敗しました。";
       const conflict = Number(error.status) === 409 || /同期競合|世代が分岐|同じ世代に異なる/.test(message);
@@ -1629,7 +1646,7 @@
         h("span", { className: "lbt-cloud-chevron", "aria-hidden": "true" }, "⌄")
       ),
       h("div", { className: "lbt-cloud-content" },
-      h("p", { className: "lbt-cloud-description" }, "編集内容は従来どおり端末内へ自動保存します。アプリを開いてオンラインの間は、操作ごとのアップロードを行わず最新データを1時間ごとにまとめて保全します。Supabaseは最新48個の毎時＋14日分の日次、Cloudflareは最新48個の毎時＋30日分の日次スナップショットを保持します。アプリを閉じていた間の変更は、次回起動時または再接続時に保全します。初回アップロードは明示的な操作が必要です。"),
+      h("p", { className: "lbt-cloud-description" }, "編集内容は端末内へ自動保存し、オンライン保全は1時間ごとにまとめて行います。履歴容量は復旧キーごとに分離し、Supabaseは現行1.5MiB・履歴768KiB、Cloudflare D1は現行12MiB・履歴8MiBを上限にします。Supabaseの容量上限を超える場合はD1へ自動退避します。保持世代数は各保管庫のデータ量に応じて調整します。"),
       h("p", { className: "lbt-cloud-message", role: "status", "aria-live": "polite" }, view.message),
       !hasKey ? h(React.Fragment, null,
         h("p", { className: "lbt-cloud-provider-note" }, "まだ復旧キーがない場合は発行してください。すでにキーを持っている場合は、下の入力欄から復元できます。")
