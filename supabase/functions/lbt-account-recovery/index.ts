@@ -10,9 +10,9 @@ const VAULT = "lbt_account_vaults";
 const VERSIONS = "lbt_account_vault_versions";
 const MAX_PAYLOAD_BYTES = 12 * 1024 * 1024;
 const MAX_ENTRIES = 1500;
-const HISTORY_LIMIT = 78;
+const HISTORY_LIMIT = 62;
 const HOURLY_RETENTION_MS = 48 * 60 * 60 * 1000;
-const DAILY_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+const DAILY_RETENTION_MS = 14 * 24 * 60 * 60 * 1000;
 const DAILY_WINDOW_MS = HOURLY_RETENTION_MS + DAILY_RETENTION_MS;
 const ALLOWED_PREFIXES = ["lbt_account_", "lbt_accounts_", "lbt_epoch_account_"];
 
@@ -160,7 +160,7 @@ async function addHistory(vault: any) {
     saved_at: vault.updated_at || new Date().toISOString()
   }, "resolution=ignore-duplicates,return=minimal");
   // Retain one newest checkpoint per hour for 48 hours, then one per UTC day
-  // for the preceding 30 days. The timestamp column is timestamptz and always valid.
+  // for the preceding 14 days. The timestamp column is timestamptz and always valid.
   const versions = await rest(VERSIONS, "GET",
     `select=id,revision,saved_at&vault_id=eq.${vault.id}&order=revision.desc&limit=1000`);
   if (Array.isArray(versions) && versions.length) {
