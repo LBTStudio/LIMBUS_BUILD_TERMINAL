@@ -104,13 +104,12 @@ test("バックアップテーブルは所有者単位のRLSで保護される",
   assert.doesNotMatch(migration, /grant [^;]+ on table public\.lbt_account_vaults to authenticated/i);
 });
 
-test("オンライン保全の説明はローカル保存とクラウド保存を混同せず、暗号化範囲を開示する", () => {
-  assert.match(ui, /ローカル保存はこの端末のブラウザに残ります/);
-  assert.doesNotMatch(ui, /データはこの端末のブラウザ内にのみ保存されます/);
-  assert.match(client, /クラウドへ保存されるJSON本体は、復旧キーから導出した鍵でアプリ独自の暗号化（AES-256-GCM）を行い、平文は送信しません/);
-  assert.match(client, /復旧キー自体は保存せずハッシュのみを保持します/);
+test("オンライン保全の案内は利用者向けに短く、技術詳細は画面に出さない", () => {
+  assert.match(client, /h\("p", \{ className: "lbt-cloud-description" \}, "オンライン保全は1時間ごとにまとめて行います。"\)/);
+  assert.match(client, /復旧キーは第三者に共有せず、安全な場所に保管してください/);
+  assert.doesNotMatch(client.slice(client.indexOf("function CloudBackupPanel"), client.indexOf("window.LBTCloudBackup =")),
+    /AES-256-GCM|Supabaseは現行|Cloudflare D1は現行|履歴容量は復旧キーごと/);
   assert.match(doc, /クラウドへ保存されるJSON本体は、復旧キーから導出した鍵でアプリ独自の暗号化（AES-256-GCM・PBKDF2-SHA256）を行います/);
-  assert.match(doc, /端末内JSONの保存・読込はオンライン容量と分離し/);
 });
 
 test("復旧キーは十分な乱数を使い、サーバー側ではSHA-256だけを検索キーとして保存する", () => {
