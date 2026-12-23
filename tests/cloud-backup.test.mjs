@@ -68,11 +68,9 @@ test("同期競合では古いデータを自動上書きせず、更新履歴�
   assert.match(recovery, /async function addHistory\(vault(?:: any)?\)/);
   assert.match(recovery, /const HISTORY_LIMIT = 62/);
   assert.match(recovery, /HOURLY_RETENTION_MS = 48 \\* 60 \\* 60 \* 1000/);
-  assert.match(recovery, /DAILY_RETENTION_MS = 30 \\* 24 \* 60 \* 60 \* 1000/);
   assert.match(recovery, /lbt_prune_account_vault_history/);
   assert.match(recovery, /p_vault_id: String\(vault\.id\)/);
   assert.match(recovery, /HOURLY_RETENTION_MS = 48 \* 60 \* 60 \* 1000/);
-  assert.match(recovery, /DAILY_RETENTION_MS = 30 \* 24 \* 60 \* 60 \* 1000/);
 });
 
 test("バックアップテーブルは所有者単位のRLSで保護される", () => {
@@ -292,9 +290,6 @@ test("空のローカルデータまたは同期基準のない差分では自�
 
 
 test("自動保全は1時間ごとの最新スナップショットにまとめ、ローカル保存は既存方式のまま", () => {
-  assert.match(recovery, /DAILY_RETENTION_MS = 14 \\* 24 \\* 60 \* 60 \* 1000/);
-  assert.match(recovery, /DAILY_WINDOW_MS = HOURLY_RETENTION_MS \\+ DAILY_RETENTION_MS/);
-  assert.match(recovery, /\.slice\(0, 14\)/);
   assert.match(client, /const SYNC_INTERVAL_MS = 60 \* 60 \* 1000/);
   assert.match(client, /function scheduleSync\(options = \{\}\)/);
   assert.match(client, /if \(syncTimer && !reset && !immediate\) return/);
@@ -303,8 +298,8 @@ test("自動保全は1時間ごとの最新スナップショットにまとめ�
   assert.match(client, /const HISTORY_LIMIT = 78/);
   assert.match(client, /const SYNC_RETRY_MS = 15 \* 60 \* 1000/);
   assert.match(client, /15分後に再試行します/);
-  assert.match(client, /最新データを1時間ごとにオンライン保全します/);
-  assert.match(client, /Supabaseは最新48個の毎時＋14日分の日次、Cloudflareは最新48個の毎時＋30日分の日次スナップショットを保持します/);
+  assert.match(client, /オンライン保全は1時間ごとにまとめて行います/);
+  assert.match(client, /履歴容量は復旧キーごとに分離し/);
   assert.match(client, /const VERIFY_INTERVAL_MS = 30 \* 24 \* 60 \* 60 \* 1000/);
   assert.match(client, /async function verifyRemoteSnapshotIfDue/);
   assert.match(client, /mergeUnambiguousSnapshots\(payload, latest\.payload/);
@@ -312,7 +307,7 @@ test("自動保全は1時間ごとの最新スナップショットにまとめ�
   assert.match(client, /クラウドに新しい世代あり/);
   assert.match(client, /端末の変更を次回保全予定/);
   assert.doesNotMatch(client, /setTimeout\(syncAutomatically, 1800\)/);
-  assert.match(client, /最新データを1時間ごとにオンライン保全します/);
+  assert.match(client, /オンライン保全は1時間ごとにまとめて行います/);
   assert.match(recovery, /const HISTORY_LIMIT = 62/);
   assert.match(fallbackWorker, /HISTORY_LIMIT = 78/);
 });
