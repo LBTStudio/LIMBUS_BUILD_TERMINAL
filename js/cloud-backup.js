@@ -11,6 +11,9 @@
   const ENABLED_KEY = "lbt_cloud_sync_enabled";
   const REVISION_KEY = "lbt_cloud_last_revision_v1";
   const BASELINE_HASH_KEY = "lbt_cloud_last_synced_hash_v1";
+  const LAST_SYNC_CHECK_KEY = "lbt_cloud_last_sync_check_at_v1";
+  const SYNC_INTERVAL_MS = 6 * 60 * 60 * 1000;
+  const HISTORY_LIMIT = 28;
   const MAX_LOCAL_BYTES = 12 * 1024 * 1024;
   const MAX_JSON_BACKUP_BYTES = 100 * 1024 * 1024;
   const h = (...args) => React.createElement(...args);
@@ -131,6 +134,34 @@
     if (Array.isArray(value.gachaLog) && value.gachaLog.length) return true;
     return false;
   }
+  function hasCompleteMeaningfulAccountData(payload = null) {
+    let snapshot;
+    try { snapshot = payload || collectLocalSnapshot({ enforceCloudLimit: false }); }
+    catch (_) { return false; }
+    const values = new Map((Array.isArray(snapshot?.entries) ? snapshot.entries : [])
+      .filter((item) => item && typeof item.key === "string" && typeof item.value === "string")
+      .map((item) => [item.key, item.value]));
+    const rows = accountRowsFromSnapshot(snapshot);
+    if (!rows.length) {
+      const legacyRaw = values.get("lbt_v46_state");
+      if (typeof legacyRaw !== "string") return false;
+      try {
+        const legacy = JSON.parse(legacyRaw);
+        return Boolean(legacy && typeof legacy === "object" && !Array.isArray(legacy) && meaningfulState(legacy));
+      } catch (_) { return false; }
+    }
+    let meaningful = false;
+    for (const row of rows) {
+      const raw = values.get("lbt_account_" + row.id);
+      if (typeof raw !== "string") return false;
+      let account;
+      try { account = JSON.parse(raw); } catch (_) { return false; }
+      if (!account || typeof account !== "object" || Array.isArray(account)) return false;
+      if (meaningfulState(account)) meaningful = true;
+    }
+    return meaningful;
+  }
+
   function sameData(a, b) {
     if (!a || !b || !Array.isArray(a.entries) || !Array.isArray(b.entries)) return false;
     const normalize = (payload) => payload.entries
@@ -254,11 +285,15 @@
     return decrypted;
   }
 
+  function markSyncCheck() {
+    writeStorage(LAST_SYNC_CHECK_KEY, String(Date.now()));
+  }
   function writeSyncBaseline(payloadHash, revision) {
     const hash = String(payloadHash || "").toLowerCase();
     if (/^[a-f0-9]{64}$/.test(hash)) writeStorage(BASELINE_HASH_KEY, hash);
     const version = Number(revision);
     if (Number.isSafeInteger(version) && version > 0) writeStorage(REVISION_KEY, String(version));
+    markSyncCheck();
   }
   function stableValue(value) {
     if (Array.isArray(value)) return value.map(stableValue);
@@ -809,7 +844,13 @@
   }
   function setEnabled(enabled) {
     writeStorage(ENABLED_KEY, enabled ? "1" : "0");
-    if (!enabled) clearTimeout(syncTimer);
+    if (!enabled) {
+      clearTimeout(syncTimer);
+      syncTimer = null;
+    } else {
+      if (!Number(readStorage(LAST_SYNC_CHECK_KEY) || 0)) markSyncCheck();
+      scheduleSync();
+    }
     emit({ syncEnabled: Boolean(enabled) });
   }
   async function refresh() {
@@ -911,7 +952,7 @@
     }
     if (exists) {
       const known = Number(readStorage(REVISION_KEY) || 0);
-      if (!options.force && known && known !== Number(current.revision)) {
+      if (!options.force && (!known || known !== Number(current.revision))) {
         emit({ conflict: true, remoteExists: true, revision: Number(current.revision), label: "同期競合あり", message: "クラウド側が別の内容に更新されています。先にクラウドを復元するか、上書きを明示してください。" });
         throw new Error("同期競合のため自動上書きを停止しました。");
       }
@@ -1050,7 +1091,7 @@
         }
       }
     }));
-    const history = [...byRevision.values()].sort((a, b) => b.revision - a.revision).slice(0, 10);
+    const history = [...byRevision.values()].sort((a, b) => b.revision - a.revision).slice(0, HISTORY_LIMIT);
     emit({ history });
     return history;
   }
@@ -1110,6 +1151,7 @@
     removeStorage(ENABLED_KEY);
     removeStorage(REVISION_KEY);
     removeStorage(BASELINE_HASH_KEY);
+    removeStorage(LAST_SYNC_CHECK_KEY);
     pendingComparison = null;
     emit({ mode: "local", label: "JSONから復元しました", message: "ローカルJSONから復元しました。オンラインへは送信していません。", remoteExists: false, revision: 0, conflict: false, comparison: null });
     announceRestored();
@@ -1138,55 +1180,161 @@
     const key = readRecoveryKey();
     if (!key) return;
     syncPromise = (async () => {
+      markSyncCheck();
+      // Capture the complete current browser-local account set only when a checkpoint is due.
       const payload = collectLocalSnapshot();
       const localHash = await hashSnapshot(payload);
+      if (!hasCompleteMeaningfulAccountData(payload)) {
+        emit({
+          conflict: false,
+          label: "自動保全を保留中",
+          message: "ローカルのアカウント索引または本体が不足・破損している可能性があるため、不完全な内容の自動アップロードを停止しました。端末内データは変更していません。JSON退避と内容確認を行ってください。"
+        });
+        return;
+      }
       const current = await getRemote({ metadataOnly: true });
       if (!current.found) {
-        emit({ label: "同期待ち", message: "オンラインバックアップが見つかりません。手動で初回保存を行ってください。復旧キーは変更されていません。" });
+        emit({ label: "同期待ち", message: "オンライン保全が見つかりません。復旧キーと初回保存を確認してください。ローカルの最新データはこの端末に保存されています。" });
         return;
       }
-      const remoteHash = String(current.payloadHash || current.payload_hash || "");
       const known = Number(readStorage(REVISION_KEY) || 0);
-      const same = remoteHash ? localHash === remoteHash : sameData(payload, current.payload);
-      if (known && known !== Number(current.revision) && !same) {
-        emit({ conflict: true, remoteExists: true, revision: Number(current.revision), label: "同期競合あり", message: "クラウド側の更新を検出しました。ローカルデータは保存済みですが、上書きを停止しています。復旧キーは引き続き有効です。" });
+      const baselineHash = String(readStorage(BASELINE_HASH_KEY) || "").toLowerCase();
+      const same = Boolean(baselineHash && baselineHash === localHash
+        && known > 0 && known === Number(current.revision));
+
+      if (!same && (!known || known !== Number(current.revision))) {
+        // A missing baseline or moved remote revision is resolved against decrypted content,
+        // never by comparing local plaintext to the encrypted envelope hash.
+        const latest = await getRemote({ recoveryKey: key });
+        const latestHash = latest.found && latest.payload ? await hashSnapshot(latest.payload) : "";
+        if (latestHash && latestHash === localHash) {
+          writeSyncBaseline(localHash, latest.revision);
+          const dualProtected = latest.mirrorSynced !== false && !latest.secondaryUnavailable && !latest.repairPending;
+          emit({
+            conflict: false, remoteExists: true, revision: Number(latest.revision),
+            label: dualProtected ? "二重保全・同期済み" : "保全先の一部が未確認",
+            mirrorSynced: dualProtected,
+            message: "暗号化バックアップを復号して端末の最新データと照合しました。内容が一致したため、新しい世代は作成せず同期基準だけを更新しました。"
+          });
+          return;
+        }
+        const unverified = !baselineHash || !known;
+        emit({
+          conflict: !unverified, remoteExists: true, revision: Number(current.revision),
+          label: unverified ? "同期基準の確認が必要" : "同期競合あり",
+          message: unverified
+            ? "この端末には安全な同期基準がありません。復号した保全データとローカルデータの一致を確認できなかったため、自動上書きを停止しました。保全パネルで内容を比較してください。"
+            : "前回同期後にクラウド側の世代も更新されています。別々の変更を自動統合・上書きせず、保全パネルで差分を確認してください。"
+        });
         return;
       }
+
+      if (!baselineHash || !known) {
+        const latest = await getRemote({ recoveryKey: key });
+        const latestHash = latest.found && latest.payload ? await hashSnapshot(latest.payload) : "";
+        if (latestHash && latestHash === localHash) {
+          writeSyncBaseline(localHash, latest.revision);
+          emit({ conflict: false, remoteExists: true, revision: Number(latest.revision),
+            label: "二重保全・同期済み",
+            message: "復号したクラウド内容とこの端末の最新データが一致しました。重複した世代は作成しません。" });
+          return;
+        }
+        emit({ conflict: false, remoteExists: true, revision: Number(current.revision),
+          label: "同期基準の確認が必要",
+          message: "同期基準がないため自動アップロードを停止しました。保全パネルでローカルとクラウドを比較し、保存先を選択してください。" });
+        return;
+      }
+
       if (same) {
-        writeSyncBaseline(remoteHash || localHash, current.revision);
         const dualProtected = current.mirrorSynced !== false && !current.secondaryUnavailable && !current.repairPending;
         emit({ conflict: false, remoteExists: true, revision: Number(current.revision),
           label: dualProtected ? "二重保全・同期済み" : "単一保全先で同期済み・要確認",
           mirrorSynced: dualProtected,
-          message: dualProtected
-            ? "この端末とSupabase・Cloudflareの内容は一致しています。復旧キーは変わりません。"
-            : "ローカルと取得できた保全先の内容は一致していますが、もう一方の保全先は未確認です。復旧キーは変わりません。" });
+          message: "ローカルの内容は前回保全時から変わっていません。新しい世代は作成せず、6時間後に次の確認を行います。" });
         return;
       }
-      const result = await callRecovery({ action: "backup", expectedRevision: Number(current.revision), payload, recoveryKey: key });
-      if (result.found) {
-        writeSyncBaseline(localHash, result.revision);
-        emit({ conflict: false, remoteExists: true, revision: Number(result.revision),
-          label: result._mirror && result._mirror.ok ? "二重自動同期済み" : "自動同期済み・代替系未確認",
-          message: result._mirror && result._mirror.ok
-            ? "ローカル保存・Supabase・Cloudflareの内容を同期しました。復旧キーは変わりません。"
-            : "主保全先へ自動同期しましたが、Cloudflareへの複製は確認できません。復旧キーは変わりません。" });
+
+      // Same known revision means only the local snapshot may have changed. Compare
+      // decrypted content first to repair legacy ciphertext-hash baselines without duplicates.
+      const latest = await getRemote({ recoveryKey: key });
+      if (!latest.found || !latest.payload) throw new Error("最新のオンライン保全データを復号できませんでした。");
+      const latestHash = await hashSnapshot(latest.payload);
+      if (latestHash === localHash) {
+        writeSyncBaseline(localHash, latest.revision);
+        emit({ conflict: false, remoteExists: true, revision: Number(latest.revision),
+          label: "二重保全・同期済み",
+          message: "復号した保全データとローカルの最新データが一致しました。重複した世代は作成しません。" });
+        return;
       }
+      if (Number(latest.revision) !== Number(current.revision)) {
+        emit({ conflict: true, remoteExists: true, revision: Number(latest.revision),
+          label: "同期競合あり",
+          message: "照合中にクラウド側の世代が更新されました。安全のため自動アップロードを停止しました。再照合してください。" });
+        return;
+      }
+
+      const result = await callRecovery({
+        action: "backup", expectedRevision: Number(current.revision), payload, recoveryKey: key
+      });
+      if (result.conflict) {
+        const conflictError = new Error("同期競合が発生しました。最新状態を再読込して比較してください。");
+        conflictError.status = 409;
+        throw conflictError;
+      }
+      if (!result.found) throw new Error("オンライン保存先を確認できませんでした。");
+      writeSyncBaseline(localHash, result.revision);
+      const dualProtected = result._mirror && result._mirror.ok;
+      emit({ conflict: false, remoteExists: true, revision: Number(result.revision),
+        label: dualProtected ? "二重保全済み" : "主系保全済み・代替系未確認",
+        message: dualProtected
+          ? "この時点の最新ローカル全アカウントデータをSupabase・Cloudflareへ保全しました。前の世代は履歴に残っています。次回は6時間後に確認します。"
+          : "最新ローカル全アカウントデータを主保全先へ保存しましたが、Cloudflareへの複製は未確認です。次の確認は6時間後です。" });
     })().catch((error) => {
-      emit({ label: "同期待ち", message: (error.message || "同期に失敗しました。") + " ローカルデータは保存済みです。再接続時に再試行します。復旧キーは変更されていません。" });
-    }).finally(() => { syncPromise = null; });
+      markSyncCheck();
+      const message = error.message || "同期に失敗しました。";
+      const conflict = Number(error.status) === 409 || /同期競合|世代が分岐|同じ世代に異なる/.test(message);
+      emit({
+        conflict,
+        label: conflict ? "同期競合あり" : "同期待ち",
+        message: conflict
+          ? message + " 自動上書きは停止しました。ローカルデータはこの端末に残っています。"
+          : message + " ローカルデータは保存済みです。再接続後に再試行します。"
+      });
+    }).finally(() => {
+      syncPromise = null;
+      scheduleSync({ reset: true });
+    });
     return syncPromise;
   }
-  function scheduleSync() {
+  function scheduleSync(options = {}) {
     if (restoring || readStorage(ENABLED_KEY) !== "1") return;
-    clearTimeout(syncTimer);
-    syncTimer = setTimeout(syncAutomatically, 1800);
+    const immediate = options.immediate === true;
+    const reset = options.reset === true;
+    if (syncTimer && !reset && !immediate) return;
+    if (syncTimer) {
+      clearTimeout(syncTimer);
+      syncTimer = null;
+    }
+    let lastCheck = Number(readStorage(LAST_SYNC_CHECK_KEY) || 0);
+    if (!Number.isFinite(lastCheck) || lastCheck <= 0) {
+      markSyncCheck();
+      lastCheck = Number(readStorage(LAST_SYNC_CHECK_KEY) || Date.now());
+    }
+    const delay = immediate ? 0 : Math.max(0, lastCheck + SYNC_INTERVAL_MS - Date.now());
+    syncTimer = setTimeout(() => {
+      syncTimer = null;
+      syncAutomatically();
+    }, delay);
   }
 
   async function initialize() {
     if (initialized) return;
     initialized = true;
     await refresh();
+    if (readStorage(ENABLED_KEY) === "1") {
+      if (!Number(readStorage(LAST_SYNC_CHECK_KEY) || 0)) markSyncCheck();
+      scheduleSync();
+    }
   }
 
   /* React panel: shown in both initial SINNER SELECT and account-management overlay. */
@@ -1359,7 +1507,7 @@
     }
     scheduleSync();
   });
-  window.addEventListener("online", () => { if (readStorage(ENABLED_KEY) === "1") scheduleSync(); });
+  window.addEventListener("online", () => { if (readStorage(ENABLED_KEY) === "1") scheduleSync({ immediate: true }); });
   /* Local-only mode remains available when both cloud providers are unavailable. */
   initialize().catch((error) => emit({ label: "オンライン保全を初期化できません", message: error.message || "ローカル保存は利用できます。" }));
 })();
