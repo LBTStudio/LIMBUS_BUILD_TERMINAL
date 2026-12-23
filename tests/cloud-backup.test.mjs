@@ -55,24 +55,23 @@ test("クラウド復元・JSON復元はいずれも現在のデータを確認�
 });
 
 test("同期競合では古いデータを自動上書きせず、更新履歴を復元できる", () => {
-  assert.match(client, /const known = Number\(readStorage\(REVISION_KEY\) \|\| 0\)/);
-  assert.match(client, /getRemote\(\{ metadataOnly: true \}\)/);
-  assert.match(client, /async function hashSnapshot\(payload\)/);
+  assert.match(client, /const known = Number\\(readStorage\\(REVISION_KEY\\) \\|\\| 0\\)/);
+  assert.match(client, /getRemote\\(\\{ metadataOnly: true \\}\\)/);
+  assert.match(client, /async function hashSnapshot\\(payload\\)/);
   assert.match(client, /const BASELINE_KIND_KEY = "lbt_cloud_last_synced_hash_kind_v1"/);
-  assert.match(client, /writeStorage\(BASELINE_KIND_KEY, "plaintext-v1"\)/);
-  assert.doesNotMatch(client, /String\(remote\.payloadHash \|\| remote\.payload_hash \|\| ""\)\s*\|\|\s*await hashSnapshot\(remote && remote\.payload\)/);
+  assert.match(client, /writeStorage\\(BASELINE_KIND_KEY, "plaintext-v1"\\)/);
+  assert.doesNotMatch(client, /String\\(remote\\.payloadHash \\|\\| remote\\.payload_hash \\|\\| ""\\)\\s*\\|\\|\\s*await hashSnapshot\\(remote && remote\\.payload\\)/);
   assert.match(client, /同期競合のため自動上書きを停止しました/);
-  assert.match(client, /async function loadHistory\(\)/);
-  assert.match(client, /async function restoreRevision\(revision\)/);
+  assert.match(client, /async function loadHistory\\(\\)/);
+  assert.match(client, /async function restoreRevision\\(revision\\)/);
   assert.match(recovery, /expectedRevision/);
-  assert.match(recovery, /async function addHistory\(vault(?:: any)?\)/);
+  assert.match(recovery, /async function addHistory\\(vault(?:: any)?\\)/);
   assert.match(recovery, /const HISTORY_LIMIT = 62/);
-  assert.match(recovery, /HOURLY_RETENTION_MS = 48 \\* 60 \\* 60 \* 1000/);
+  assert.match(recovery, /const HISTORY_BYTES_LIMIT = 768 \\* 1024/);
   assert.match(recovery, /lbt_prune_account_vault_history/);
-  assert.match(recovery, /p_vault_id: String\(vault\.id\)/);
-  assert.match(recovery, /HOURLY_RETENTION_MS = 48 \* 60 \* 60 \* 1000/);
+  assert.match(fallbackWorker, /HISTORY_LIMIT = 78/);
+  assert.match(fallbackWorker, /HISTORY_BYTES_LIMIT = 8 \\* 1024 \\* 1024/);
 });
-
 test("バックアップテーブルは所有者単位のRLSで保護される", () => {
   assert.match(migration, /alter table public\.lbt_account_vaults enable row level security/i);
   assert.match(migration, /alter table public\.lbt_account_vault_versions enable row level security/i);
@@ -289,29 +288,33 @@ test("空のローカルデータまたは同期基準のない差分では自�
 });
 
 
-test("自動保全は1時間ごとの最新スナップショットにまとめ、ローカル保存は既存方式のまま", () => {
-  assert.match(client, /const SYNC_INTERVAL_MS = 60 \* 60 \* 1000/);
-  assert.match(client, /function scheduleSync\(options = \{\}\)/);
-  assert.match(client, /if \(syncTimer && !reset && !immediate\) return/);
-  assert.match(client, /scheduleSync\(\{ reset: true \}\)/);
-  assert.match(client, /async function hasCompleteMeaningfulAccountData\(payload = null\)/);
+test("自動保全は毎時実行し、履歴は復旧キー単位の容量予算内に保持する", () => {
+  assert.match(client, /const SYNC_INTERVAL_MS = 60 \\* 60 \\* 1000/);
+  assert.match(client, /function scheduleSync\\(options = \\{\\}\\)/);
+  assert.match(client, /if \\(syncTimer && !reset && !immediate\\) return/);
+  assert.match(client, /scheduleSync\\(\\{ reset: true \\}\\)/);
   assert.match(client, /const HISTORY_LIMIT = 78/);
-  assert.match(client, /const SYNC_RETRY_MS = 15 \* 60 \* 1000/);
+  assert.match(client, /const SYNC_RETRY_MS = 15 \\* 60 \\* 1000/);
   assert.match(client, /15分後に再試行します/);
   assert.match(client, /オンライン保全は1時間ごとにまとめて行います/);
   assert.match(client, /履歴容量は復旧キーごとに分離し/);
-  assert.match(client, /const VERIFY_INTERVAL_MS = 30 \* 24 \* 60 \* 60 \* 1000/);
+  assert.match(client, /Supabaseの容量上限を超える場合はD1へ自動退避します/);
+  assert.match(client, /const VERIFY_INTERVAL_MS = 30 \\* 24 \\* 60 \\* 60 \* 1000/);
+  assert.match(client, /Number\\(primaryError\\.status\\) === 413/);
+  assert.doesNotMatch(client, /status === 429 \\|\\| status >= 500/);
   assert.match(client, /async function verifyRemoteSnapshotIfDue/);
-  assert.match(client, /mergeUnambiguousSnapshots\(payload, latest\.payload/);
-  assert.match(client, /baselineTrusted = readStorage\(BASELINE_KIND_KEY\) === "plaintext-v1"/);
+  assert.match(client, /mergeUnambiguousSnapshots\\(payload, latest\\.payload/);
+  assert.match(client, /baselineTrusted = readStorage\\(BASELINE_KIND_KEY\\) === "plaintext-v1"/);
   assert.match(client, /クラウドに新しい世代あり/);
   assert.match(client, /端末の変更を次回保全予定/);
-  assert.doesNotMatch(client, /setTimeout\(syncAutomatically, 1800\)/);
-  assert.match(client, /オンライン保全は1時間ごとにまとめて行います/);
+  assert.doesNotMatch(client, /setTimeout\\(syncAutomatically, 1800\\)/);
   assert.match(recovery, /const HISTORY_LIMIT = 62/);
+  assert.match(recovery, /const HISTORY_BYTES_LIMIT = 768 \\* 1024/);
+  assert.match(recovery, /p_vault_id: String\\(vault\\.id\\)/);
+  assert.match(recovery, /const MAX_PRIMARY_PAYLOAD_BYTES = 1536 \\* 1024/);
   assert.match(fallbackWorker, /HISTORY_LIMIT = 78/);
+  assert.match(fallbackWorker, /HISTORY_BYTES_LIMIT = 8 \\* 1024 \* 1024/);
 });
-
 test("復旧キーごとに履歴容量を分離し、他ユーザーの世代を削除しない", () => {
   assert.match(historyBudgetMigration, /lbt_prune_account_vault_history/);
   assert.match(historyBudgetMigration, /where vault_id = p_vault_id/);
