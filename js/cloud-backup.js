@@ -1397,7 +1397,7 @@
         h("span", { className: "lbt-cloud-chevron", "aria-hidden": "true" }, "⌄")
       ),
       h("div", { className: "lbt-cloud-content" },
-      h("p", { className: "lbt-cloud-description" }, "ローカル保存は編集のたびにこの端末へ即時反映します。オンライン保全は操作ごとにアップロードせず、最新の全アカウントデータを6時間ごとにスナップショットとして保存します。初回アップロードは明示的な操作が必要です。"),
+      h("p", { className: "lbt-cloud-description" }, "編集内容は従来どおり端末内へ自動保存します。オンライン保全は操作ごとにアップロードせず、最新の全アカウントデータを6時間ごとにスナップショットとして保存します。初回アップロードは明示的な操作が必要です。"),
       h("p", { className: "lbt-cloud-message", role: "status", "aria-live": "polite" }, view.message),
       !hasKey ? h(React.Fragment, null,
         h("p", { className: "lbt-cloud-provider-note" }, "まだ復旧キーがない場合は発行してください。すでにキーを持っている場合は、下の入力欄から復元できます。")
