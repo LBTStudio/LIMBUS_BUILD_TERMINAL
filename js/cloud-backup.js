@@ -13,6 +13,7 @@
   const BASELINE_HASH_KEY = "lbt_cloud_last_synced_hash_v1";
   const LAST_SYNC_CHECK_KEY = "lbt_cloud_last_sync_check_at_v1";
   const SYNC_INTERVAL_MS = 6 * 60 * 60 * 1000;
+  const SYNC_RETRY_MS = 15 * 60 * 1000;
   const HISTORY_LIMIT = 28;
   const MAX_LOCAL_BYTES = 12 * 1024 * 1024;
   const MAX_JSON_BACKUP_BYTES = 100 * 1024 * 1024;
@@ -848,7 +849,9 @@
       clearTimeout(syncTimer);
       syncTimer = null;
     } else {
-      if (!Number(readStorage(LAST_SYNC_CHECK_KEY) || 0)) markSyncCheck();
+      if (!Number(readStorage(LAST_SYNC_CHECK_KEY) || 0)) {
+        writeStorage(LAST_SYNC_CHECK_KEY, String(Date.now() - SYNC_INTERVAL_MS));
+      }
       scheduleSync();
     }
     emit({ syncEnabled: Boolean(enabled) });
@@ -1290,15 +1293,16 @@
           ? "この時点の最新ローカル全アカウントデータをSupabase・Cloudflareへ保全しました。前の世代は履歴に残っています。次回は6時間後に確認します。"
           : "最新ローカル全アカウントデータを主保全先へ保存しましたが、Cloudflareへの複製は未確認です。次の確認は6時間後です。" });
     })().catch((error) => {
-      markSyncCheck();
       const message = error.message || "同期に失敗しました。";
       const conflict = Number(error.status) === 409 || /同期競合|世代が分岐|同じ世代に異なる/.test(message);
+      if (conflict) markSyncCheck();
+      else writeStorage(LAST_SYNC_CHECK_KEY, String(Date.now() - SYNC_INTERVAL_MS + SYNC_RETRY_MS));
       emit({
         conflict,
         label: conflict ? "同期競合あり" : "同期待ち",
         message: conflict
           ? message + " 自動上書きは停止しました。ローカルデータはこの端末に残っています。"
-          : message + " ローカルデータは保存済みです。再接続後に再試行します。"
+          : message + " ローカルデータは保存済みです。15分後に再試行します。"
       });
     }).finally(() => {
       syncPromise = null;
@@ -1375,7 +1379,7 @@
         h("span", { className: "lbt-cloud-chevron", "aria-hidden": "true" }, "⌄")
       ),
       h("div", { className: "lbt-cloud-content" },
-      h("p", { className: "lbt-cloud-description" }, "外部ログインは使用せず、復旧キーだけでクラウドへ保全・復元できます。ローカル保存は常に継続し、初回アップロードは明示的な操作が必要です。"),
+      h("p", { className: "lbt-cloud-description" }, "ローカル保存は編集のたびにこの端末へ即時反映します。オンライン保全は操作ごとにアップロードせず、最新の全アカウントデータを6時間ごとにスナップショットとして保存します。初回アップロードは明示的な操作が必要です。"),
       h("p", { className: "lbt-cloud-message", role: "status", "aria-live": "polite" }, view.message),
       !hasKey ? h(React.Fragment, null,
         h("p", { className: "lbt-cloud-provider-note" }, "まだ復旧キーがない場合は発行してください。すでにキーを持っている場合は、下の入力欄から復元できます。")
@@ -1453,7 +1457,7 @@
           hasKey ? button("過去の世代を確認", () => run(loadHistory)) : null
         ),
         Array.isArray(view.history) && view.history.length ? h("div", { className: "lbt-cloud-history" },
-          h("strong", null, "復元できる過去の世代"),
+          h("strong", null, "復元できる過去の世代（最大28世代・通常約7日分）"),
           view.history.map((item) => h("div", { className: "lbt-cloud-history-row", key: item.revision },
             h("span", null, "世代 " + item.revision + "・" + new Date(item.saved_at).toLocaleString()),
             button("この世代を復元", () => run(() => restoreRevision(item.revision)))
