@@ -820,7 +820,7 @@ const AccountGate = ({ onEditAccount }) => {
             "aria-label": `${entry.name} のアカウント設定を編集`,
             title: "アカウント設定を編集"
           }, h("span", { "aria-hidden": "true" }, "✎"), h("span", null, "編集")),
-          h("button", { type: "button", className: "acct-card-hit", onClick: () => choose(entry.id), "aria-label": `${entry.name} で作業を始める（${entry.purpose ? `用途 ${entry.purpose}・` : ""}最終更新 ${relativeUpdatedAt(entry.updatedAt)}）` }),
+          h("button", { type: "button", className: "acct-card-hit", onClick: () => choose(entry.id), "aria-label": `${entry.name} で作業を始める` }),
           h("div", { className: "acct-card-body" },
             h(AccountMark, { icon: info.icons?.[entry.id], name: entry.name }),
             h("span", { className: "acct-name" }, entry.name),
