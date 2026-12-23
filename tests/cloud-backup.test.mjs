@@ -27,7 +27,7 @@ test("復旧キーは任意で、初期化・ローカル保存だけではア�
   assert.match(client, /function setEnabled\(enabled\)/);
   assert.match(client, /window\.LBTCloudBackupPanel = CloudBackupPanel/);
   assert.match(ui, /window\.LBTCloudBackupPanel/);
-  assert.match(client, /初回アップロードは明示的な操作が必要です/);
+  assert.match(client, /復旧キーを発行し、この端末の全アカウントデータをオンラインへ初回保存します/);
 });
 
 test("別キーでの照合・復元は保存済みキーの置き換え前に確認する", () => {
@@ -72,7 +72,7 @@ test("クラウドへ送るスナップショットはアカウント保存キ�
 test("クラウド復元・JSON復元はいずれも現在のデータを確認して保護する", () => {
   assert.match(client, /復元前に現在の全アカウントデータをJSONファイルとしてダウンロード/);
   assert.match(client, /同じIDのアカウントは復元内容で更新し/);
-  assert.match(client, /端末にだけある別アカウントは保持します/);
+  assert.match(client, /端末にしかないアカウントは保持しています/);
   assert.match(client, /downloadSnapshot\(local, "before-cloud-restore"\)/);
   assert.match(client, /downloadSnapshot\(local, "before-json-restore"\)/);
   assert.match(client, /async function restoreWithKey/);
@@ -303,7 +303,11 @@ test("クラウド比較はごみ箱本体をアカウント行として数え�
 
 test("空のローカルデータまたは同期基準のない差分では自動同期がクラウドを上書きしない", () => {
   assert.match(client, /if \(!hasCompleteMeaningfulAccountData\(payload\)\)[\s\S]*?不完全な内容の自動アップロードを停止しました/);
-  assert.match(client, /if \(!same && \(!known \|\| known !== Number\(current\.revision\)\)\)/);
+  assert.match(client, /const baselineTrusted = readStorage\\(BASELINE_KIND_KEY\\) === "plaintext-v1"[\\s\\S]*?const same = Boolean\\(baselineTrusted && baselineHash === localHash[\\s\\S]*?known === Number\\(current\\.revision\\)\\)/);
+  assert.match(client, /if \\(!baselineTrusted \\|\\| !known \\|\\| known !== Number\\(current\\.revision\\)\\) \\{[\\s\\S]*?getRemote\\(\\{ recoveryKey: key \\}\\)/,
+    "同期基準が無い・古い場合は暗号化データを復号してから比較する");
+  assert.match(client, /const merged = mergeUnambiguousSnapshots\\(payload, latest\\.payload[\\s\\S]*?const actualDivergence = baselineTrusted && baselineHash !== localHash/);
+  assert.match(client, /同じアカウントIDの内容が端末とクラウドで異なり[\\s\\S]*?自動統合はせず、保全パネルで差分を確認してください/);
 });
 
 test("クラウド復元後にアカウントの起動世代を再取得する", () => {
