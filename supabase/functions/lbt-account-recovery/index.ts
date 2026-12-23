@@ -225,7 +225,6 @@ async function handle(body: any, req: Request) {
     if (existing) {
       throw new Error("この復旧キーは既に保全データに使われています。既存データを上書きせず、復旧キー欄から復元してください。");
     }
-    await enforceRecoveryCreateLimit(req);
     const vault = await createVault(null, hash, payload);
     return { ok: true, revision: Number(vault.revision), updatedAt: vault.updated_at };
   }
