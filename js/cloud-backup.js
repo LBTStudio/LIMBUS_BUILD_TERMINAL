@@ -32,7 +32,7 @@
   let state = {
     mode: "local",
     label: "ローカル保存",
-    message: "オンライン保全は任意です。何も連携しなくても、この端末内で今まで通り利用できます。",
+    message: "",
     busy: false,
     remoteExists: false,
     revision: 0,
@@ -53,6 +53,23 @@
     try { window.dispatchEvent(new CustomEvent("lbt:cloud-backup-status", { detail: { ...state } })); } catch (_) {}
   }
   function getStatus() { return { ...state, hasRecoveryKey: Boolean(readRecoveryKey()), syncEnabled: readStorage(ENABLED_KEY) === "1", localMeaningful: hasMeaningfulLocalData() }; }
+  function backupLabelForUser(label) {
+    const value = String(label || "");
+    return /Supabase|Cloudflare|二重保全/.test(value) ? "オンライン保全済み" : value;
+  }
+  function backupMessageForUser(message) {
+    const value = String(message || "");
+    if (!value) return "";
+    if (/同期競合|同じ世代に異なる|世代が分岐|自動上書き/.test(value)) {
+      return "データの違いを確認してください。安全のため自動更新を停止しています。";
+    }
+    if (/Supabase|Cloudflare|MiB|容量|暗号文|復号|履歴容量|保全先/.test(value)) {
+      return /接続|取得できません|未確認|失敗|確認できません/.test(value)
+        ? "オンライン保全の状態を確認できませんでした。端末内のデータは保持されています。"
+        : "オンライン保全を完了しました。";
+    }
+    return value;
+  }
   function readStorage(key) { try { return localStorage.getItem(key); } catch (_) { return null; } }
   function writeStorage(key, value) { try { localStorage.setItem(key, value); return true; } catch (_) { return false; } }
   function removeStorage(key) { try { localStorage.removeItem(key); } catch (_) {} }
@@ -1831,13 +1848,13 @@
       h("summary", { className: "lbt-cloud-summary" },
         h("div", { className: "lbt-cloud-heading" },
           h("strong", null, "オンライン保全（復旧キー方式）"),
-          h("span", { className: "lbt-cloud-state" }, view.label || "ローカル保存")
+          h("span", { className: "lbt-cloud-state" }, backupLabelForUser(view.label || "ローカル保存"))
         ),
         h("span", { className: "lbt-cloud-chevron", "aria-hidden": "true" }, "⌄")
       ),
       h("div", { className: "lbt-cloud-content" },
       h("p", { className: "lbt-cloud-description" }, "オンライン保全は1時間ごとにまとめて行います。"),
-      h("p", { className: "lbt-cloud-message", role: "status", "aria-live": "polite" }, view.message),
+      view.message ? h("p", { className: "lbt-cloud-message", role: "status", "aria-live": "polite" }, backupMessageForUser(view.message)) : null,
       !hasKey ? h(React.Fragment, null,
         h("p", { className: "lbt-cloud-provider-note" }, "オンライン保全を始めるには、復旧キーを発行してください。")
       ) : h("p", { className: "lbt-cloud-account" }, "復旧キーを使って、別の端末からもデータを復元できます。"),
@@ -1914,7 +1931,7 @@
           hasKey ? button("過去の世代を確認", () => run(loadHistory)) : null
         ),
         Array.isArray(view.history) && view.history.length ? h("div", { className: "lbt-cloud-history" },
-          h("strong", null, "復元できる過去の世代（Supabase: 毎時48＋日次14／Cloudflare: 毎時48＋日次30）"),
+          h("strong", null, "復元できる過去の世代"),
           view.history.map((item) => h("div", { className: "lbt-cloud-history-row", key: item.revision },
             h("span", null, "世代 " + item.revision + "・" + new Date(item.saved_at).toLocaleString()),
             button("この世代を復元", () => run(() => restoreRevision(item.revision)))
