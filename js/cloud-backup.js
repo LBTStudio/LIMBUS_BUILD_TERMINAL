@@ -13,9 +13,9 @@
   const BASELINE_HASH_KEY = "lbt_cloud_last_synced_hash_v1";
   const BASELINE_KIND_KEY = "lbt_cloud_last_synced_hash_kind_v1";
   const LAST_SYNC_CHECK_KEY = "lbt_cloud_last_sync_check_at_v1";
-  const SYNC_INTERVAL_MS = 6 * 60 * 60 * 1000;
+  const SYNC_INTERVAL_MS = 60 * 60 * 1000;
   const SYNC_RETRY_MS = 15 * 60 * 1000;
-  const HISTORY_LIMIT = 28;
+  const HISTORY_LIMIT = 78;
   const MAX_LOCAL_BYTES = 12 * 1024 * 1024;
   const MAX_JSON_BACKUP_BYTES = 100 * 1024 * 1024;
   const h = (...args) => React.createElement(...args);
@@ -390,8 +390,8 @@
       remoteIndex.forEach((entry) => accountsById.set(entry.id, entry));
       localIndex.forEach((entry) => {
         const previous = accountsById.get(entry.id);
-        if (!previous || (preferCloudChanges && (Number(entry.updatedAt) || 0) >= (Number(previous.updatedAt) || 0))
-          || (!preferCloudChanges && (Number(entry.updatedAt) || 0) >= (Number(previous.updatedAt) || 0))) {
+        if (!previous || (!preferCloudChanges
+          && (Number(entry.updatedAt) || 0) >= (Number(previous.updatedAt) || 0))) {
           accountsById.set(entry.id, entry);
         }
       });
@@ -944,7 +944,10 @@
       clearTimeout(syncTimer);
       syncTimer = null;
     } else {
-      if (!Number(readStorage(LAST_SYNC_CHECK_KEY) || 0)) {
+      const trustedBaseline = readStorage(BASELINE_KIND_KEY) === "plaintext-v1"
+        && /^[a-f0-9]{64}$/.test(String(readStorage(BASELINE_HASH_KEY) || ""))
+        && Number(readStorage(REVISION_KEY) || 0) > 0;
+      if (!trustedBaseline || !Number(readStorage(LAST_SYNC_CHECK_KEY) || 0)) {
         writeStorage(LAST_SYNC_CHECK_KEY, String(Date.now() - SYNC_INTERVAL_MS));
       }
       scheduleSync();
@@ -1005,7 +1008,7 @@
             : cloudAhead
               ? "前回同期以降にクラウド側だけで新しい世代が作られています。端末データは自動上書きせず、保全パネルで内容を比較してください。"
               : localPending
-                ? "この端末のローカルデータだけが前回保全後に変更されています。端末内の保存は済んでおり、次の6時間チェックでクラウドへ保全します。"
+                ? "この端末のローカルデータだけが前回保全後に変更されています。端末内の保存は済んでおり、次の1時間チェックでクラウドへ保全します。"
                 : same
                   ? dualProtected
                     ? "この端末と保全先の同期基準は一致しています。SupabaseとCloudflareの双方で同じ世代を確認しました。"
@@ -1396,7 +1399,7 @@
         emit({ conflict: false, remoteExists: true, revision: Number(current.revision),
           label: dualProtected ? "二重保全・同期済み" : "単一保全先で同期済み・要確認",
           mirrorSynced: dualProtected,
-          message: "ローカルの内容は前回保全時から変わっていません。新しい世代は作成せず、6時間後に次の確認を行います。" });
+          message: "ローカルの内容は前回保全時から変わっていません。新しい世代は作成せず、1時間後に次の確認を行います。" });
         return;
       }
 
@@ -1433,8 +1436,8 @@
       emit({ conflict: false, remoteExists: true, revision: Number(result.revision),
         label: dualProtected ? "二重保全済み" : "主系保全済み・代替系未確認",
         message: dualProtected
-          ? "この時点の最新ローカル全アカウントデータをSupabase・Cloudflareへ保全しました。前の世代は履歴に残っています。次回は6時間後に確認します。"
-          : "最新ローカル全アカウントデータを主保全先へ保存しましたが、Cloudflareへの複製は未確認です。次の確認は6時間後です。" });
+          ? "この時点の最新ローカル全アカウントデータをSupabase・Cloudflareへ保全しました。前の世代は履歴に残っています。次回は1時間後に確認します。"
+          : "最新ローカル全アカウントデータを主保全先へ保存しましたが、Cloudflareへの複製は未確認です。次の確認は1時間後です。" });
     })().catch((error) => {
       const message = error.message || "同期に失敗しました。";
       const conflict = Number(error.status) === 409 || /同期競合|世代が分岐|同じ世代に異なる/.test(message);
@@ -1479,7 +1482,10 @@
     initialized = true;
     await refresh();
     if (readStorage(ENABLED_KEY) === "1") {
-      if (!Number(readStorage(LAST_SYNC_CHECK_KEY) || 0)) {
+      const trustedBaseline = readStorage(BASELINE_KIND_KEY) === "plaintext-v1"
+        && /^[a-f0-9]{64}$/.test(String(readStorage(BASELINE_HASH_KEY) || ""))
+        && Number(readStorage(REVISION_KEY) || 0) > 0;
+      if (!trustedBaseline || !Number(readStorage(LAST_SYNC_CHECK_KEY) || 0)) {
         writeStorage(LAST_SYNC_CHECK_KEY, String(Date.now() - SYNC_INTERVAL_MS));
       }
       scheduleSync();
@@ -1524,7 +1530,7 @@
         h("span", { className: "lbt-cloud-chevron", "aria-hidden": "true" }, "⌄")
       ),
       h("div", { className: "lbt-cloud-content" },
-      h("p", { className: "lbt-cloud-description" }, "編集内容は従来どおり端末内へ自動保存します。オンライン保全は操作ごとにアップロードせず、最新の全アカウントデータを6時間ごとにスナップショットとして保存します。初回アップロードは明示的な操作が必要です。"),
+      h("p", { className: "lbt-cloud-description" }, "編集内容は従来どおり端末内へ自動保存します。オンライン保全は操作ごとにアップロードせず、最新データを1時間ごとにオンライン保全します。直近48時間は毎時、以降30日間は日次の復元ポイントを保持します。初回アップロードは明示的な操作が必要です。"),
       h("p", { className: "lbt-cloud-message", role: "status", "aria-live": "polite" }, view.message),
       !hasKey ? h(React.Fragment, null,
         h("p", { className: "lbt-cloud-provider-note" }, "まだ復旧キーがない場合は発行してください。すでにキーを持っている場合は、下の入力欄から復元できます。")
@@ -1602,7 +1608,7 @@
           hasKey ? button("過去の世代を確認", () => run(loadHistory)) : null
         ),
         Array.isArray(view.history) && view.history.length ? h("div", { className: "lbt-cloud-history" },
-          h("strong", null, "復元できる過去の世代（最大28世代・通常約7日分）"),
+          h("strong", null, "復元できる過去の世代（毎時48世代＋日次30世代）"),
           view.history.map((item) => h("div", { className: "lbt-cloud-history-row", key: item.revision },
             h("span", null, "世代 " + item.revision + "・" + new Date(item.saved_at).toLocaleString()),
             button("この世代を復元", () => run(() => restoreRevision(item.revision)))
