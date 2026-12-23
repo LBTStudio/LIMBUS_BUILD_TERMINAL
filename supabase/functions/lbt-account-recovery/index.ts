@@ -11,9 +11,9 @@ const VERSIONS = "lbt_account_vault_versions";
 const MAX_PAYLOAD_BYTES = 12 * 1024 * 1024;
 const MAX_ENTRIES = 1500;
 const HISTORY_LIMIT = 62;
-const HOURLY_RETENTION_MS = 48 * 60 * 60 * 1000;
-const DAILY_RETENTION_MS = 14 * 24 * 60 * 60 * 1000;
-const DAILY_WINDOW_MS = HOURLY_RETENTION_MS + DAILY_RETENTION_MS;
+// Per-recovery-key history budget. The encrypted/gzipped JSONB payload is measured
+// inside Postgres with pg_column_size; never fetch other users' payloads to estimate size.
+const HISTORY_BYTES_LIMIT = 768 * 1024;
 const ALLOWED_PREFIXES = ["lbt_account_", "lbt_accounts_", "lbt_epoch_account_"];
 
 function json(data: unknown, status = 200, origin = "*") {
@@ -159,51 +159,12 @@ async function addHistory(vault: any) {
     payload_hash: payloadHash,
     saved_at: vault.updated_at || new Date().toISOString()
   }, "resolution=ignore-duplicates,return=minimal");
-  // Retain one newest checkpoint per hour for 48 hours, then one per UTC day
-  // for the preceding 14 days. The timestamp column is timestamptz and always valid.
-  const versions = await rest(VERSIONS, "GET",
-    `select=id,revision,saved_at&vault_id=eq.${vault.id}&order=revision.desc&limit=1000`);
-  if (Array.isArray(versions) && versions.length) {
-    const now = Date.now();
-    const hourlyBuckets = new Map<string, any>();
-    for (const item of versions) {
-      const savedAt = Date.parse(String(item.saved_at || ""));
-      if (!Number.isFinite(savedAt) || now - savedAt > HOURLY_RETENTION_MS) continue;
-      const bucket = new Date(savedAt).toISOString().slice(0, 13);
-      const previous = hourlyBuckets.get(bucket);
-      const savedAtMs = Date.parse(String(item.saved_at));
-      const previousMs = previous ? Date.parse(String(previous.saved_at)) : -Infinity;
-      if (!previous || savedAtMs > previousMs
-        || (savedAtMs === previousMs && Number(item.revision) > Number(previous.revision))) hourlyBuckets.set(bucket, item);
-    }
-    const hourly = [...hourlyBuckets.values()]
-      .sort((a: any, b: any) => Date.parse(String(b.saved_at)) - Date.parse(String(a.saved_at))
-        || Number(b.revision) - Number(a.revision))
-      .slice(0, 48);
-    const dailyBuckets = new Map<string, any>();
-    for (const item of versions) {
-      const savedAt = Date.parse(String(item.saved_at || ""));
-      if (!Number.isFinite(savedAt) || savedAt >= now - HOURLY_RETENTION_MS
-        || savedAt < now - DAILY_WINDOW_MS) continue;
-      const bucket = new Date(savedAt).toISOString().slice(0, 10);
-      const previous = dailyBuckets.get(bucket);
-      const savedAtMs = Date.parse(String(item.saved_at));
-      const previousMs = previous ? Date.parse(String(previous.saved_at)) : -Infinity;
-      if (!previous || savedAtMs > previousMs
-        || (savedAtMs === previousMs && Number(item.revision) > Number(previous.revision))) dailyBuckets.set(bucket, item);
-    }
-    const daily = [...dailyBuckets.values()]
-      .sort((a: any, b: any) => Date.parse(String(b.saved_at)) - Date.parse(String(a.saved_at))
-        || Number(b.revision) - Number(a.revision))
-      .slice(0, 30);
-    const keepIds = new Set<string>([...hourly, ...daily].map((item: any) => String(item.id)));
-    const ids = versions.map((item: any) => String(item.id))
-      .filter((id: string) => /^[0-9a-f-]{36}$/i.test(id) && !keepIds.has(id));
-    if (ids.length) {
-      const inList = `(${ids.join(",")})`;
-      await rest(VERSIONS, "DELETE", `id=in.${encodeURIComponent(inList)}`, undefined, "return=minimal");
-    }
-  }
+  // Prune only this recovery-key vault. vault.id is resolved from the SHA-256
+  // recovery-key lookup above; the RPC cannot affect another user's vault.
+  await rest("rpc/lbt_prune_account_vault_history", "POST", "", {
+    p_vault_id: String(vault.id),
+    p_max_bytes: HISTORY_BYTES_LIMIT
+  });
 }
 
 async function createVault(userId: string | null, recoveryHash: string | null, payload: Record<string, unknown>, revision = 1) {
