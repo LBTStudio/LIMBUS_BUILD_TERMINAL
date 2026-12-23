@@ -104,12 +104,14 @@ test("アクティブアカウントは色・バッジ・aria-label で多重に
   assert.match(css, /\.acct-card\.is-active \{[\s\S]*?border-color: var\(--gold\)/, "アクティブは金枠");
 });
 
-test("選択領域は1ボタン=1カードで、aria-label に判断材料を全部載せる", () => {
+test("キャラクター選択カードは名前を中心にし、用途・更新時刻を重ねない", () => {
   assert.match(ui, /className: "acct-card-hit", onClick: onSelect, "aria-label": cardLabel/);
-  assert.match(ui, /const cardLabel = `アカウント「\$\{entry\.name\}」へ切替/, "ラベルに名前・用途・最終更新を含める");
+  assert.match(ui, /const cardLabel = `アカウント「\$\{entry\.name\}」へ切替`/);
+  const gate = ui.slice(ui.indexOf("const AccountGate"), ui.indexOf("Object.assign(window, { AccountGate }"));
+  assert.doesNotMatch(gate, /entry\.purpose|acct-meta|最終更新/);
+  assert.match(gate, /className: "acct-gate-cta" }, "開く"/);
   assert.match(ui, /aria-label": `\$\{entry\.name\} の名前と用途を編集`/);
   assert.match(ui, /aria-label": `\$\{entry\.name\} を削除`/);
-  /* カード内にネストしたボタンを置かない（hit はカード全面の兄弟要素）。 */
   assert.doesNotMatch(ui, /<button[\s\S]*?<button/, "button の入れ子を作らない");
 });
 
