@@ -157,7 +157,9 @@ test("復旧キーはデータ更新・履歴復元で失効せず、同じキ�
   assert.match(updateBlock, /payload_hash: payloadHash/);
   assert.match(updateBlock, /revision: currentRevision \+ 1/);
   assert.match(updateBlock, /async function updateVault/);
-  assert.match(client, /復旧キーはデータ更新・同期・世代変更・保存先切替で変化しません/);
+  const keyRemoval = client.slice(client.indexOf("function removeLocalRecoveryKey"), client.indexOf("async function compareLocalAndCloud"));
+  assert.match(keyRemoval, /removeStorage\(RECOVERY_KEY\)/, "復旧キーの削除は利用者が明示操作した場合だけ");
+  assert.doesNotMatch(client.slice(client.indexOf("async function backupLocalToCloud"), client.indexOf("async function restoreRevision")), /removeStorage\(RECOVERY_KEY\)/, "通常の保全・復元では復旧キーを削除しない");
   assert.match(client, /const expectedRevision = latest\.found \? Number\(latest\.revision\) : 0[\s\S]*?action: "backup", expectedRevision, payload, recoveryKey: key/);
   assert.match(client, /async function restoreRevision\(revision\)[\s\S]*?recoveryKey: key/);
   assert.doesNotMatch(client, /startOAuth|handleOAuthCallback|access_token|Googleと連携|Xと連携/);
@@ -187,7 +189,7 @@ test("オンライン保管庫テーブルをブラウザーから直接アク�
 
 test("オンライン保全UIはGoogle/Xではなく復旧キーだけに一本化する", () => {
   assert.match(client, /button\("復旧キーを発行して保全", \(\) => run\(createRecoveryKey\), "is-primary"\)/);
-  assert.match(client, /h\("label", \{ htmlFor: "lbt-cloud-recovery-key" \}, "復旧キーを入力してデータを照合（ログイン不要）"\)/);
+  assert.match(client, /h\("label", \{ htmlFor: "lbt-cloud-recovery-key" \}, "復旧キーでデータを照合・復元"\)/);
   assert.match(client, /クラウドの内容でこの端末を復元/);
   assert.match(client, /この端末の内容でクラウドを更新/);
   assert.match(client, /復旧キー方式/);
