@@ -197,8 +197,9 @@ test("アクセス時のアカウント選択ゲートは毎回出て、選ん�
   assert.match(gateSource, /const choose = async \(id\) => \{[\s\S]*?window\.LBT_accounts\?\.switchAsync[\s\S]*?window\.dispatchEvent\(new CustomEvent\(ACCOUNTS_ENTERED_EVENT, \{ detail: \{ id \} \}\)\)/, "選択はロック付き切替完了後に通知");
   assert.match(gateSource, /CustomEvent\(ACCOUNTS_ENTERED_EVENT, \{ detail: \{ id: created\.id \} \}\)/, "作成も切替+通知");
   assert.match(gateSource, /最初のキャラクターを作る/, "初回は何をする画面かを日本語で案内");
-  assert.match(gateSource, /名前だけで始められます/, "初回作成に任意項目を要求しない");
-  assert.match(gateSource, /className: "acct-first-run-note"/, "作成後の流れを見せる");
+  assert.match(gateSource, /キャラクター名だけで始められます/, "初回作成に必要な情報だけを案内する");
+  assert.match(gateSource, /className: "acct-first-run-note"/, "初回案内は短く表示する");
+  assert.doesNotMatch(gateSource, /基本情報 → 人格|所持ライブラリ|共有シート/, "初回選択画面に保存概念の説明を詰め込まない");
   assert.match(gateSource, /className: "acct-optional-settings"/, "用途タグとアイコンを折りたたむ");
   assert.match(gateSource, /placeholder: "キャラクター名"/, "入力対象を明示する");
   assert.match(gateSource, /h\("aside", \{ className: "acct-panel-cloud"/, "アカウントが0件でもクラウド復元へ進める入口を残す");
