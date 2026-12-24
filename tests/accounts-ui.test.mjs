@@ -104,12 +104,14 @@ test("アクティブアカウントは色・バッジ・aria-label で多重に
   assert.match(css, /\.acct-card\.is-active \{[\s\S]*?border-color: var\(--gold\)/, "アクティブは金枠");
 });
 
-test("選択領域は1ボタン=1カードで、aria-label に判断材料を全部載せる", () => {
+test("キャラクター選択カードは名前を中心にし、用途・更新時刻を重ねない", () => {
   assert.match(ui, /className: "acct-card-hit", onClick: onSelect, "aria-label": cardLabel/);
-  assert.match(ui, /const cardLabel = `アカウント「\$\{entry\.name\}」へ切替/, "ラベルに名前・用途・最終更新を含める");
+  assert.match(ui, /const cardLabel = `アカウント「\$\{entry\.name\}」へ切替`/);
+  const gate = ui.slice(ui.indexOf("const AccountGate"), ui.indexOf("Object.assign(window, { AccountGate }"));
+  assert.doesNotMatch(gate, /entry\.purpose|acct-meta|最終更新/);
+  assert.match(gate, /className: "acct-gate-cta" }, "開く"/);
   assert.match(ui, /aria-label": `\$\{entry\.name\} の名前と用途を編集`/);
   assert.match(ui, /aria-label": `\$\{entry\.name\} を削除`/);
-  /* カード内にネストしたボタンを置かない（hit はカード全面の兄弟要素）。 */
   assert.doesNotMatch(ui, /<button[\s\S]*?<button/, "button の入れ子を作らない");
 });
 
@@ -195,8 +197,9 @@ test("アクセス時のアカウント選択ゲートは毎回出て、選ん�
   assert.match(gateSource, /const choose = async \(id\) => \{[\s\S]*?window\.LBT_accounts\?\.switchAsync[\s\S]*?window\.dispatchEvent\(new CustomEvent\(ACCOUNTS_ENTERED_EVENT, \{ detail: \{ id \} \}\)\)/, "選択はロック付き切替完了後に通知");
   assert.match(gateSource, /CustomEvent\(ACCOUNTS_ENTERED_EVENT, \{ detail: \{ id: created\.id \} \}\)/, "作成も切替+通知");
   assert.match(gateSource, /最初のキャラクターを作る/, "初回は何をする画面かを日本語で案内");
-  assert.match(gateSource, /名前だけで始められます/, "初回作成に任意項目を要求しない");
-  assert.match(gateSource, /className: "acct-first-run-note"/, "作成後の流れを見せる");
+  assert.match(gateSource, /キャラクター名だけで始められます/, "初回作成に必要な情報だけを案内する");
+  assert.match(gateSource, /className: "acct-first-run-note"/, "初回案内は短く表示する");
+  assert.doesNotMatch(gateSource, /基本情報 → 人格|所持ライブラリ|共有シート/, "初回選択画面に保存概念の説明を詰め込まない");
   assert.match(gateSource, /className: "acct-optional-settings"/, "用途タグとアイコンを折りたたむ");
   assert.match(gateSource, /placeholder: "キャラクター名"/, "入力対象を明示する");
   assert.match(gateSource, /h\("aside", \{ className: "acct-panel-cloud"/, "アカウントが0件でもクラウド復元へ進める入口を残す");

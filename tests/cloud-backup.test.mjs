@@ -104,13 +104,12 @@ test("バックアップテーブルは所有者単位のRLSで保護される",
   assert.doesNotMatch(migration, /grant [^;]+ on table public\.lbt_account_vaults to authenticated/i);
 });
 
-test("オンライン保全の説明はローカル保存とクラウド保存を混同せず、暗号化範囲を開示する", () => {
-  assert.match(ui, /ローカル保存はこの端末のブラウザに残ります/);
-  assert.doesNotMatch(ui, /データはこの端末のブラウザ内にのみ保存されます/);
-  assert.match(client, /クラウドへ保存されるJSON本体は、復旧キーから導出した鍵でアプリ独自の暗号化（AES-256-GCM）を行い、平文は送信しません/);
-  assert.match(client, /復旧キー自体は保存せずハッシュのみを保持します/);
+test("オンライン保全の案内は利用者向けに短く、技術詳細は画面に出さない", () => {
+  assert.match(client, /h\("p", \{ className: "lbt-cloud-description" \}, "オンライン保全は1時間ごとにまとめて行います。"\)/);
+  assert.match(client, /復旧キーは第三者に共有せず、安全な場所に保管してください/);
+  assert.doesNotMatch(client.slice(client.indexOf("function CloudBackupPanel"), client.indexOf("window.LBTCloudBackup =")),
+    /AES-256-GCM|Supabaseは現行|Cloudflare D1は現行|履歴容量は復旧キーごと/);
   assert.match(doc, /クラウドへ保存されるJSON本体は、復旧キーから導出した鍵でアプリ独自の暗号化（AES-256-GCM・PBKDF2-SHA256）を行います/);
-  assert.match(doc, /端末内JSONの保存・読込はオンライン容量と分離し/);
 });
 
 test("復旧キーは十分な乱数を使い、サーバー側ではSHA-256だけを検索キーとして保存する", () => {
@@ -158,7 +157,9 @@ test("復旧キーはデータ更新・履歴復元で失効せず、同じキ�
   assert.match(updateBlock, /payload_hash: payloadHash/);
   assert.match(updateBlock, /revision: currentRevision \+ 1/);
   assert.match(updateBlock, /async function updateVault/);
-  assert.match(client, /復旧キーはデータ更新・同期・世代変更・保存先切替で変化しません/);
+  const keyRemoval = client.slice(client.indexOf("function removeLocalRecoveryKey"), client.indexOf("async function compareLocalAndCloud"));
+  assert.match(keyRemoval, /removeStorage\(RECOVERY_KEY\)/, "復旧キーの削除は利用者が明示操作した場合だけ");
+  assert.doesNotMatch(client.slice(client.indexOf("async function backupLocalToCloud"), client.indexOf("async function restoreRevision")), /removeStorage\(RECOVERY_KEY\)/, "通常の保全・復元では復旧キーを削除しない");
   assert.match(client, /const expectedRevision = latest\.found \? Number\(latest\.revision\) : 0[\s\S]*?action: "backup", expectedRevision, payload, recoveryKey: key/);
   assert.match(client, /async function restoreRevision\(revision\)[\s\S]*?recoveryKey: key/);
   assert.doesNotMatch(client, /startOAuth|handleOAuthCallback|access_token|Googleと連携|Xと連携/);
@@ -188,13 +189,14 @@ test("オンライン保管庫テーブルをブラウザーから直接アク�
 
 test("オンライン保全UIはGoogle/Xではなく復旧キーだけに一本化する", () => {
   assert.match(client, /button\("復旧キーを発行して保全", \(\) => run\(createRecoveryKey\), "is-primary"\)/);
-  assert.match(client, /h\("label", \{ htmlFor: "lbt-cloud-recovery-key" \}, "復旧キーを入力してデータを照合（ログイン不要）"\)/);
+  assert.match(client, /h\("label", \{ htmlFor: "lbt-cloud-recovery-key" \}, "復旧キーでデータを照合・復元"\)/);
   assert.match(client, /クラウドの内容でこの端末を復元/);
   assert.match(client, /この端末の内容でクラウドを更新/);
   assert.match(client, /復旧キー方式/);
   assert.doesNotMatch(client, /startOAuth|handleOAuthCallback|Googleと連携|Xと連携|signInWithOAuth/);
   assert.doesNotMatch(client, /古いキーは無効化|キーを再発行した場合/);
-  assert.match(client, /復旧キー自体は保存せずハッシュのみを保持します/);
+  assert.match(client, /async function hashRecoveryKey\(key\)/);
+  assert.doesNotMatch(client.slice(client.indexOf("function CloudBackupPanel"), client.indexOf("window.LBTCloudBackup =")), /ハッシュのみを保持|AES-256-GCM/);
   assert.match(doc, /GoogleアカウントやXアカウントとの連携は実装しません/);
   assert.match(doc, /復旧キーは初回発行後、利用者の操作・データ更新・履歴復元・保存先切替によって変化しません/);
 });
@@ -254,7 +256,7 @@ test("端末間復元はログイン不要の復旧キーで照合してから�
   assert.ok(client.includes("async function compareLocalAndCloud(rawKey = null)"));
   assert.ok(client.includes("const remote = await getRemote({ recoveryKey: key })"));
   assert.ok(client.includes("pendingComparison = { key, payload: remote.payload"));
-  assert.ok(client.includes("復旧キーを入力してデータを照合（ログイン不要）"));
+  assert.ok(client.includes('h("label", { htmlFor: "lbt-cloud-recovery-key" }, "復旧キーでデータを照合・復元")'));
   assert.ok(client.includes('button("クラウドの内容でこの端末を復元"'));
   assert.ok(client.includes('button("この端末の内容でクラウドを更新"'));
   assert.ok(client.includes('const BASELINE_HASH_KEY = "lbt_cloud_last_synced_hash_v1"'));
@@ -344,8 +346,8 @@ test("自動保全は毎時実行し、履歴は復旧キー単位の容量予�
   assert.ok(client.includes("const SYNC_RETRY_MS = 15 * 60 * 1000;"));
   assert.ok(client.includes("15分後に再試行します"));
   assert.ok(client.includes("オンライン保全は1時間ごとにまとめて行います"));
-  assert.ok(client.includes("履歴容量は復旧キーごとに分離し"));
-  assert.ok(client.includes("Supabaseの容量上限を超える場合はD1へ自動退避します"));
+  assert.match(client, /function backupMessageForUser\(message\)/);
+  assert.ok(client.includes("outgoingPayloadBytes > MAX_PRIMARY_PAYLOAD_BYTES"));
   assert.ok(client.includes("const VERIFY_INTERVAL_MS = 30 * 24 * 60 * 60 * 1000;"));
   assert.ok(client.includes("Number(primaryError.status) === 413"));
   assert.ok(client.includes("payload.preferCloudflare === true || outgoingPayloadBytes > MAX_PRIMARY_PAYLOAD_BYTES"));

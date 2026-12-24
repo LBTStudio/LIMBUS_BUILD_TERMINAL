@@ -197,7 +197,7 @@ test("初回ホームは作成・取り込み・記録を主導線にし、そ�
 test("初回キャラクター作成は名前だけで進め、用途タグとアイコンは任意設定へ畳む", () => {
   const gate = accounts.slice(accounts.indexOf("const AccountGate"));
   assert.match(gate, /最初のキャラクターを作る/);
-  assert.match(gate, /名前だけで始められます/);
+  assert.match(gate, /キャラクター名だけで始められます/);
   assert.match(gate, /acct-first-run-note/);
   assert.match(gate, /className: "acct-optional-settings"/);
   assert.match(gate, /placeholder: "キャラクター名"/);
