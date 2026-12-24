@@ -799,12 +799,8 @@ const AccountGate = ({ onEditAccount }) => {
       ),
       h("div", { className: "acct-panel-layout" },
         h("div", { className: "acct-panel-accounts" },
-      accounts.length === 0 ? h("div", { className: "acct-first-run-note" },
-        h("strong", null, "作成後はこの順で進められます"),
-        h("span", null, "基本情報 → 人格 → スキル・パッシブ → プレビュー"),
-        /* 4種の保存概念の違いを初回に一度だけ提示する
-           （2026-12-09 ユーザビリティレビュー F4: 保存/保全/バックアップ/共有の混同防止） */
-        h("span", { className: "acct-first-run-save-note" }, "保存は「作業状態（自動）」「所持ライブラリ」「クラウド保全」「共有シート」の4種。使い分けは「使い方」で確認できます")
+      accounts.length === 0 ? h("p", { className: "acct-first-run-note" },
+        "キャラクター名だけで始められます。"
       ) : null,
       h("div", { className: "acct-grid acct-grid--gate" },
         accounts.map((entry, index) => h("div", { key: entry.id, className: `acct-card acct-card--gate${entry.id === info.activeId ? " is-active" : ""}${entry.id === selectingId ? " is-selecting" : ""}`, style: { "--i": index }, "data-account-id": entry.id },
