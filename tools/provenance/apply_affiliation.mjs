@@ -1,126 +1,99 @@
 #!/usr/bin/env node
-/* Build structured affiliation data and apply to DB.
-   Usage: node tools/provenance/apply_affiliation.mjs
+/* Reapply the reviewed affiliation manifest without overwriting existing values.
+   Default: dry run. Apply with --write.
 */
 import { readFileSync, writeFileSync } from "node:fs";
 
 const ROOT = process.cwd();
-/* 所属行を持つ corpus は版によって違う（core.txt には無いことがある）。
-   既定は core.txt、--corpus <path> で明示できる。 */
-const corpusIdx = process.argv.indexOf("--corpus");
-const corpusPath = corpusIdx >= 0 && process.argv[corpusIdx + 1]
-  ? process.argv[corpusIdx + 1]
-  : `${ROOT}/data/provenance/core.txt`;
-const corpus = readFileSync(corpusPath, "utf8");
-const db = JSON.parse(readFileSync(`${ROOT}/data/db.json`, "utf8"));
+const dbPath = ROOT + "/data/db.json";
+const sourcePath = ROOT + "/data/provenance/plain_full.txt";
+const auditPath = ROOT + "/data/provenance/affiliations.json";
+const db = JSON.parse(readFileSync(dbPath, "utf8"));
+const source = readFileSync(sourcePath, "utf8");
+const audit = JSON.parse(readFileSync(auditPath, "utf8"));
+const normalize = (value) => String(value || "").normalize("NFKC").replace(/\s+/g, "").replace(/::/g, ":");
+const lists = [{ key: "normal_personas", kind: "normal" }, { key: "tokui_personas", kind: "tokui" }];
+const lookup = new Map();
 
-// Parse pages
-const parts = corpus.split(/===== PAGE (\d+) =====/);
-const pages = [];
-for (let i = 1; i < parts.length; i += 2) {
-  pages.push({ page: parseInt(parts[i], 10), text: parts[i + 1] || "" });
+for (const list of lists) {
+  for (const persona of db[list.key] || []) {
+    const key = normalize(persona.name);
+    if (lookup.has(key)) throw new Error("DBの正規化済み人格名が重複: " + persona.name);
+    lookup.set(key, { kind: list.kind, no: persona.no, persona });
+  }
 }
-/* ページ区切りの無い corpus（plain_full.txt など）は全体を1ページとして扱う。 */
-if (!pages.length) pages.push({ page: 0, text: corpus });
 
-// Extract standalone "所属：XXX" lines
-const affiliations = [];
-const seen = new Set();
-for (const page of pages) {
-  const lines = page.text.split(/\r?\n/);
-  for (const line of lines) {
-    const t = line.trim();
-    const m = t.match(/^所属[：:](.+)$/);
-    if (m && t.length < 50) {
-      const value = m[1].trim();
-      if (!seen.has(value)) {
-        seen.add(value);
-        affiliations.push({ value, page: page.page });
-      }
+/* 原典の所属行は人格見出しとの順序関係で照合する。部分一致は使わない。 */
+const sourceRecords = [];
+const lines = source.split(/\r?\n/);
+let current = null;
+for (let i = 0; i < lines.length; i++) {
+  const header = lines[i].trim().match(/^「(.+?)の人格」(?:\s*(?:original|sponsored))?$/);
+  if (header) current = header[1];
+  const row = lines[i].trim().match(/^所属[：:](.+)$/);
+  if (!row) continue;
+  if (!current) throw new Error("人格見出しのない所属行: " + (i + 1));
+  const hit = lookup.get(normalize(current));
+  if (!hit) throw new Error("DBで照合できない人格名: " + current);
+  sourceRecords.push({
+    kind: hit.kind,
+    no: hit.no,
+    name: hit.persona.name,
+    affiliation: row[1].trim()
+  });
+}
+const explicit = audit.affiliations.filter((entry) => entry.sourceType === "pdf-explicit");
+if (sourceRecords.length !== 130 || explicit.length !== sourceRecords.length) {
+  throw new Error("原典と所属監査記録の件数が一致しません。");
+}
+for (const sourceRow of sourceRecords) {
+  const record = explicit.find((entry) => entry.kind === sourceRow.kind && entry.no === sourceRow.no);
+  if (!record || normalize(record.name) !== normalize(sourceRow.name)
+      || normalize(record.affiliation) !== normalize(sourceRow.affiliation)) {
+    throw new Error("原典と監査記録が一致しません: " + sourceRow.name);
+  }
+}
+
+let added = 0;
+for (const entry of audit.affiliations) {
+  const persona = (entry.kind === "normal" ? db.normal_personas : db.tokui_personas)
+    .find((item) => item.no === entry.no);
+  if (!persona || normalize(persona.name) !== normalize(entry.name)) {
+    throw new Error("DBの人格ID・名称が監査記録と一致しません: " + entry.kind + ":" + entry.no);
+  }
+  const existing = String(persona.affiliation || "").trim();
+  if (existing) {
+    if (normalize(existing) !== normalize(entry.affiliation)) {
+      const allowed = entry.kind === "normal" && entry.no === 42
+        && existing === "マルチクラック事務所"
+        && entry.affiliation === "マルチクラック事務所 機械融和生命体";
+      if (!allowed) throw new Error("既存所属を上書きしません。不一致: " + entry.name);
     }
+    continue;
+  }
+  persona.affiliation = entry.affiliation;
+  added++;
+}
+
+const unresolvedKeys = new Set(audit.unmatchedList.map((entry) => entry.kind + ":" + entry.no));
+const blank = [
+  ...db.normal_personas.filter((persona) => !String(persona.affiliation || "").trim()).map((persona) => ({ ...persona, kind: "normal" })),
+  ...db.tokui_personas.filter((persona) => !String(persona.affiliation || "").trim()).map((persona) => ({ ...persona, kind: "tokui" }))
+];
+for (const persona of blank) {
+  if (!unresolvedKeys.has(persona.kind + ":" + persona.no)) {
+    throw new Error("監査で保留されていない未設定人格があります: " + persona.name);
   }
 }
-
-// Build persona lookup: name -> { kind, index, persona }
-const personaLookup = new Map();
-db.normal_personas.forEach((p, i) => personaLookup.set(p.name, { kind: "normal", index: i, persona: p }));
-db.tokui_personas.forEach((p, i) => personaLookup.set(p.name, { kind: "tokui", index: i, persona: p }));
-
-/* 所属値は「組織名 + 分類タグ」のことがある（例: "マルチクラック事務所 機械融和生命体"）。
-   末尾の空白区切りタグを順に落として組織名の候補を作る（長い順）。 */
-function orgCandidates(value) {
-  const parts = String(value).trim().split(/\s+/);
-  const out = [];
-  for (let n = parts.length; n >= 1; n--) out.push(parts.slice(0, n).join(" "));
-  return out;
+if (blank.length !== unresolvedKeys.size) throw new Error("未設定人格と監査の保留件数が一致しません。");
+if ([...db.normal_personas, ...db.tokui_personas].some((persona) => persona.affiliation === "その他")) {
+  throw new Error("汎用ラベル「その他」を所属データに保存できません。");
 }
 
-/* 照合は「完全一致」→「人格名が組織名で始まる」に限定する。
-   かつて name.includes(value) を許していたため、"ク事務所" が
-   "マルチクラック事務所フィクサー" に部分一致し、別人格の所属が誤って
-   書き込まれた（正しい "ク事務所フィクサー" からは外れた）。 */
-const names = [...personaLookup.keys()].sort();
-const results = [];
-const unmatched = [];
-const ordered = [...affiliations].sort((x, y) => y.value.length - x.value.length);
-
-for (const a of ordered) {
-  let matchedName = null;
-  let matchedAffil = null;
-  let matchType = null;
-  for (const cand of orgCandidates(a.value)) {
-    if (personaLookup.has(cand)) { matchedName = cand; matchedAffil = cand; matchType = "exact"; break; }
-    const hit = names.find((name) => name.startsWith(cand));
-    if (hit) { matchedName = hit; matchedAffil = cand; matchType = "prefix"; break; }
-  }
-  if (matchedName) {
-    results.push({ affil: matchedAffil, value: a.value, page: a.page, persona: matchedName, kind: personaLookup.get(matchedName).kind, matchType });
-  } else {
-    unmatched.push(a);
-  }
-}
-
-// Apply to DB: add affiliation field to matched personas
-let addedCount = 0;
-for (const r of results) {
-  const info = personaLookup.get(r.persona);
-  if (info && !info.persona.affiliation) {
-    info.persona.affiliation = r.affil;
-    addedCount++;
-  }
-}
-
-/* data/db.json は 788KB のミニファイ済み（改行 0 バイト）。
-   インデント付き JSON.stringify で書くと全体が再整形され、
-   diff が全行のノイズになる。コミット済みの形式を保つ。 */
-const write = process.argv.includes("--write");
-
-console.log(`Added affiliation to ${addedCount} personas`);
-console.log(`Matched: ${results.length}, Unmatched: ${unmatched.length}`);
-if (process.argv.includes("--verbose")) {
-  console.log("\n[matched]");
-  for (const r of results) console.log(`  ${r.persona}  <-  ${r.affil}  (${r.matchType}, page ${r.page})`);
-}
-
-if (!write) {
-  console.log(`\n[--write 無し] data/db.json と data/provenance/affiliations.json は変更していません。`);
-  console.log(`書き込みを適用するには: node tools/provenance/apply_affiliation.mjs --write`);
+console.log("[persona-affiliation] 新規補完: " + added + "件 / 保留: " + blank.length + "件");
+if (!process.argv.includes("--write")) {
+  console.log("[persona-affiliation] dry-run: DBは変更していません。適用する場合は --write を指定してください。");
   process.exit(0);
 }
-
-// ensure_ascii=false で日本語を保つ。
-writeFileSync(`${ROOT}/data/db.json`, JSON.stringify(db), "utf8");
-
-// Write affiliation reference
-const refData = {
-  generated: new Date().toISOString(),
-  source: corpusPath.replace(`${ROOT}/`, ""),
-  totalAffiliations: affiliations.length,
-  matched: results.length,
-  unmatched: unmatched.length,
-  affiliations: results,
-  unmatchedList: unmatched
-};
-writeFileSync(`${ROOT}/data/provenance/affiliations.json`, JSON.stringify(refData, null, 1), "utf8");
-
-console.log(`書き込みました: data/db.json, data/provenance/affiliations.json`);
+writeFileSync(dbPath, JSON.stringify(db), "utf8");
+console.log("[persona-affiliation] data/db.json を更新しました。");
