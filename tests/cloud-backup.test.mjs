@@ -256,7 +256,7 @@ test("端末間復元はログイン不要の復旧キーで照合してから�
   assert.ok(client.includes("async function compareLocalAndCloud(rawKey = null)"));
   assert.ok(client.includes("const remote = await getRemote({ recoveryKey: key })"));
   assert.ok(client.includes("pendingComparison = { key, payload: remote.payload"));
-  assert.ok(client.includes("復旧キーを入力してデータを照合（ログイン不要）"));
+  assert.ok(client.includes('h("label", { htmlFor: "lbt-cloud-recovery-key" }, "復旧キーでデータを照合・復元")'));
   assert.ok(client.includes('button("クラウドの内容でこの端末を復元"'));
   assert.ok(client.includes('button("この端末の内容でクラウドを更新"'));
   assert.ok(client.includes('const BASELINE_HASH_KEY = "lbt_cloud_last_synced_hash_v1"'));
