@@ -8,6 +8,7 @@
 // extracted from the tool script, applied to raw persona/skill/die text.
 import { readFileSync, writeFileSync } from "node:fs";
 import vm from "node:vm";
+import { parseEmbeddedJson } from "./embedded-json.mjs";
 
 const html=readFileSync("exports/リンバスTRPG_戦術スキル期待値ランキング.html","utf8");
 const script=html.match(/<script>\s*("use strict";[\s\S]*?)<\/script>/)[1];
@@ -18,8 +19,8 @@ const ctx={document};vm.createContext(ctx);
 vm.runInContext(script+"\nglobalThis.api={records,kindMods,normalizeDbPersona,passiveBonus,skillBonus,deferredSkillBonus};",ctx);
 const A=ctx.api;
 
-const data=JSON.parse(html.match(/<script id="persona-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
-const app=JSON.parse(html.match(/<script id="appendix-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+const data=parseEmbeddedJson(html,"persona-data");
+const app=parseEmbeddedJson(html,"appendix-data");
 const PEOPLE=[...(data.normal_personas||[]),...(data.tokui_personas||[]),...(data.egos||[]),...app];
 const byName=new Map();for(const p of PEOPLE)if(p.name){const a=byName.get(p.name)||[];a.push(p);byName.set(p.name,a);}
 const norm=s=>String(s||"").replace(/\s/g,"");

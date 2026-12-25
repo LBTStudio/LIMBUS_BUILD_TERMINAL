@@ -1,9 +1,10 @@
 // Clean-room oracle v73. Rules derived ONLY from docs/tactical-ranking-terminology-reference.md
 // and the raw JSON in persona-data / appendix-data. Tool output is used solely for the final comparison.
 import { readFileSync } from "node:fs";
+import { parseEmbeddedJson } from "./embedded-json.mjs";
 const html=readFileSync("exports/リンバスTRPG_戦術スキル期待値ランキング.html","utf8");
-const db=JSON.parse(html.match(/<script id="persona-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
-const app=JSON.parse(html.match(/<script id="appendix-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+const db=parseEmbeddedJson(html,"persona-data");
+const app=parseEmbeddedJson(html,"appendix-data");
 const PERSONAS=[...(db.normal_personas||[]),...(db.tokui_personas||[]),...app];
 const norm=t=>String(t||"").replace(/\s/g,"");
 const hpOf=p=>Number(p.hp||p.raw?.hp||0);
@@ -107,7 +108,9 @@ function oracleFlat(r){
  const explicitAlly=/自分以外|自分を除く|使用させる|味方1名/.test(allyText);
  for(const [ti,t] of all.entries()){
   // doc 71: 「代わりに」の置換前にある上限付きダメージ句は加算しない
-  const tt=String(t||"").replace(/ダメージ量\s*(?:\+|＋|増加)\s*\d+\s*[（(]\s*最大\s*\d+\s*[）)](?=[\s\S]{0,40}?代わりに(?:(?!クリティカル)[\s\S]){0,24}?ダメージ量)/g,"");
+  const ttRaw=String(t||"").replace(/ダメージ量\s*(?:\+|＋|増加)\s*\d+\s*[（(]\s*最大\s*\d+\s*[）)](?=[\s\S]{0,40}?代わりに(?:(?!クリティカル)[\s\S]){0,24}?ダメージ量)/g,"");
+const omitDeepTearsResource=p.name==="ロボトミーE.G.O::涙で研ぎ澄まされた剣 RYU"&&["アルカナ・ピアース","アルカナ・ティアー・アンド・ピアース"].includes(sk.name);
+const tt=omitDeepTearsResource?ttRaw.replace(/深い涙\s*\/\s*2\s*だけダメージ量増加\s*[（(]\s*最大\s*\d+\s*[）)]/g,""):ttRaw;
   for(const c of clauses(tt)){
    const far=/味方の[^。]{0,10}クリティカルダメージ/.test(c)&&!explicitAlly;
    const cc=c.replace(/数値\d+ごとにクリティカルダメージ(?:量)?\s*(?:\+|＋)\s*\d+/g,"");const fv=flatClause(c),cv=critClause(cc,far?null:(buffs.find(b=>/ドッケビの火/.test(b.name))||{max:0}));

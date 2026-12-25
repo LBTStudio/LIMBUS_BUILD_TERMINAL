@@ -1,22 +1,20 @@
-// Third independent derivation (IN PROGRESS — NOT A PASSING GATE):
-// match-power clauses derived ONLY from raw JSON and reference line numbers
-// (doc 19, 35, 37, 38, 84, 89-91, 162, 164-193). Tool candidates are loaded
-// last, for differential only.
-//
-// Known residual differences (as of this revision): ~132 clauses derived by
-// this script have no equal-valued tool candidate, and ~41 tool candidates are
-// not derived. These are concentrated in (a) 〜との / 対象と subject-ambiguity
-// gating, (b) per-unit マッチ威力+N（最大M） where several clauses share one
-// sentence, (c) PDF-layout garbled clauses, (d) このスキルが… scope. The
-// terminology reference does not specify these conventions, so this audit
-// cannot yet replace the tool-fitted oracle for match EV / gate verification.
-// It is kept as evidence of the attempted derivation, not wired into tests.
+// Third independent match-power candidate/value differential — CI regression is passing.
+// Derived clauses are compared against the tool's match-power candidates across the
+// 2,467 ranking records; tests/generalized-exceptions.test.mjs requires checked=2467,
+// missing=0, and extra=0. The tool candidate list is loaded only for differential
+// comparison after raw-JSON/reference extraction.
+// Scope limitation: this is not a line-by-line manual review of each skill, and
+// source-presence/value comparison does not settle every recipient, timing, resource,
+// or scenario-specific interpretation. Those remain covered by separate audits and
+// the manual source-row review. Historical residual counts below in ledger §§41–45
+// describe earlier revisions and are superseded by the current passing regression.
 import { readFileSync, writeFileSync } from "node:fs";
+import { parseEmbeddedJson } from "./embedded-json.mjs";
 import vm from "node:vm";
 
 const html=readFileSync("exports/リンバスTRPG_戦術スキル期待値ランキング.html","utf8");
-const data=JSON.parse(html.match(/<script id="persona-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
-const appendix=JSON.parse(html.match(/<script id="appendix-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+const data=parseEmbeddedJson(html,"persona-data");
+const appendix=parseEmbeddedJson(html,"appendix-data");
 const PERSONAS=[...(data.normal_personas||[]),...(data.tokui_personas||[]),...(data.egos||[]),...appendix];
 
 // doc 91: マッチ威力のリソース除外は列挙語のみ（ Petrie の一般リソースでは除外しない）。

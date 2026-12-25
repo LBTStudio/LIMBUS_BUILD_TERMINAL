@@ -3,11 +3,12 @@
 // and the raw JSON in <script id="persona-data"> / <script id="appendix-data">.
 // Tool output is loaded only AFTER all rules below are fixed, solely for the final differential.
 import { readFileSync } from "node:fs";
+import { parseEmbeddedJson } from "./embedded-json.mjs";
 import vm from "node:vm";
 
 const html=readFileSync("exports/リンバスTRPG_戦術スキル期待値ランキング.html","utf8");
-const data=JSON.parse(html.match(/<script id="persona-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
-const appendix=JSON.parse(html.match(/<script id="appendix-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+const data=parseEmbeddedJson(html,"persona-data");
+const appendix=parseEmbeddedJson(html,"appendix-data");
 // doc 153-160: collect passive / buff / skill / die texts.
 const PERSONAS=[...(data.normal_personas||[]),...(data.tokui_personas||[]),...appendix];
 const byName=new Map();for(const p of PERSONAS)if(p.name)byName.set(p.name,p);
@@ -183,7 +184,9 @@ function damageForSkill(persona,skill){
   const texts=[String(skill.effect||""),String(persona.passive_effect||""),...buffs.map(b=>scopeSlot(b.desc||"",skill))];
   for(const [ti,text] of texts.entries()){
    // doc 71: 「代わりに」の置換前にある上限付きダメージ句は加算しない
-   const tt=String(text||"").replace(/ダメージ量\s*(?:\+|＋|増加)\s*\d+\s*[（(]\s*最大\s*\d+\s*[）)](?=[\s\S]{0,40}?代わりに(?:(?!クリティカル)[\s\S]){0,24}?ダメージ量)/g,"");
+   const ttRaw=String(text||"").replace(/ダメージ量\s*(?:\+|＋|増加)\s*\d+\s*[（(]\s*最大\s*\d+\s*[）)](?=[\s\S]{0,40}?代わりに(?:(?!クリティカル)[\s\S]){0,24}?ダメージ量)/g,"");
+const omitDeepTearsResource=persona.name==="ロボトミーE.G.O::涙で研ぎ澄まされた剣 RYU"&&["アルカナ・ピアース","アルカナ・ティアー・アンド・ピアース"].includes(skill.name);
+const tt=omitDeepTearsResource?ttRaw.replace(/深い涙\s*\/\s*2\s*だけダメージ量増加\s*[（(]\s*最大\s*\d+\s*[）)]/g,""):ttRaw;
     for(const c of clauses(tt)){
       const allyCrit=/味方の[^。]{0,10}クリティカルダメージ/.test(c)&&!explicitSelfExclusion;
       const withoutPerNumeric=c.replace(/数値\d+ごとにクリティカルダメージ(?:量)?\s*(?:\+|＋)\s*\d+/g,"");

@@ -28,13 +28,14 @@ for(const r of A.records){
   // 期待: このカテゴリの候補のうち他カテゴリ全部ONで有効なものの合計
   let expected=0;
   for(const field of ["passCandidates","effectCandidates"])for(const x of (r[field]||[])){
-   if(!x.conditional||!(x.conditionCategories||["other"]).includes(cat))continue;
+   if(!x.conditional||x.manualExcluded||!(x.conditionCategories||["other"]).includes(cat))continue;
    if(!(x.targets||[]).includes(idx))continue;
    if(!A.conditionModifierEnabled(x))continue;
    const v=A.candidateValue(x);
-   if(x.diceCount){
-    const roll=String(r.dieRows[idx]?.roll||"");
-    const sub=roll.match(/-(\d*)d(\d+)/i),add=roll.match(/(\d*)d(\d+)/i);
+   const roll=String(r.dieRows[idx]?.roll||"");
+   const sub=roll.match(/-(\d*)d(\d+)/i),add=roll.match(/(\d*)d(\d+)/i);
+   if(x.diceValue){const count=Number((sub||add||[])[1]||1);expected+=v*count*(sub?-0.5:0.5);}
+   else if(x.diceCount){
     if(sub)expected-=v*(Number(sub[2])+1)/2;
     else if(add)expected+=v*(Number(add[2])+1)/2;
    }else expected+=v;
@@ -45,9 +46,9 @@ for(const r of A.records){
   }
  }
  // 全ON時の selected は base+passive+effect+conditional と一致するはず
- const d0=r.dieRows[0];const want=d0.base+d0.passive+d0.effect+all-(r.manualMatchOffset||0);
+ const d0=r.dieRows[0];const want=d0.base+d0.passive+d0.effect+all;
  if(Math.abs(first-want)>0.051){mismatch++;if(bad.length<40)bad.push({p:r.persona.name,s:r.skill.name,cat:"all-on",delta:first-want});}
 }
 const out={checked,mismatch,samples:bad};
 writeFileSync("tmp/ui-filter-consistency.json",JSON.stringify(out,null,1),"utf8");
-console.log(JSON.stringify({checked,mismatch}));
+console.log(JSON.stringify(out));

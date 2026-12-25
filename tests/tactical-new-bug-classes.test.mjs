@@ -77,12 +77,18 @@ test("d数-1 on a subtractive die adds half the die face; 守る剣/貫く剣 ar
   assert.deepEqual(per, [18.5, 18.5, 18.5]);
 });
 
-test("conditional skill EV delta is spread over all dice, not just the first", () => {
-  const { ctx } = load();
+test("conditional skill replacement damage stays in damage data, not match EV", () => {
+  const { ctx, element } = load();
   const r = find(ctx.api, "ワザリングハイツ・ワイルドハント", "レクイエム");
   assert.ok(r?.conditionalSkill);
+  assert.equal(r.conditionalSkill.name, "死ぬまで走れ、デュラハンよ");
+  assert.equal(r.conditionalSkill.damageEV, 80, "the source-backed replacement's damage EV remains available as damage data");
+  // Even at 100% critical success, the replacement damage must not alter match-die values.
+  element("critRate").value = "100";
   const per = Array.from(r.dieRows, (_, i) => ctx.api.dieMetric(r, i).all);
-  assert.deepEqual(per, [44, 44], "one die must not absorb the whole conditional delta");
+  assert.deepEqual(per, [10.5, 10.5]);
+  const allCandidates = [...(r.passCandidates || []), ...(r.effectCandidates || [])];
+  assert.ok(!allCandidates.some(x => /ダメージEV/.test(String(x.label || ""))), "damage EV must not enter match candidates");
 });
 
 test("no excluded clause leaks into enabled candidates", () => {

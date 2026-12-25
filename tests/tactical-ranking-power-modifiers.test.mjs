@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import test from "node:test";
+import { expandEmbeddedJson } from "../tools/embedded-json.mjs";
 
 const html = readFileSync(new URL("../exports/リンバスTRPG_戦術スキル期待値ランキング.html", import.meta.url), "utf8");
 const mainMatch = html.match(/<script>\s*("use strict";[\s\S]*?)<\/script>/);
@@ -12,7 +13,7 @@ function embeddedJson(id) {
   const re = new RegExp('<script id="' + id + '" type="application/json">([\\s\\S]*?)</script>');
   const match = html.match(re);
   assert.ok(match, "embedded JSON exists: " + id);
-  return JSON.parse(match[1]);
+  return expandEmbeddedJson(JSON.parse(match[1]));
 }
 
 function parseHelpers() {
@@ -222,11 +223,11 @@ test("conditional filters change selected EV, and breakdown columns do not doubl
   element("includePassive").checked = true;
   element("includeEffect").checked = true;
   element("includeConditional").checked = false;
-  assert.equal(tool.selectedValue(row), 18);
+  assert.equal(tool.selectedValue(row), 9, "マッチEV is the mean of the two die expectations");
 
   element("includeConditional").checked = true;
-  assert.equal(tool.selectedValue(row), 20, "呼吸の閾値補正も条件成立時の候補として加算する");
-  assert.equal(tool.conditionalBonus(row), 2);
+  assert.equal(tool.selectedValue(row), 10, "平均マッチEVへ呼吸の閾値補正を1/2だけ加算する");
+  assert.equal(tool.conditionalBonus(row), 2, "diagnostic conditionalBonus retains the per-row total while selectedValue shows the average");
   const breathThreshold=row.effectCandidates.find(item=>item.resourceName==="呼吸");
   assert.ok(breathThreshold,"呼吸の閾値補正は候補として残る");
   assert.equal(breathThreshold.value,null);
@@ -239,7 +240,7 @@ test("conditional filters change selected EV, and breakdown columns do not doubl
   assert.equal(firstDie.all, firstDie.base + firstDie.passive + firstDie.effect + firstDie.conditional);
 
   element("condResource").checked = false;
-  assert.equal(tool.selectedValue(row), 18);
+  assert.equal(tool.selectedValue(row), 9, "turning off resource conditions restores the base match average");
   assert.equal(tool.conditionalBonus(row), 0);
 });
 
@@ -253,8 +254,7 @@ test("last-die-only conditional bonus is not spread to the other dice", () => {
   element("condStats").checked = true;
 
   const values = row.dieRows.map((_, index) => tool.dieMetric(row, index).conditional);
-  assert.equal(values[values.length - 1], 7, "the last die gets the stated cap 6 plus the passive d値+1");
-  assert.ok(values.slice(0, -1).every(value => value === 1), "only the passive d値+1 reaches the other dice");
+  assert.deepEqual(Array.from(values), [2, 2, 7], "d値+1 changes every physical die: 4d3 gains +2 per row, 2d4 gains +1, and the last die also gets the stated cap +6");
   const candidate = row.effectCandidates.find(item => item.resourceScaling && item.targets.includes(row.dieRows.length - 1));
   assert.ok(candidate, "the last-die HP-loss scaling remains visible as a candidate");
   assert.equal(candidate.value, null);
