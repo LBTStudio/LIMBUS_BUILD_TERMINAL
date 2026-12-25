@@ -1,12 +1,7 @@
-// IN PROGRESS — NOT A PASSING GATE.
-// Current differential: {"checked":2279,"mismatch":104}. Residual classes:
-// next-R/敵討伐時 deferred candidates, recipient-unresolved ally grants,
-// tier-list effects (「N以上：…」), and afterResolution markers whose tool
-// treatment is intentionally conditional. Resolving these requires an explicit
-// ruling on whether such candidates are enabled in the match/damage EV.
-// Independent gate audit: derives enable/disable from raw JSON condition clauses
-// (doc 37/38/69/188-193) and compares against the tool's applied candidates.
-// Tool candidates are used only as the subject of the differential.
+// INDEPENDENT CONDITIONAL-GATE DIFFERENTIAL.
+// Candidate counts and mismatch totals are computed from the checked-out source on each run.
+// The regression test asserts zero unexplained mismatches for its current in-scope set.
+// This is separate from raw-context reconstruction coverage; see the diagnostic audit.
 import { readFileSync, writeFileSync } from "node:fs";
 import vm from "node:vm";
 
