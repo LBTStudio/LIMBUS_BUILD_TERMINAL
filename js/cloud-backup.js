@@ -740,7 +740,9 @@
     try {
       preserveOverwrittenPrimaryBodies(valid);
       for (const item of merged.entries) {
-        previous.set(item.key, localStorage.getItem(item.key));
+        const before = localStorage.getItem(item.key);
+        if (before === item.value) continue;
+        previous.set(item.key, before);
         writes.push(item.key);
         localStorage.setItem(item.key, item.value);
         if (localStorage.getItem(item.key) !== item.value) throw new Error("保存内容を読み戻せませんでした。");
@@ -1571,12 +1573,118 @@
     announceRestored();
     return true;
   }
+  async function getHistoricalSnapshot(revision, recoveryKey = null) {
+    const key = validRecoveryKey(recoveryKey || readRecoveryKey());
+    const wanted = Number(revision);
+    if (!Number.isSafeInteger(wanted) || wanted < 1) throw new Error("取得する過去世代を選んでください。");
+    const results = await Promise.all([
+      callProvider(RECOVERY_ENDPOINT, { action: "get_revision", revision: wanted, recoveryKey: key }, "supabase")
+        .then((data) => ({ ok: true, data })).catch((error) => ({ ok: false, error })),
+      callProvider(CLOUDFLARE_RECOVERY_ENDPOINT, { action: "get_revision", revision: wanted, recoveryKey: key }, "cloudflare")
+        .then((data) => ({ ok: true, data })).catch((error) => ({ ok: false, error }))
+    ]);
+    const available = results.filter((item) => item.ok && item.data.found && item.data.payload);
+    if (!available.length) {
+      const errors = results.filter((item) => !item.ok).map((item) => item.error?.message || "");
+      throw new Error(errors.join(" / ") || "指定した過去世代は保管されていないか、保持期間を過ぎています。");
+    }
+    const hashes = available.map((item) => String(item.data.payloadHash || item.data.payload_hash || ""));
+    if (hashes.length > 1 && hashes[0] && hashes[1] && hashes[0] !== hashes[1]) {
+      throw new Error("SupabaseとCloudflareの同じ過去世代に異なるデータがあります。安全のため取得を停止しました。");
+    }
+    const selected = available[0].data;
+    const opened = await openSealedBackup(selected.payload, key);
+    const payload = validateSnapshot(opened, { enforceCloudLimit: false });
+    return {
+      payload,
+      revision: wanted,
+      payloadHash: await hashSnapshot(payload),
+      provider: available[0].data._provider || "supabase",
+      mirrorAvailable: available.length === 2
+    };
+  }
+
   async function restoreRevision(revision) {
     const key = readRecoveryKey();
-    if (!key) throw new Error("過去の世代を復元するには復旧キーが必要です。");
-    const result = await callRecovery({ action: "restore_revision", revision: Number(revision), recoveryKey: key });
-    if (!result.found || !result.payload) throw new Error("指定した世代を復元できませんでした。");
-    return await restorePayload(await openSealedBackup(result.payload, key), Number(result.revision), key);
+    if (!key) throw new Error("過去の世代を取り込むには復旧キーが必要です。");
+    const currentHead = await getRemote({ metadataOnly: true, recoveryKey: key });
+    if (!currentHead.found) throw new Error("オンライン保全データが見つかりません。");
+    const selected = await getHistoricalSnapshot(revision, key);
+    const latestHead = await getRemote({ metadataOnly: true, recoveryKey: key });
+    if (!latestHead.found || Number(latestHead.revision) !== Number(currentHead.revision)) {
+      const error = new Error("過去世代の取得中にクラウドの最新状態が変わりました。再確認してください。");
+      error.status = 409;
+      throw error;
+    }
+    const local = collectLocalSnapshot({ enforceCloudLimit: false });
+    const localHash = await hashSnapshot(local);
+    if (hasMeaningfulLocalData(local)
+      && !confirm("選択した過去世代をこの端末だけに取り込みます。クラウドの最新世代と他端末のデータは変更しません。現在の端末データはJSONファイルにも退避します。続けますか？")) return false;
+    if (hasMeaningfulLocalData(local)) downloadSnapshot(local, "before-local-history-restore");
+    if (await hashSnapshot(collectLocalSnapshot({ enforceCloudLimit: false })) !== localHash) {
+      throw new Error("確認中にこの端末のデータが変更されたため、取り込みを中止しました。");
+    }
+    applySnapshot(selected.payload, { enableSync: true, enforceCloudLimit: false });
+    emit({
+      remoteExists: true,
+      revision: Number(latestHead.revision),
+      conflict: false,
+      label: "過去世代をこの端末へ取り込みました",
+      message: "世代 " + selected.revision + " の内容をこの端末に取り込みました。クラウドの最新世代は変更していません。今後この端末で行う編集は通常の同期対象です。"
+    });
+    announceRestored();
+    return true;
+  }
+
+  async function restoreCloudRevision(revision) {
+    const key = readRecoveryKey();
+    if (!key) throw new Error("共有データ全体を過去世代へ戻すには復旧キーが必要です。");
+    const currentHead = await getRemote({ metadataOnly: true, recoveryKey: key });
+    if (!currentHead.found) throw new Error("オンライン保全データが見つかりません。");
+    const selected = await getHistoricalSnapshot(revision, key);
+    const local = collectLocalSnapshot({ enforceCloudLimit: false });
+    const localHash = await hashSnapshot(local);
+    if (!confirm(
+      "共有データ全体を世代 " + selected.revision + " に戻します。\n\n" +
+      "この操作はクラウドの最新世代を新しい世代として更新し、同じ復旧キーを使う他端末にも影響します。\n" +
+      "現在のクラウド世代は履歴に残します。現在の端末データもJSONへ退避します。\n\n続けますか？"
+    )) return false;
+    if (hasMeaningfulLocalData(local)) downloadSnapshot(local, "before-shared-history-restore");
+    const latestHead = await getRemote({ metadataOnly: true, recoveryKey: key });
+    if (!latestHead.found || Number(latestHead.revision) !== Number(currentHead.revision)) {
+      throw new Error("確認中にクラウドの最新世代が変わりました。共有データの復元を中止しました。");
+    }
+    const result = await callRecovery({
+      action: "restore_revision",
+      revision: Number(selected.revision),
+      expectedRevision: Number(currentHead.revision),
+      recoveryKey: key
+    });
+    if (!result.found || !result.payload) throw new Error("共有データ全体の復元に失敗しました。");
+    const opened = validateSnapshot(await openSealedBackup(result.payload, key), { enforceCloudLimit: false });
+    const restoredHash = await hashSnapshot(opened);
+    if (restoredHash !== selected.payloadHash) {
+      throw new Error("クラウドの復元結果が選択した過去世代と一致しません。クラウド履歴を保持しているため、最新状態を再照合してください。");
+    }
+    if (await hashSnapshot(collectLocalSnapshot({ enforceCloudLimit: false })) !== localHash) {
+      emit({
+        label: "クラウド全体を復元・端末への反映は保留",
+        message: "共有クラウドは世代 " + selected.revision + " の内容で新しい世代へ更新しましたが、処理中にこの端末の編集が発生したため端末への反映は行っていません。端末データは残っています。再照合してください。"
+      });
+      return false;
+    }
+    applySnapshot(opened, { revision: Number(result.revision), enableSync: true, enforceCloudLimit: false });
+    writeSyncBaseline(restoredHash, Number(result.revision));
+    setEnabled(true);
+    emit({
+      remoteExists: true,
+      revision: Number(result.revision),
+      conflict: false,
+      label: "共有データ全体を過去世代へ復元しました",
+      message: "世代 " + selected.revision + " の内容を新しいクラウド世代として保存しました。次回同期から他端末にも反映されます。"
+    });
+    announceRestored();
+    return true;
   }
   async function disableOnline() {
     if (!confirm("この端末の自動同期を停止します。保存済みクラウドデータも復旧キーも削除されません。手動での復元や同期は引き続き利用できます。続けますか？")) return false;
@@ -1993,6 +2101,8 @@
     restoreCloud,
     restoreFromFile,
     restoreRevision,
+    restoreCloudRevision,
+    getHistoricalSnapshot,
     loadHistory,
     backupLocalToCloud,
     exportLocalBackup,
