@@ -2458,8 +2458,8 @@
             onChange: (event) => setMergeChoices((previous) => ({ ...previous, [item.id]: event.target.value }))
           },
             h("option", { value: "" }, "選択してください"),
-            h("option", { value: "local" }, "この端末の内容"),
-            h("option", { value: "remote" }, "クラウドの内容")
+            h("option", { value: "local" }, item.localPreview === "（削除）" ? "この端末側の削除" : "この端末の内容"),
+            h("option", { value: "remote" }, item.remotePreview === "（削除）" ? "クラウド側の削除" : "クラウドの内容")
           )
         )),
         button("選択した内容で差分を同期", () => run(() => resolvePendingMerge(mergeChoices)), "is-primary",
