@@ -303,8 +303,8 @@ test("アカウント削除は確認対象になり、選択後は対象だけ�
   const index = JSON.parse(storage.get("lbt_accounts_index"));
   const icons = JSON.parse(storage.get("lbt_accounts_icons"));
   assert.deepEqual(index.accounts.map((row) => row.id).sort(), ["account-b", "account-c"]);
-  assert.equal(storage.get("lbt_account_account-a"), null, "削除対象の本体だけを除く");
-  assert.equal(storage.get("lbt_epoch_account_account-a"), null, "削除対象の起動世代も除く");
+  assert.equal(storage.has("lbt_account_account-a"), false, "削除対象の本体だけを除く");
+  assert.equal(storage.has("lbt_epoch_account_account-a"), false, "削除対象の起動世代も除く");
   assert.ok([...storage.keys()].some((key) =>
     key.startsWith("lbt_account_account-a.backup.") && key.includes(".restore.")
   ), "削除前のアカウント本体を退避する");
@@ -341,7 +341,7 @@ test("アカウント削除適用中に保存領域の削除が失敗したら�
   const beforeIndex = storage.get("lbt_accounts_index");
   const beforeIcons = storage.get("lbt_accounts_icons");
   failRemove("lbt_epoch_account_account-a");
-  await assert.rejects(
+  assert.throws(
     () => applySnapshot(payload, { enableSync: true, removedAccountIds: ["account-a"] }),
     /端末への復元に失敗しました/
   );
