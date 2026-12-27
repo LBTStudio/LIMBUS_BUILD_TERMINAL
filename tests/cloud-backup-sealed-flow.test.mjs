@@ -99,6 +99,7 @@ function loadModule() {
     crypto: globalThis.crypto, URL, TextEncoder, TextDecoder, Blob, Response, atob, btoa,
     CompressionStream: globalThis.CompressionStream, DecompressionStream: globalThis.DecompressionStream,
     fetch: fetchMock,
+    navigator: { onLine: true },
     document: {
       createElement: () => ({ click: noop, remove: noop, style: {} }),
       body: { appendChild: noop }, getElementById: () => null
