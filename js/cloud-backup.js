@@ -872,12 +872,20 @@
       && !key.includes(".backup.") && !key.includes(".corrupt.")
       && !key.startsWith("lbt_cloud_");
   }
-  function mergeSnapshotWithLocal(payload) {
+  function mergeSnapshotWithLocal(payload, options = {}) {
+    const removedIds = new Set((Array.isArray(options.removedAccountIds) ? options.removedAccountIds : [])
+      .map((id) => String(id || "")).filter(Boolean));
+    const isSelectedForRemoval = (key) => {
+      for (const id of removedIds) {
+        if (key === "lbt_account_" + id || key === "lbt_epoch_account_" + id) return true;
+      }
+      return false;
+    };
     const merged = new Map();
     const localEntries = [];
     for (let i = 0; i < localStorage.length; i += 1) {
       const key = localStorage.key(i);
-      if (!key || !isBackupStorageKey(key)) continue;
+      if (!key || !isBackupStorageKey(key) || isSelectedForRemoval(key)) continue;
       const value = localStorage.getItem(key);
       if (typeof value !== "string") continue;
       merged.set(key, value);
@@ -885,12 +893,14 @@
     }
     const localMap = new Map(localEntries.map((entry) => [entry.key, entry.value]));
     const remoteMap = new Map(payload.entries.map((entry) => [entry.key, entry.value]));
-    const localIndexRows = parsedAccountIndex(localMap);
-    const remoteIndexRows = parsedAccountIndex(remoteMap);
+    const localIndexRows = parsedAccountIndex(localMap).filter((row) => !removedIds.has(row.id));
+    const remoteIndexRows = parsedAccountIndex(remoteMap).filter((row) => !removedIds.has(row.id));
 
     /* Remote values win for identical keys; keys/accounts that exist only on
        this device are retained instead of being deleted by an older snapshot. */
-    for (const item of payload.entries) merged.set(item.key, item.value);
+    for (const item of payload.entries) {
+      if (!isSelectedForRemoval(item.key)) merged.set(item.key, item.value);
+    }
 
     const rows = [];
     const seen = new Set();
@@ -930,7 +940,9 @@
       ...parseIcons(localMap.get("lbt_accounts_icons")),
       ...parseIcons(remoteMap.get("lbt_accounts_icons"))
     };
+    removedIds.forEach((id) => delete mergedIcons[id]);
     if (Object.keys(mergedIcons).length) merged.set("lbt_accounts_icons", JSON.stringify(mergedIcons));
+    else merged.delete("lbt_accounts_icons");
 
     const activeRemote = remoteMap.get("lbt_account_active") || "";
     const activeLocal = localMap.get("lbt_account_active") || "";
