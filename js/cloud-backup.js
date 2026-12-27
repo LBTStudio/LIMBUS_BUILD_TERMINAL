@@ -2489,6 +2489,9 @@
     initialize
   };
   window.LBTCloudBackupPanel = CloudBackupPanel;
+  if (window.__LBT_TEST_HOOKS_ENABLED__ === true) {
+    window.__LBT_TEST_HOOKS__ = Object.freeze({ mergeThreeWaySnapshots });
+  }
   window.addEventListener("lbt:backup-source-changed", () => {
     if (pendingMerge) {
       pendingMerge = null;
