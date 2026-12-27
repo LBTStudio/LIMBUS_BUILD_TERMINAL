@@ -2013,8 +2013,8 @@
     if (await hashSnapshot(collectLocalSnapshot({ enforceCloudLimit: false })) !== localHash) {
       throw new Error("確認中にこの端末のデータが変更されたため、取り込みを中止しました。");
     }
-    writeStorage(LOCAL_HISTORY_RESTORE_PENDING_KEY, "1");
     applySnapshot(selected.payload, { enableSync: syncWasEnabled, enforceCloudLimit: false });
+    writeStorage(LOCAL_HISTORY_RESTORE_PENDING_KEY, "1");
     emit({
       localHistoryRestorePending: true,
       remoteExists: true,
