@@ -822,7 +822,8 @@
         return { snapshot: null, conflicts: filteredConflicts, invalid: true, removedAccountIds };
       }
       return { snapshot: valid, conflicts: filteredConflicts, invalid: false, removedAccountIds };
-    } catch (_) {
+    } catch (error) {
+      if (window.__LBT_TEST_HOOKS_ENABLED__ === true) throw error;
       return null;
     }
   }
