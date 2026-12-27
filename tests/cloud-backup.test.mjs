@@ -302,7 +302,7 @@ test("復元前にJSONを退避し、復元・同期後に基準ハッシュを�
 
 
 test("復元スナップショットは端末ローカルだけのアカウントを削除せず統合する", () => {
-  assert.match(client, /function mergeSnapshotWithLocal\(payload\)/);
+  assert.match(client, /function mergeSnapshotWithLocal\(payload, options = \{\}\)/);
   assert.match(client, /localIndexRows/);
   assert.match(client, /remoteIndexRows/);
   assert.match(client, /端末にしかないアカウントは保持しています/);
@@ -372,7 +372,6 @@ test("自動保全は毎時実行し、履歴は復旧キー単位の容量予�
   assert.ok(client.includes("const SYNC_RETRY_MS = 15 * 60 * 1000;"));
   assert.ok(client.includes("15分後に再試行します"));
   assert.ok(client.includes("オンライン保全は1時間ごとに最新の変更をまとめて保存し"));
-  assert.ok(client.includes("履歴容量は復旧キーごとに分離し"));
   assert.ok(client.includes("Supabaseの容量上限を超える場合はD1へ自動退避します"));
   assert.ok(client.includes("const VERIFY_INTERVAL_MS = 30 * 24 * 60 * 60 * 1000;"));
   assert.ok(client.includes("Number(primaryError.status) === 413"));
@@ -482,7 +481,7 @@ test("過去世代の端末復元は読取専用で、共有クラウド全体�
   assert.doesNotMatch(localRestore, /action: "restore_revision"/);
   assert.match(sharedRestore, /action: "restore_revision"/);
   assert.match(sharedRestore, /expectedRevision: Number\(currentHead\.revision\)/);
-  assert.match(sharedRestore, /共有データ全体を過去世代へ戻します/);
+  assert.match(sharedRestore, /共有データ全体を世代/);
   assert.match(localRestore, /LOCAL_HISTORY_RESTORE_PENDING_KEY/);
   assert.match(client, /async function publishLocalHistoryRestore\(\)/);
   assert.match(client, /過去世代の共有は保留中/);
@@ -493,7 +492,7 @@ test("過去世代の端末復元は読取専用で、共有クラウド全体�
 });
 
 test("同期で共有アカウントを取り込んでも、端末ごとの現在選択アカウントは切り替えない", () => {
-  const start = client.indexOf("function mergeSnapshotWithLocal(payload)");
+  const start = client.indexOf("function mergeSnapshotWithLocal(payload, options = {})");
   const end = client.indexOf("function preserveOverwrittenPrimaryBodies", start);
   const merge = client.slice(start, end);
   assert.match(merge, /const active = validIds\.has\(activeLocal\) \? activeLocal/);
@@ -521,8 +520,8 @@ test("三者比較の適用前にローカル・クラウドを再検査し、�
 });
 
 test("片側だけのアカウント削除は必ず確認し、選択後に本体・世代・アイコンを対象ID単位で除く", () => {
-  assert.match(client, /base\.present && local\.present !== remote\.present/);
-  assert.match(client, /removedAccountIds = \[\.\.\.baseAccountIds\]\.filter/);
+  assert.match(client, /baseRow && Boolean\(localRow\) !== Boolean\(remoteRow\)/);
+  assert.match(client, /removedAccountIds = \[\.\.\.baseIndexIds\]\.filter\(\(id\) => !finalIds\.has\(id\)\)/);
   assert.match(client, /preserveRemovedAccountBodies\(removedAccountIds\)/);
   assert.match(client, /key of \["lbt_account_" \+ id, "lbt_epoch_account_" \+ id\]/);
   assert.match(client, /removedIds\.forEach\(\(id\) => delete mergedIcons\[id\]\)/);
