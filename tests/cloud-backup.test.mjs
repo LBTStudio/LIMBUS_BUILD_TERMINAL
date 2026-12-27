@@ -501,6 +501,25 @@ test("同期で共有アカウントを取り込んでも、端末ごとの現�
   assert.match(merge, /lbt_account_active is terminal-local UI state/);
 });
 
+test("三者比較の適用前にローカル・クラウドを再検査し、同時編集時は共通基準を維持する", () => {
+  const syncStart = client.indexOf("async function syncAutomatically()");
+  const syncEnd = client.indexOf("function scheduleSync(", syncStart);
+  const sync = client.slice(syncStart, syncEnd);
+  const autoRaceStart = sync.indexOf("if (!localStillCurrent)");
+  const autoRaceEnd = sync.indexOf("if (mergedHash !== localHash)", autoRaceStart);
+  const autoRace = sync.slice(autoRaceStart, autoRaceEnd);
+  assert.match(autoRace, /retryAfterFailure = true/);
+  assert.doesNotMatch(autoRace, /writeSyncBaseline\(/);
+  const resolveStart = client.indexOf("async function resolvePendingMerge(choices = {})");
+  const resolveEnd = client.indexOf("window.LBTCloudBackup =", resolveStart);
+  const resolve = client.slice(resolveStart, resolveEnd);
+  assert.match(resolve, /const localBeforeWrite = collectLocalSnapshot/);
+  assert.match(resolve, /const remoteBeforeWrite = await getRemote/);
+  assert.match(resolve, /if \(!localStillAtComparedVersion\)/);
+  assert.match(resolve, /前回の共通基準からすぐに再比較します/);
+  assert.match(resolve, /scheduleSync\(\{ immediate: true \}\)/);
+});
+
 test("片側だけのアカウント削除は必ず確認し、選択後に本体・世代・アイコンを対象ID単位で除く", () => {
   assert.match(client, /base\.present && local\.present !== remote\.present/);
   assert.match(client, /removedAccountIds = \[\.\.\.baseAccountIds\]\.filter/);
