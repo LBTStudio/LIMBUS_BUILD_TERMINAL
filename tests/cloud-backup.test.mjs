@@ -480,6 +480,11 @@ test("過去世代の端末復元は読取専用で、共有クラウド全体�
   assert.match(sharedRestore, /action: "restore_revision"/);
   assert.match(sharedRestore, /expectedRevision: Number\(currentHead\.revision\)/);
   assert.match(sharedRestore, /共有データ全体を過去世代へ戻します/);
+  assert.match(localRestore, /LOCAL_HISTORY_RESTORE_PENDING_KEY/);
+  assert.match(client, /async function publishLocalHistoryRestore\(\)/);
+  assert.match(client, /過去世代の共有は保留中/);
+  assert.match(client, /この端末の復元内容を共有/);
+  assert.match(client, /if \(readStorage\(LOCAL_HISTORY_RESTORE_PENDING_KEY\) === "1"\)/);
   assert.match(client, /button\("この端末に取り込む"/);
   assert.match(client, /button\("共有データ全体を戻す"/);
 });
