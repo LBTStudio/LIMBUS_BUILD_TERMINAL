@@ -319,6 +319,11 @@ async function handle(body: any, req: Request) {
   }
 
   if (action === "restore_revision") {
+    const expectedRevision = Number(body.expectedRevision);
+    if (Number.isSafeInteger(expectedRevision) && expectedRevision > 0
+      && expectedRevision !== Number(vault.revision)) {
+      return { conflict: true, revision: Number(vault.revision) };
+    }
     const wanted = Number(body.revision);
     if (!Number.isSafeInteger(wanted) || wanted < 1) throw new Error("復元する世代を選んでください。");
     const rows = await rest(VERSIONS, "GET",
