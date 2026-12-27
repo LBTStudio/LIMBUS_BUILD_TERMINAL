@@ -1971,11 +1971,12 @@
         h("span", { className: "lbt-cloud-chevron", "aria-hidden": "true" }, "⌄")
       ),
       h("div", { className: "lbt-cloud-content" },
-      h("p", { className: "lbt-cloud-description" }, "編集内容は端末内へ自動保存し、オンライン保全は1時間ごとにまとめて行います。履歴容量は復旧キーごとに分離し、Supabaseは現行1MiB・履歴1.5MiB、Cloudflare D1は現行12MiB・履歴12MiBを上限にします。Supabaseの容量上限を超える場合はD1へ自動退避します。保持世代数は各保管庫のデータ量に応じて調整します。"),
+      h("p", { className: "lbt-cloud-description" }, "編集内容はこの端末へ自動保存されます。オンライン保全を設定すると、他端末との引継ぎと定期バックアップを利用できます。"),
       h("p", { className: "lbt-cloud-message", role: "status", "aria-live": "polite" }, view.message),
-      !hasKey ? h(React.Fragment, null,
-        h("p", { className: "lbt-cloud-provider-note" }, "まだ復旧キーがない場合は発行してください。すでにキーを持っている場合は、下の入力欄から復元できます。")
-      ) : h("p", { className: "lbt-cloud-account" }, "復旧キーはこの端末に保存されています。バックアップ内容や更新回数が変わっても、同じキーで最新データを取得できます。"),
+      h("section", { className: "lbt-cloud-section", "aria-label": "この端末を引継ぎ元にする" },
+        h("h3", null, "この端末を引継ぎ元にする"),
+        !hasKey ? h("p", { className: "lbt-cloud-provider-note" }, "初回だけオンライン保全を設定します。発行した復旧キーを別端末でも使います。")
+          : h("p", { className: "lbt-cloud-account" }, "この端末はオンライン保全に接続されています。復旧キーは他端末への引継ぎにも使えます。"),
       hasKey ? h("section", { className: "lbt-cloud-key-access", "aria-label": "保存済み復旧キー" },
         h("div", { className: "lbt-cloud-actions" },
           button(showRecoveryKey ? "復旧キーを隠す" : "復旧キーを表示",
@@ -1990,11 +1991,15 @@
         )
       ) : null,
       h("div", { className: "lbt-cloud-actions" },
-        !hasKey && !comparison ? button("復旧キーを発行して保全", () => run(createRecoveryKey), "is-primary") : null,
-        button("全アカウントをJSON保存", () => run(async () => exportLocalBackup()))
+        !hasKey && !comparison ? button("オンライン保全を開始", () => run(createRecoveryKey), "is-primary") : null
       ),
+      h("p", { className: "lbt-cloud-key-note" }, "別端末へ引き継ぐときは、この端末に表示・保存された復旧キーを新しい端末へ入力してください。"),
+      ),
+      h("section", { className: "lbt-cloud-section", "aria-label": "別端末から引き継ぐ" },
+        h("h3", null, "別端末から引き継ぐ"),
+        h("p", { className: "lbt-cloud-section-note" }, "引継ぎ先の端末で復旧キーを入力すると、変更内容を照合して取り込みます。"),
       h("div", { className: "lbt-cloud-recovery" },
-        h("label", { htmlFor: "lbt-cloud-recovery-key" }, "復旧キーを入力してデータを照合（ログイン不要）"),
+        h("label", { htmlFor: "lbt-cloud-recovery-key" }, "引継ぎ元の復旧キー"),
         h("div", { className: "lbt-cloud-recovery-row" },
           h("input", {
             id: "lbt-cloud-recovery-key",
@@ -2043,10 +2048,10 @@
           ) : null,
           h("div", { className: "lbt-cloud-actions lbt-cloud-compare-actions" },
             comparison.relation === "identical" ? h("p", { className: "lbt-cloud-compare-equal" }, "すでに一致しているため、更新操作は不要です。") : null,
-            button("クラウドの内容でこの端末を復元", () => run(restoreComparedCloud), "is-primary",
+            button("クラウド側の変更をこの端末へ取り込む", () => run(restoreComparedCloud), "is-primary",
               comparison.relation === "identical" || (!comparison.cloudMeaningful && comparison.localMeaningful)),
             comparison.localMeaningful
-              ? button("この端末の内容でクラウドを更新", () => run(updateCloudFromComparedLocal), "",
+              ? button("この端末の変更を共有データへ反映", () => run(updateCloudFromComparedLocal), "",
                 comparison.relation === "identical")
               : h("p", { className: "lbt-cloud-compare-warning" }, "この端末に有効なデータがないため、空の内容でクラウドを上書きする操作は表示しません。")
           )
@@ -2057,6 +2062,28 @@
           emit({ comparison: null, label: "照合結果を閉じました", message: "ローカルデータは変更していません。保存先の状態を再確認しました。" });
         }))
       ) : null,
+      ),
+      h("section", { className: "lbt-cloud-section", "aria-label": "JSONファイルで退避・復旧" },
+        h("h3", null, "JSONファイルで退避・復旧"),
+        h("p", { className: "lbt-cloud-section-note" }, "オンライン保全とは別に、全アカウントをファイルへ保存できます。端末移行や緊急時の独立バックアップに使います。"),
+        h("div", { className: "lbt-cloud-actions" },
+          button("全アカウントをJSON保存", () => run(async () => exportLocalBackup())),
+          button("JSONファイルから取り込む", () => fileInput.current?.click())
+        ),
+        h("input", {
+          ref: fileInput,
+          type: "file",
+          accept: "application/json,.json",
+          hidden: true,
+          onChange: (event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) run(() => restoreFromFile(file));
+          }
+        })
+      ),
+      h("details", { className: "lbt-cloud-advanced" },
+        h("summary", null, "過去の世代・詳細設定"),
       view.remoteExists ? h(React.Fragment, null,
         h("div", { className: "lbt-cloud-actions" },
           hasKey ? button("過去の世代を確認", () => run(loadHistory)) : null
@@ -2065,27 +2092,16 @@
           h("strong", null, "復元できる過去の世代（Supabase: 毎時48＋日次14／Cloudflare: 毎時48＋日次30）"),
           view.history.map((item) => h("div", { className: "lbt-cloud-history-row", key: item.revision },
             h("span", null, "世代 " + item.revision + "・" + new Date(item.saved_at).toLocaleString()),
-            button("この世代を復元", () => run(() => restoreRevision(item.revision)))
+            button("この端末に取り込む", () => run(() => restoreRevision(item.revision)), "is-primary"),
+            button("共有データ全体を戻す", () => run(() => restoreCloudRevision(item.revision)), "is-danger")
           ))
         ) : null
       ) : (hasKey && view.localMeaningful && !comparison) ? button("この端末のデータを初回保存", () => run(() => backupLocalToCloud({ force: false })), "is-primary") : null,
-      h("input", {
-        ref: fileInput,
-        type: "file",
-        accept: "application/json,.json",
-        hidden: true,
-        onChange: (event) => {
-          const file = event.target.files?.[0];
-          event.target.value = "";
-          if (file) run(() => restoreFromFile(file));
-        }
-      }),
       h("div", { className: "lbt-cloud-actions" },
-        button("JSONファイルから復元", () => fileInput.current?.click()),
         hasKey ? button("この端末の自動同期を停止", () => run(disableOnline), "is-danger") : null,
         hasKey ? button("この端末から復旧キーを削除", () => run(removeLocalRecoveryKey), "is-danger") : null
       ),
-      h("p", { className: "lbt-cloud-footnote" }, "復旧キー自体は保存せずハッシュのみを保持します。クラウドへ保存されるJSON本体は、復旧キーから導出した鍵でアプリ独自の暗号化（AES-256-GCM）を行い、平文は送信しません。暗号化に対応しない環境では平文で送ります。復旧キーはデータ更新・同期・世代変更・保存先切替で変化しません。LBT内に再発行操作はありません。復旧キーを公開チャンネルへ貼らず、別の安全な場所にもJSONバックアップを保管してください。")
+      h("p", { className: "lbt-cloud-footnote" }, "復旧キー自体は保存せずハッシュのみを保持します。クラウドへ保存されるJSON本体は対応環境でAES-256-GCM暗号化します。復旧キーは更新・同期・世代変更で変化しません。公開チャンネルへ貼らず、別の安全な場所にもJSONバックアップを保管してください。")
       )
     );
   }
