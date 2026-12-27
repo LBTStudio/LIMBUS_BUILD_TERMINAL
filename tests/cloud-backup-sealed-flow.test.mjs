@@ -105,3 +105,32 @@ test("鍵なしでは封緘行を復元できない（fail-closed）", async () 
   const state = JSON.parse(storage.get("lbt_v46_state") || "{}");
   assert.equal(state.charName, "鍵なし実験", "端末データは無傷");
 });
+
+
+test("不完全なアカウント索引から復旧キー保管庫を作成しない", async () => {
+  const { api, storage, sentBodies, serverVault } = loadModule();
+  storage.set("lbt_accounts_index", JSON.stringify({
+    version: 1,
+    accounts: [{ id: "acc-without-body", name: "本体欠落" }]
+  }));
+  await assert.rejects(
+    () => api.createRecoveryKey(),
+    /アカウント一覧と各アカウントの保存データが揃っていない/
+  );
+  assert.equal(serverVault.revision, 0, "不完全なスナップショットをオンラインへ送らない");
+  assert.equal(sentBodies.filter((item) => item.action === "create_recovery").length, 0);
+});
+
+test("不完全な端末データで既存クラウド保管庫を手動更新しない", async () => {
+  const { api, storage, sentBodies, serverVault } = loadModule();
+  storage.set("lbt_accounts_index", JSON.stringify({
+    version: 1,
+    accounts: [{ id: "acc-without-body", name: "本体欠落" }]
+  }));
+  await assert.rejects(
+    () => api.backupLocalToCloud({ recoveryKey: KEY, force: true }),
+    /アカウント一覧と各アカウントの保存データが揃っていない/
+  );
+  assert.equal(serverVault.revision, 0, "不完全なスナップショットを上書きしない");
+  assert.equal(sentBodies.filter((item) => item.action === "backup").length, 0);
+});

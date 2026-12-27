@@ -30,6 +30,18 @@ test("復旧キーは任意で、初期化・ローカル保存だけではア�
   assert.match(client, /復旧キーを発行し、この端末の全アカウントデータをオンラインへ初回保存します/);
 });
 
+test("保存済み復旧キーは保全パネルから任意に表示・コピーできる", () => {
+  const start = client.indexOf("function CloudBackupPanel");
+  const end = client.indexOf("window.LBTCloudBackup =", start);
+  const panel = client.slice(start, end);
+  assert.match(panel, /const \[showRecoveryKey, setShowRecoveryKey\] = React\.useState\(false\)/, "初期状態は非表示");
+  assert.match(panel, /button\(showRecoveryKey \? "復旧キーを隠す" : "復旧キーを表示"/);
+  assert.match(panel, /button\("復旧キーをコピー", \(\) => run\(copyRecoveryKey\)\)/);
+  assert.match(panel, /navigator\.clipboard\?\.writeText/);
+  assert.match(panel, /className: "lbt-cloud-key-value"/);
+  assert.match(panel, /currentRecoveryKey \|\| "この端末に復旧キーが保存されていません"/);
+});
+
 test("別キーでの照合・復元は保存済みキーの置き換え前に確認する", () => {
   assert.match(client, /function confirmRecoveryKeyReplacement\(newKey\)/);
   assert.match(client, /const restored = await restorePayload\(remote\.payload, Number\(remote\.revision\), key\)/, "restoreWithKey は共通復元処理へキーを渡す");
@@ -316,12 +328,22 @@ test("クラウド復元後にアカウントの起動世代を再取得する",
 });
 
 
-test("正規化失敗で保存停止中のデータは、JSONが読めてもクラウド送信しない", () => {
+test("不完全な端末データは初回保全・手動更新・自動同期の全経路でアップロードしない", () => {
   assert.match(client, /if \(window\.__LBT_SAVE_BLOCKED__\) return false/);
-  assert.match(client, /hasCompleteMeaningfulAccountData\(payload\)/);
-  assert.match(client, /function syncAutomatically\(\)[\s\S]*?hasCompleteMeaningfulAccountData/);
-  assert.match(client, /async function createRecoveryKey\(\)[\s\S]*?hasCompleteMeaningfulAccountData/);
+  const createStart = client.indexOf("async function createRecoveryKey()");
+  const createEnd = client.indexOf("async function restoreWithKey", createStart);
+  const createBlock = client.slice(createStart, createEnd);
+  assert.match(createBlock, /hasCompleteMeaningfulAccountData\(payload\)/, "初回キー発行の直前に完全性を検証する");
+  const backupStart = client.indexOf("async function backupLocalToCloud(options = {})");
+  const backupEnd = client.indexOf("function downloadRecoveryKeyFile", backupStart);
+  const backupBlock = client.slice(backupStart, backupEnd);
+  assert.match(backupBlock, /hasCompleteMeaningfulAccountData\(payload\)/, "手動のクラウド更新も完全性を検証する");
+  const automaticStart = client.indexOf("async function syncAutomatically()");
+  const automaticEnd = client.indexOf("function scheduleSync", automaticStart);
+  const automaticBlock = client.slice(automaticStart, automaticEnd);
+  assert.match(automaticBlock, /hasCompleteMeaningfulAccountData\(payload\)/, "自動同期も完全性を検証する");
 });
+
 
 test("復元前の同一アカウント退避は、一覧で日時順に認識できるキー形式を使う", () => {
   assert.match(client, /\.backup\.\$\{Date\.now\(\)\}\.restore\./);
