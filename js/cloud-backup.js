@@ -676,7 +676,11 @@
         };
         const localRow = key.startsWith("lbt_account_") && !key.startsWith("lbt_account_trash")
           ? localRows.find((row) => key === "lbt_account_" + row.id) : null;
-        const accountId = localRow?.id || "";
+        const baseRow = key.startsWith("lbt_account_") && !key.startsWith("lbt_account_trash")
+          ? accountRowsFromSnapshot(baseSnapshot).find((row) => key === "lbt_account_" + row.id) : null;
+        const remoteRow = key.startsWith("lbt_account_") && !key.startsWith("lbt_account_trash")
+          ? remoteRows.find((row) => key === "lbt_account_" + row.id) : null;
+        const accountId = localRow?.id || baseRow?.id || remoteRow?.id || "";
         const value = mergeDiffNode(
           parse(baseEntries), parse(localEntries), parse(remoteEntries),
           { storageKey: key, accountId, label: accountId ? accountName(accountId) : key },
@@ -686,6 +690,39 @@
         );
         if (value.present) merged.set(key, typeof value.value === "string" ? value.value : JSON.stringify(value.value));
       }
+      const baseAccountIds = new Set(accountRowsFromSnapshot(baseSnapshot).map((row) => row.id));
+      let mergedIndexRows = [];
+      try {
+        const parsedIndex = JSON.parse(merged.get("lbt_accounts_index") || "null");
+        mergedIndexRows = Array.isArray(parsedIndex?.accounts) ? parsedIndex.accounts
+          : Array.isArray(parsedIndex) ? parsedIndex : [];
+      } catch (_) {}
+      const finalAccountIds = new Set(mergedIndexRows.map((row) => String(row?.id || "")).filter(Boolean));
+      const removedAccountIds = [...baseAccountIds].filter((id) => !finalAccountIds.has(id));
+
+      /* An account deletion is represented by the index row. Once the user (or
+         both sides) have selected deletion, do not leave a body-only orphan. */
+      for (const id of removedAccountIds) {
+        merged.delete("lbt_account_" + id);
+        merged.delete("lbt_epoch_account_" + id);
+        const rawIcons = merged.get("lbt_accounts_icons");
+        if (rawIcons) {
+          try {
+            const icons = JSON.parse(rawIcons);
+            if (icons && typeof icons === "object" && !Array.isArray(icons)) {
+              delete icons[id];
+              if (Object.keys(icons).length) merged.set("lbt_accounts_icons", JSON.stringify(icons));
+              else merged.delete("lbt_accounts_icons");
+            }
+          } catch (_) {
+            return { snapshot: null, conflicts, invalid: true };
+          }
+        }
+      }
+      const filteredConflicts = conflicts.filter((item) => {
+        if (!item.accountId || !removedAccountIds.includes(item.accountId)) return true;
+        return item.storageKey !== "lbt_account_" + item.accountId;
+      });
       const snapshot = {
         format: "lbt-account-backup",
         version: 1,
@@ -693,8 +730,8 @@
         entries: [...merged.entries()].map(([key, value]) => ({ key, value })).sort((a, b) => a.key.localeCompare(b.key))
       };
       const valid = validateSnapshot(snapshot);
-      if (!hasCompleteMeaningfulAccountData(valid)) return { snapshot: null, conflicts, invalid: true };
-      return { snapshot: valid, conflicts, invalid: false };
+      if (!hasCompleteMeaningfulAccountData(valid)) return { snapshot: null, conflicts: filteredConflicts, invalid: true, removedAccountIds };
+      return { snapshot: valid, conflicts: filteredConflicts, invalid: false, removedAccountIds };
     } catch (_) {
       return null;
     }
