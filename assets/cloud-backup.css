@@ -244,3 +244,33 @@
 @media (max-width: 560px) {
   .lbt-cloud-compare-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+
+.lbt-cloud-key-access {
+  display: grid;
+  gap: var(--s-2);
+  padding: var(--s-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-0);
+}
+.lbt-cloud-key-value {
+  display: block;
+  min-width: 0;
+  padding: var(--s-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface-1);
+  color: var(--tx-1);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: var(--fs-12);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.lbt-cloud-key-note {
+  margin: 0;
+  color: var(--tx-mute);
+  font-size: var(--fs-11);
+  line-height: 1.6;
+}
