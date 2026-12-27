@@ -2266,7 +2266,7 @@
         h("span", { className: "lbt-cloud-chevron", "aria-hidden": "true" }, "⌄")
       ),
       h("div", { className: "lbt-cloud-content" },
-      h("p", { className: "lbt-cloud-description" }, "編集内容はこの端末へ自動保存されます。オンライン保全を設定すると、他端末との引継ぎと定期バックアップを利用できます。"),
+      h("p", { className: "lbt-cloud-description" }, "編集内容はこの端末へ自動保存されます。オンライン保全は1時間ごとに最新の変更をまとめて保存し、他端末との引継ぎにも使えます。"),
       h("p", { className: "lbt-cloud-message", role: "status", "aria-live": "polite" }, view.message),
       h("section", { className: "lbt-cloud-section", "aria-label": "この端末を引継ぎ元にする" },
         h("h3", null, "この端末を引継ぎ元にする"),
@@ -2427,7 +2427,7 @@
         hasKey ? button("この端末の自動同期を停止", () => run(disableOnline), "is-danger") : null,
         hasKey ? button("この端末から復旧キーを削除", () => run(removeLocalRecoveryKey), "is-danger") : null
       ),
-      h("p", { className: "lbt-cloud-footnote" }, "復旧キー自体は保存せずハッシュのみを保持します。クラウドへ保存されるJSON本体は対応環境でAES-256-GCM暗号化します。復旧キーは更新・同期・世代変更で変化しません。公開チャンネルへ貼らず、別の安全な場所にもJSONバックアップを保管してください。")
+      h("p", { className: "lbt-cloud-footnote" }, "復旧キー自体は保存せずハッシュのみを保持します。クラウドへ保存されるJSON本体は、復旧キーから導出した鍵でアプリ独自の暗号化（AES-256-GCM）を行い、平文は送信しません。暗号化に対応しない環境では平文で送ります。復旧キーはデータ更新・同期・世代変更・保存先切替で変化しません。LBT内に再発行操作はありません。公開チャンネルへ貼らず、別の安全な場所にもJSONバックアップを保管してください。")
       )
       )
     );
