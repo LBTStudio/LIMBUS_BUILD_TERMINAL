@@ -1820,6 +1820,7 @@
     }
     const local = collectLocalSnapshot({ enforceCloudLimit: false });
     const localHash = await hashSnapshot(local);
+    const syncWasEnabled = readStorage(ENABLED_KEY) === "1";
     if (hasMeaningfulLocalData(local)
       && !confirm("選択した過去世代をこの端末だけに取り込みます。クラウドの最新世代と他端末のデータは変更しません。現在の端末データはJSONファイルにも退避します。続けますか？")) return false;
     if (hasMeaningfulLocalData(local)) downloadSnapshot(local, "before-local-history-restore");
@@ -1827,7 +1828,7 @@
       throw new Error("確認中にこの端末のデータが変更されたため、取り込みを中止しました。");
     }
     writeStorage(LOCAL_HISTORY_RESTORE_PENDING_KEY, "1");
-    applySnapshot(selected.payload, { enableSync: true, enforceCloudLimit: false });
+    applySnapshot(selected.payload, { enableSync: syncWasEnabled, enforceCloudLimit: false });
     emit({
       localHistoryRestorePending: true,
       remoteExists: true,
@@ -1848,6 +1849,7 @@
     )) return false;
     removeStorage(LOCAL_HISTORY_RESTORE_PENDING_KEY);
     writeStorage(LAST_SYNC_CHECK_KEY, String(Date.now() - SYNC_INTERVAL_MS));
+    setEnabled(true);
     emit({ localHistoryRestorePending: false, label: "復元内容を共有する準備ができました", message: "端末と共有データを比較しています。" });
     await syncAutomatically();
     return true;
