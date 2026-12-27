@@ -321,7 +321,10 @@ test("空のローカルデータまたは同期基準のない差分では自�
   assert.match(client, /const baselineTrusted = readStorage\(BASELINE_KIND_KEY\) === "plaintext-v1"[\s\S]*?const same = Boolean\(baselineTrusted && baselineHash === localHash[\s\S]*?known === Number\(current\.revision\)\)/);
   assert.ok(client.includes("if (!baselineTrusted || !known || known !== Number(current.revision)) {"), "同期基準が無い・古い場合は専用の再照合経路へ入る");
   assert.ok(client.includes("const latest = await getRemote({ recoveryKey: key });"), "旧同期基準の保管庫を復号してから実際のデータを比較する");
-  assert.match(client, /const merged = mergeUnambiguousSnapshots\(payload, latest\.payload[\s\S]*?const actualDivergence = baselineTrusted && baselineHash !== localHash/);
+  assert.match(client, /threeWay = mergeThreeWaySnapshots\(base\.payload, payload, latest\.payload\)/, "共通世代・端末・クラウドで三者比較する");
+  assert.match(client, /const merged = threeWay\?\.snapshot \|\| mergeUnambiguousSnapshots\(payload, latest\.payload/);
+  assert.match(client, /pendingMerge = \{[\s\S]*?conflicts: threeWay\.conflicts/);
+  assert.match(client, /const actualDivergence = baselineTrusted && baselineHash !== localHash/);
   assert.ok(client.includes("自動統合はせず、保全パネルで差分を確認してください"), "同一IDの実競合は自動統合せず手動確認へ送る");
 });
 
@@ -368,7 +371,7 @@ test("自動保全は毎時実行し、履歴は復旧キー単位の容量予�
   assert.ok(client.includes("const HISTORY_LIMIT = 78;"));
   assert.ok(client.includes("const SYNC_RETRY_MS = 15 * 60 * 1000;"));
   assert.ok(client.includes("15分後に再試行します"));
-  assert.ok(client.includes("オンライン保全は1時間ごとにまとめて行います"));
+  assert.ok(client.includes("オンライン保全は1時間ごとに最新の変更をまとめて保存し"));
   assert.ok(client.includes("履歴容量は復旧キーごとに分離し"));
   assert.ok(client.includes("Supabaseの容量上限を超える場合はD1へ自動退避します"));
   assert.ok(client.includes("const VERIFY_INTERVAL_MS = 30 * 24 * 60 * 60 * 1000;"));
@@ -475,7 +478,7 @@ test("過去世代の端末復元は読取専用で、共有クラウド全体�
   const sharedRestore = client.slice(sharedRestoreStart, sharedRestoreEnd);
   assert.match(client, /action: "get_revision"/);
   assert.match(localRestore, /getHistoricalSnapshot/);
-  assert.match(localRestore, /クラウドの最新世代は変更しません/);
+  assert.match(localRestore, /この端末だけに取り込みました/);
   assert.doesNotMatch(localRestore, /action: "restore_revision"/);
   assert.match(sharedRestore, /action: "restore_revision"/);
   assert.match(sharedRestore, /expectedRevision: Number\(currentHead\.revision\)/);
