@@ -270,6 +270,14 @@ test("アカウント削除は確認対象になり、選択後は対象だけ�
   assert.ok(preview.conflicts.some((item) =>
     item.storageKey === "lbt_accounts_index" && item.accountId === "account-a"
   ), "削除対象のアカウント行を確認対象にする");
+  const keepChoices = Object.fromEntries(preview.conflicts.map((item) => [item.id, "local"]));
+  const kept = mergeThreeWaySnapshots(base, local, remote, keepChoices);
+  assert.ok(kept?.snapshot && !kept.invalid, "削除を拒否した場合も完全なアカウントを保持する");
+  assert.equal(kept.conflicts.length, 0);
+  assert.deepEqual(JSON.parse(kept.snapshot.entries.find((e) => e.key === "lbt_accounts_index").value).accounts.map((row) => row.id).sort(), ["account-a", "account-b"]);
+  assert.ok(kept.snapshot.entries.some((entry) => entry.key === "lbt_account_account-a"
+    && JSON.parse(entry.value).charName === "削除候補"), "削除対象の本体も保持する");
+
   const choices = Object.fromEntries(preview.conflicts.map((item) => [item.id, "remote"]));
   const resolved = mergeThreeWaySnapshots(base, local, remote, choices);
   assert.ok(resolved?.snapshot);
