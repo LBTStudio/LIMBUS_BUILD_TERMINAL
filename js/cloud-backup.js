@@ -524,26 +524,6 @@
   function mergeDiffNode(base, local, remote, context, path, choices, conflicts) {
     if (sameDiffState(local, remote)) return local;
 
-    /* A one-sided deletion is never silently accepted. It can remove an entire
-       account and must be explicitly confirmed, even if the other side is unchanged. */
-    if (base.present && local.present !== remote.present) {
-      const id = context.storageKey + "::" + JSON.stringify(path);
-      const choice = choices && choices[id];
-      if (choice === "local") return local;
-      if (choice === "remote") return remote;
-      conflicts.push({
-        id,
-        storageKey: context.storageKey,
-        accountId: context.accountId || "",
-        path: [...path],
-        label: context.label || context.storageKey,
-        basePreview: diffPreview(base),
-        localPreview: diffPreview(local),
-        remotePreview: diffPreview(remote)
-      });
-      return local.present ? local : remote;
-    }
-
     if (sameDiffState(local, base)) return remote;
     if (sameDiffState(remote, base)) return local;
 
@@ -642,24 +622,46 @@
       const baseRow = baseRows.get(id);
       const localRow = localRows.get(id);
       const remoteRow = remoteRows.get(id);
-      const row = mergeDiffNode(
-        diffState(Boolean(baseRow), baseRow),
-        diffState(Boolean(localRow), localRow),
-        diffState(Boolean(remoteRow), remoteRow),
-        {
-          storageKey: "lbt_accounts_index",
-          accountId: id,
-          label: "アカウント情報: " + String(
-            localRows.find((row) => row.id === id)?.name
-              || remoteRows.find((row) => row.id === id)?.name
-              || baseRows.find((row) => row.id === id)?.name
-              || id
-          )
-        },
-        ["accounts", id],
-        choices,
-        conflicts
-      );
+      const rowContext = {
+        storageKey: "lbt_accounts_index",
+        accountId: id,
+        label: "アカウント情報: " + String(
+          localRows.find((row) => row.id === id)?.name
+            || remoteRows.find((row) => row.id === id)?.name
+            || baseRows.find((row) => row.id === id)?.name
+            || id
+        )
+      };
+      let row;
+      if (baseRow && Boolean(localRow) !== Boolean(remoteRow)) {
+        const conflictId = "lbt_accounts_index::" + JSON.stringify(["accounts", id]);
+        const selected = choices && choices[conflictId];
+        if (selected === "local") row = diffState(Boolean(localRow), localRow);
+        else if (selected === "remote") row = diffState(Boolean(remoteRow), remoteRow);
+        else {
+          conflicts.push({
+            id: conflictId,
+            storageKey: "lbt_accounts_index",
+            accountId: id,
+            path: ["accounts", id],
+            label: rowContext.label,
+            basePreview: diffPreview(diffState(true, baseRow)),
+            localPreview: diffPreview(diffState(Boolean(localRow), localRow)),
+            remotePreview: diffPreview(diffState(Boolean(remoteRow), remoteRow))
+          });
+          row = diffState(Boolean(localRow), localRow);
+        }
+      } else {
+        row = mergeDiffNode(
+          diffState(Boolean(baseRow), baseRow),
+          diffState(Boolean(localRow), localRow),
+          diffState(Boolean(remoteRow), remoteRow),
+          rowContext,
+          ["accounts", id],
+          choices,
+          conflicts
+        );
+      }
       if (row.present) accounts.push(row.value);
     }
     if (local.arrayForm && remote.arrayForm && (!base || base.arrayForm)) return accounts;
