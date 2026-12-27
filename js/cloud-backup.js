@@ -2237,13 +2237,16 @@
           }
           const localStillCurrent = await hashSnapshot(collectLocalSnapshot({ enforceCloudLimit: false })) === localHash;
           if (!localStillCurrent) {
-            writeSyncBaseline(mergedHash, savedRevision);
+            /* Keep the pre-merge baseline. The next run must three-way merge
+               the extra local edits against the just-written cloud generation. */
+            writeStorage(LAST_SYNC_CHECK_KEY, String(Date.now() - SYNC_INTERVAL_MS + SYNC_RETRY_MS));
+            retryAfterFailure = true;
             emit({
               conflict: false,
               remoteExists: true,
               revision: savedRevision,
               label: "クラウド統合済み・端末に追加編集あり",
-              message: "安全な差分をクラウドへ統合しました。処理中にこの端末へ追加編集が発生したため、その編集は保持して次回の同期対象にしています。"
+              message: "安全な差分をクラウドへ統合しました。処理中にこの端末へ追加編集が発生したため、その編集は保持し、前回の共通基準を維持して15分後に再比較します。"
             });
             return;
           }
@@ -2666,6 +2669,26 @@
       )) return false;
       downloadSnapshot(localNow, "before-account-sync-delete");
     }
+
+    /* Re-check both sides after any confirmation dialog and immediately before
+       writing. A stale comparison must never publish an older selection. */
+    const localBeforeWrite = collectLocalSnapshot({ enforceCloudLimit: false });
+    if (await hashSnapshot(localBeforeWrite) !== pending.localHash) {
+      pendingMerge = null;
+      emit({ mergeReview: null, conflict: true, label: "端末データが更新されました", message: "確認中に端末データが変更されたため、古い比較結果を破棄しました。再比較します。" });
+      scheduleSync({ immediate: true });
+      throw new Error("差分の確認後に端末データが変更されています。再照合してください。");
+    }
+    const remoteBeforeWrite = await getRemote({ recoveryKey: pending.key });
+    const remoteBeforeWriteHash = remoteBeforeWrite.found && remoteBeforeWrite.payload
+      ? await hashSnapshot(remoteBeforeWrite.payload) : "";
+    if (!remoteBeforeWrite.found || Number(remoteBeforeWrite.revision) !== pending.revision
+      || remoteBeforeWriteHash !== pending.remoteHash) {
+      pendingMerge = null;
+      emit({ mergeReview: null, conflict: true, label: "クラウドが更新されました", message: "確認中にクラウドが更新されたため、古い比較結果を破棄しました。再比較します。" });
+      scheduleSync({ immediate: true });
+      throw new Error("差分の確認後にクラウド側が更新されています。再照合してください。");
+    }
     const mergedHash = await hashSnapshot(merged.snapshot);
     let revision = Number(currentRemote.revision);
     let result = null;
@@ -2684,7 +2707,24 @@
       revision = Number(result.revision);
     }
     const localAfterSave = collectLocalSnapshot({ enforceCloudLimit: false });
-    if (await hashSnapshot(localAfterSave) === pending.localHash && mergedHash !== pending.localHash) {
+    const localStillAtComparedVersion = await hashSnapshot(localAfterSave) === pending.localHash;
+    if (!localStillAtComparedVersion) {
+      /* The cloud write succeeded, but newer local edits arrived while it was in
+         flight. Do not advance the checkpoint: the next run needs the old base. */
+      pendingMerge = null;
+      writeStorage(LAST_SYNC_CHECK_KEY, String(Date.now() - SYNC_INTERVAL_MS));
+      emit({
+        mergeReview: null,
+        conflict: false,
+        remoteExists: true,
+        revision,
+        label: "共有データを更新・端末の追加編集あり",
+        message: "選択した差分は共有データへ保存しました。処理中にこの端末へ追加編集が発生したため、端末の内容はそのまま保持し、前回の共通基準からすぐに再比較します。"
+      });
+      scheduleSync({ immediate: true });
+      return true;
+    }
+    if (mergedHash !== pending.localHash) {
       applySnapshot(merged.snapshot, {
         enableSync: true,
         revision,
