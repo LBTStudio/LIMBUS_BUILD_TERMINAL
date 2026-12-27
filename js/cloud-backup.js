@@ -2593,8 +2593,8 @@
         accountRowsFromSnapshot(baseResult.payload).find((row) => row.id === id)?.name || id
       );
       if (!confirm(
-        "次のアカウントを共有データから削除します: " + names.join("、") + "\\n\\n" +
-        "削除前のこの端末の全アカウントデータをJSONへ退避します。削除を選択すると、共有先とこの端末のアカウント一覧から対象が外れます。\\n\\n続けますか？"
+        "次のアカウントを共有データから削除します: " + names.join("、") + "\n\n" +
+        "削除前のこの端末の全アカウントデータをJSONへ退避します。削除を選択すると、共有先とこの端末のアカウント一覧から対象が外れます。\n\n続けますか？"
       )) return false;
       downloadSnapshot(localNow, "before-account-sync-delete");
     }
