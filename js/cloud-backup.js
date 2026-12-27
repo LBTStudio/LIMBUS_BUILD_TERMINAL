@@ -1285,6 +1285,9 @@
   }
   async function backupLocalToCloud(options = {}) {
     const payload = collectLocalSnapshot();
+    if (!hasCompleteMeaningfulAccountData(payload)) {
+      throw new Error("アカウント一覧と各アカウントの保存データが揃っていないか、保存処理が停止中のため、オンライン保全を中止しました。JSONバックアップで退避し、アカウントの状態を確認してください。");
+    }
     const localHash = await hashSnapshot(payload);
     const key = validRecoveryKey(options.recoveryKey || readRecoveryKey());
     if (options.comparedLocalHash && options.comparedLocalHash !== localHash) {
@@ -1414,6 +1417,9 @@
       throw new Error("この端末には復旧キーが保存されていますが、形式が不正なため読み取れません。復旧キーのファイルから正しいキーを入力して照合するか、設定からキーを削除してから再発行してください。");
     }
     const payload = collectLocalSnapshot();
+    if (!hasCompleteMeaningfulAccountData(payload)) {
+      throw new Error("アカウント一覧と各アカウントの保存データが揃っていないか、保存処理が停止中のため、オンライン保全を中止しました。JSONバックアップで退避し、アカウントの状態を確認してください。");
+    }
     const localHash = await hashSnapshot(payload);
     if (!confirm("復旧キーを発行し、この端末の全アカウントデータをオンラインへ初回保存します。復旧キーのファイルは別の安全な場所に保管してください。データ更新でキーは変わりませんが、キーを紛失すると復元できません。続けますか？")) return false;
     const key = "LBT1-" + randomToken(32);
@@ -1802,6 +1808,7 @@
   function CloudBackupPanel({ compact = false } = {}) {
     const [view, setView] = React.useState(getStatus());
     const [recoveryDraft, setRecoveryDraft] = React.useState("");
+    const [showRecoveryKey, setShowRecoveryKey] = React.useState(false);
     const fileInput = React.useRef(null);
     React.useEffect(() => {
       const onStatus = (event) => setView({ ...event.detail });
@@ -1822,7 +1829,27 @@
       onClick,
     }, label);
     const hasKey = Boolean(view.hasRecoveryKey);
+    const currentRecoveryKey = hasKey ? readRecoveryKey() : null;
     const comparison = view.comparison;
+    const copyRecoveryKey = async () => {
+      const key = readRecoveryKey();
+      if (!key) throw new Error("この端末には復旧キーが保存されていません。保管している復旧キーのファイルから入力してください。");
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(key);
+      } else {
+        const field = document.createElement("textarea");
+        field.value = key;
+        field.setAttribute("readonly", "readonly");
+        field.style.position = "fixed";
+        field.style.opacity = "0";
+        document.body.appendChild(field);
+        field.select();
+        const copied = Boolean(document.execCommand?.("copy"));
+        field.remove();
+        if (!copied) throw new Error("このブラウザーでは自動コピーできません。表示した復旧キーを選択してコピーしてください。");
+      }
+      emit({ message: "復旧キーをコピーしました。共有先や公開チャンネルへ貼り付けないよう注意してください。" });
+    };
     const comparisonTime = (value) => {
       const date = new Date(value || "");
       return Number.isNaN(date.getTime()) ? "不明" : date.toLocaleString();
@@ -1841,6 +1868,19 @@
       !hasKey ? h(React.Fragment, null,
         h("p", { className: "lbt-cloud-provider-note" }, "まだ復旧キーがない場合は発行してください。すでにキーを持っている場合は、下の入力欄から復元できます。")
       ) : h("p", { className: "lbt-cloud-account" }, "復旧キーはこの端末に保存されています。バックアップ内容や更新回数が変わっても、同じキーで最新データを取得できます。"),
+      hasKey ? h("section", { className: "lbt-cloud-key-access", "aria-label": "保存済み復旧キー" },
+        h("div", { className: "lbt-cloud-actions" },
+          button(showRecoveryKey ? "復旧キーを隠す" : "復旧キーを表示",
+            () => setShowRecoveryKey((visible) => !visible)),
+          button("復旧キーをコピー", () => run(copyRecoveryKey))
+        ),
+        showRecoveryKey ? h("code", { className: "lbt-cloud-key-value" },
+          currentRecoveryKey || "この端末に復旧キーが保存されていません"
+        ) : null,
+        h("p", { className: "lbt-cloud-key-note" },
+          "この端末に保存された復旧キーを表示・コピーします。表示したキーは他人に知られると保全データへアクセスされるため、画面共有や公開チャンネルへの貼り付けに注意してください。"
+        )
+      ) : null,
       h("div", { className: "lbt-cloud-actions" },
         !hasKey && !comparison ? button("復旧キーを発行して保全", () => run(createRecoveryKey), "is-primary") : null,
         button("全アカウントをJSON保存", () => run(async () => exportLocalBackup()))
