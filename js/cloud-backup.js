@@ -703,7 +703,9 @@
           ? baseRows.find((row) => key === "lbt_account_" + row.id) : null;
         const remoteRow = key.startsWith("lbt_account_") && !key.startsWith("lbt_account_trash")
           ? remoteRows.find((row) => key === "lbt_account_" + row.id) : null;
-        const accountId = localRow?.id || baseRow?.id || remoteRow?.id || "";
+        const epochAccountId = key.startsWith("lbt_epoch_account_")
+          ? key.slice("lbt_epoch_account_".length) : "";
+        const accountId = localRow?.id || baseRow?.id || remoteRow?.id || epochAccountId;
         const value = mergeDiffNode(
           parse(baseEntries), parse(localEntries), parse(remoteEntries),
           { storageKey: key, accountId, label: accountId ? accountName(accountId) : key },
@@ -744,7 +746,11 @@
       }
       const filteredConflicts = conflicts.filter((item) => {
         if (!item.accountId || !removedAccountIds.includes(item.accountId)) return true;
-        return item.storageKey !== "lbt_account_" + item.accountId;
+        if (item.storageKey === "lbt_account_" + item.accountId
+          || item.storageKey === "lbt_epoch_account_" + item.accountId) return false;
+        if (item.storageKey === "lbt_accounts_icons"
+          && item.path?.length === 1 && item.path[0] === item.accountId) return false;
+        return true;
       });
       const snapshot = {
         format: "lbt-account-backup",
