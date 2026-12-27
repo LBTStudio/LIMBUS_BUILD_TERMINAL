@@ -15,6 +15,7 @@
   const LAST_SYNC_CHECK_KEY = "lbt_cloud_last_sync_check_at_v1";
   const LAST_VERIFIED_AT_KEY = "lbt_cloud_last_verified_at_v1";
   const LAST_VERIFIED_KEY_HASH_KEY = "lbt_cloud_last_verified_key_hash_v1";
+  const LOCAL_HISTORY_RESTORE_PENDING_KEY = "lbt_cloud_local_history_restore_pending_v1";
   const VERIFY_INTERVAL_MS = 30 * 24 * 60 * 60 * 1000;
   const SYNC_INTERVAL_MS = 60 * 60 * 1000;
   const SYNC_RETRY_MS = 15 * 60 * 1000;
@@ -44,17 +45,19 @@
     syncEnabled: false,
     localMeaningful: false,
     comparison: null,
-    mergeReview: null
+    mergeReview: null,
+    localHistoryRestorePending: false
   };
 
   function emit(patch = {}) {
     state = { ...state, ...patch };
     state.hasRecoveryKey = Boolean(readRecoveryKey());
     state.syncEnabled = readStorage(ENABLED_KEY) === "1";
+    state.localHistoryRestorePending = readStorage(LOCAL_HISTORY_RESTORE_PENDING_KEY) === "1";
     state.localMeaningful = hasMeaningfulLocalData();
     try { window.dispatchEvent(new CustomEvent("lbt:cloud-backup-status", { detail: { ...state } })); } catch (_) {}
   }
-  function getStatus() { return { ...state, hasRecoveryKey: Boolean(readRecoveryKey()), syncEnabled: readStorage(ENABLED_KEY) === "1", localMeaningful: hasMeaningfulLocalData() }; }
+  function getStatus() { return { ...state, hasRecoveryKey: Boolean(readRecoveryKey()), syncEnabled: readStorage(ENABLED_KEY) === "1", localHistoryRestorePending: readStorage(LOCAL_HISTORY_RESTORE_PENDING_KEY) === "1", localMeaningful: hasMeaningfulLocalData() }; }
   function readStorage(key) { try { return localStorage.getItem(key); } catch (_) { return null; } }
   function writeStorage(key, value) { try { localStorage.setItem(key, value); return true; } catch (_) { return false; } }
   function removeStorage(key) { try { localStorage.removeItem(key); } catch (_) {} }
@@ -1730,6 +1733,7 @@
       }
     }
     if (hasLocal) downloadSnapshot(local, "before-cloud-restore");
+    removeStorage(LOCAL_HISTORY_RESTORE_PENDING_KEY);
     applySnapshot(valid, { revision, enableSync: true });
     const recoveryKeySaved = recoveryKey ? rememberRecoveryKey(recoveryKey) : true;
     writeSyncBaseline(await hashSnapshot(valid), revision);
@@ -1765,6 +1769,7 @@
     removeStorage(LAST_SYNC_CHECK_KEY);
     removeStorage(LAST_VERIFIED_AT_KEY);
     removeStorage(LAST_VERIFIED_KEY_HASH_KEY);
+    removeStorage(LOCAL_HISTORY_RESTORE_PENDING_KEY);
     pendingComparison = null;
     emit({ mode: "local", label: "JSONから復元しました", message: "ローカルJSONから復元しました。オンラインへは送信していません。", remoteExists: false, revision: 0, conflict: false, comparison: null });
     announceRestored();
@@ -1821,15 +1826,30 @@
     if (await hashSnapshot(collectLocalSnapshot({ enforceCloudLimit: false })) !== localHash) {
       throw new Error("確認中にこの端末のデータが変更されたため、取り込みを中止しました。");
     }
+    writeStorage(LOCAL_HISTORY_RESTORE_PENDING_KEY, "1");
     applySnapshot(selected.payload, { enableSync: true, enforceCloudLimit: false });
     emit({
+      localHistoryRestorePending: true,
       remoteExists: true,
       revision: Number(latestHead.revision),
       conflict: false,
       label: "過去世代をこの端末へ取り込みました",
-      message: "世代 " + selected.revision + " の内容をこの端末に取り込みました。クラウドの最新世代は変更していません。今後この端末で行う編集は通常の同期対象です。"
+      message: "世代 " + selected.revision + " の内容をこの端末だけに取り込みました。共有データへの自動反映は一時停止中です。共有する場合は「この端末の復元内容を共有」を選択してください。"
     });
     announceRestored();
+    return true;
+  }
+
+  async function publishLocalHistoryRestore() {
+    if (readStorage(LOCAL_HISTORY_RESTORE_PENDING_KEY) !== "1") return false;
+    if (!confirm(
+      "この端末に取り込んだ過去世代の内容を共有データへ反映します。\n\n" +
+      "他端末にも変更が伝わります。最新の共有内容と比較し、安全に統合できない項目があれば選択を求めます。\n\n続けますか？"
+    )) return false;
+    removeStorage(LOCAL_HISTORY_RESTORE_PENDING_KEY);
+    writeStorage(LAST_SYNC_CHECK_KEY, String(Date.now() - SYNC_INTERVAL_MS));
+    emit({ localHistoryRestorePending: false, label: "復元内容を共有する準備ができました", message: "端末と共有データを比較しています。" });
+    await syncAutomatically();
     return true;
   }
 
@@ -1870,6 +1890,7 @@
       });
       return false;
     }
+    removeStorage(LOCAL_HISTORY_RESTORE_PENDING_KEY);
     applySnapshot(opened, { revision: Number(result.revision), enableSync: true, enforceCloudLimit: false });
     writeSyncBaseline(restoredHash, Number(result.revision));
     setEnabled(true);
@@ -1895,6 +1916,14 @@
   }
   async function syncAutomatically() {
     if (readStorage(ENABLED_KEY) !== "1" || restoring || !navigator.onLine) return;
+    if (readStorage(LOCAL_HISTORY_RESTORE_PENDING_KEY) === "1") {
+      emit({
+        localHistoryRestorePending: true,
+        label: "過去世代の共有は保留中",
+        message: "この端末だけに取り込んだ過去世代は共有クラウドへ自動反映しません。共有する場合は明示的に実行してください。"
+      });
+      return;
+    }
     if (pendingMerge) return;
     if (syncPromise) return syncPromise;
     const key = readRecoveryKey();
@@ -2261,6 +2290,11 @@
       h("section", { className: "lbt-cloud-section", "aria-label": "別端末から引き継ぐ" },
         h("h3", null, "別端末から引き継ぐ"),
         h("p", { className: "lbt-cloud-section-note" }, "引継ぎ先の端末で復旧キーを入力すると、変更内容を照合して取り込みます。"),
+      view.localHistoryRestorePending ? h("div", { className: "lbt-cloud-merge-review" },
+        h("strong", null, "過去世代をこの端末だけに取り込みました"),
+        h("p", null, "共有データへの自動反映は停止しています。共有する操作を行うまで、他端末の内容は変更されません。"),
+        button("この端末の復元内容を共有", () => run(publishLocalHistoryRestore), "is-primary")
+      ) : null,
       h("div", { className: "lbt-cloud-recovery" },
         h("label", { htmlFor: "lbt-cloud-recovery-key" }, "引継ぎ元の復旧キー"),
         h("div", { className: "lbt-cloud-recovery-row" },
@@ -2395,17 +2429,6 @@
     );
   }
 
-  window.LBTCloudBackup = {
-    getStatus,
-    refresh,
-    createRecoveryKey,
-    restoreWithKey,
-    compareLocalAndCloud,
-    restoreComparedCloud,
-    updateCloudFromComparedLocal,
-    restoreCloud,
-    restoreFromFile,
-    restoreRevision,
   async function resolvePendingMerge(choices = {}) {
     const pending = pendingMerge;
     if (!pending) throw new Error("確認が必要な同期差分はありません。");
@@ -2476,6 +2499,18 @@
     return true;
   }
 
+  window.LBTCloudBackup = {
+    getStatus,
+    refresh,
+    createRecoveryKey,
+    restoreWithKey,
+    compareLocalAndCloud,
+    restoreComparedCloud,
+    updateCloudFromComparedLocal,
+    restoreCloud,
+    restoreFromFile,
+    restoreRevision,
+    publishLocalHistoryRestore,
     restoreCloudRevision,
     getHistoricalSnapshot,
     resolvePendingMerge,
