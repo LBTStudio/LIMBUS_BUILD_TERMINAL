@@ -112,6 +112,7 @@ function loadModule() {
   return {
     api: context.window.LBTCloudBackup,
     mergeThreeWaySnapshots: context.window.__LBT_TEST_HOOKS__?.mergeThreeWaySnapshots,
+    applySnapshot: context.window.__LBT_TEST_HOOKS__?.applySnapshot,
     storage, sentBodies, serverVault,
     failRemove: (key) => { failRemoveKey = String(key); }
   };
@@ -306,7 +307,7 @@ test("アカウント削除は確認対象になり、選択後は対象だけ�
 });
 
 test("アカウント削除適用中に保存領域の削除が失敗したら索引・本体・アイコンをロールバックする", async () => {
-  const { api, storage, failRemove } = loadModule();
+  const { applySnapshot, storage, failRemove } = loadModule();
   const rowA = { id: "account-a", name: "対象", updatedAt: 100 };
   const rowB = { id: "account-b", name: "保持", updatedAt: 100 };
   const bodyA = { charName: "対象", hp: "100" };
@@ -332,7 +333,7 @@ test("アカウント削除適用中に保存領域の削除が失敗したら�
   const beforeIcons = storage.get("lbt_accounts_icons");
   failRemove("lbt_epoch_account_account-a");
   await assert.rejects(
-    () => api.applySnapshotForTests(payload, { enableSync: true, removedAccountIds: ["account-a"] }),
+    () => applySnapshot(payload, { enableSync: true, removedAccountIds: ["account-a"] }),
     /端末への復元に失敗しました/
   );
 
