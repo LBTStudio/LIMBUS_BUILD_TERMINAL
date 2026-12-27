@@ -29,6 +29,7 @@
   let initialized = false;
   // The recovery secret and remote payload stay in this closure, never in UI state/events.
   let pendingComparison = null;
+  let pendingMerge = null;
   let state = {
     mode: "local",
     label: "ローカル保存",
@@ -42,7 +43,8 @@
     recoveryKeyEnabled: false,
     syncEnabled: false,
     localMeaningful: false,
-    comparison: null
+    comparison: null,
+    mergeReview: null
   };
 
   function emit(patch = {}) {
@@ -495,6 +497,201 @@
       validateSnapshot(snapshot);
       if (!hasCompleteMeaningfulAccountData(snapshot)) return null;
       return snapshot;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  const DIFF_MISSING = Object.freeze({ missing: true });
+  function diffState(present, value) { return present ? { present: true, value } : { present: false }; }
+  function sameDiffState(a, b) {
+    if (!a.present || !b.present) return a.present === b.present;
+    return stableJson(JSON.stringify(a.value)) === stableJson(JSON.stringify(b.value));
+  }
+  function isDiffRecord(value) {
+    return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+  }
+  function diffPreview(state) {
+    if (!state.present) return "（削除）";
+    let value = "";
+    try { value = typeof state.value === "string" ? state.value : JSON.stringify(state.value); }
+    catch (_) { value = String(state.value); }
+    return value.length > 100 ? value.slice(0, 97) + "…" : value;
+  }
+  function mergeDiffNode(base, local, remote, context, path, choices, conflicts) {
+    if (sameDiffState(local, remote)) return local;
+    if (sameDiffState(local, base)) return remote;
+    if (sameDiffState(remote, base)) return local;
+
+    const leaf = path[path.length - 1];
+    if (context.storageKey === "lbt_accounts_index" && leaf === "updatedAt"
+      && local.present && remote.present) {
+      const localTime = Number(local.value) || 0;
+      const remoteTime = Number(remote.value) || 0;
+      return diffState(true, Math.max(localTime, remoteTime));
+    }
+
+    if (local.present && remote.present && isDiffRecord(local.value) && isDiffRecord(remote.value)
+      && (!base.present || isDiffRecord(base.value))) {
+      const merged = {};
+      const baseObject = base.present ? base.value : {};
+      const keys = new Set([...Object.keys(baseObject), ...Object.keys(local.value), ...Object.keys(remote.value)]);
+      for (const key of keys) {
+        const value = mergeDiffNode(
+          diffState(Object.prototype.hasOwnProperty.call(baseObject, key), baseObject[key]),
+          diffState(Object.prototype.hasOwnProperty.call(local.value, key), local.value[key]),
+          diffState(Object.prototype.hasOwnProperty.call(remote.value, key), remote.value[key]),
+          context,
+          [...path, key],
+          choices,
+          conflicts
+        );
+        if (value.present) merged[key] = value.value;
+      }
+      return diffState(true, merged);
+    }
+
+    const id = context.storageKey + "::" + JSON.stringify(path);
+    const choice = choices && choices[id];
+    if (choice === "local") return local;
+    if (choice === "remote") return remote;
+    conflicts.push({
+      id,
+      storageKey: context.storageKey,
+      accountId: context.accountId || "",
+      path: [...path],
+      label: context.label || context.storageKey,
+      basePreview: diffPreview(base),
+      localPreview: diffPreview(local),
+      remotePreview: diffPreview(remote)
+    });
+    return local.present ? local : remote;
+  }
+
+  function parseIndexSnapshot(value) {
+    try {
+      const parsed = JSON.parse(String(value || ""));
+      const arrayForm = Array.isArray(parsed);
+      const list = arrayForm ? parsed : Array.isArray(parsed?.accounts) ? parsed.accounts : null;
+      if (!list) return null;
+      return {
+        arrayForm,
+        metadata: arrayForm ? {} : Object.fromEntries(Object.entries(parsed).filter(([key]) => key !== "accounts")),
+        rows: list.filter((row) => row && typeof row.id === "string" && row.id)
+      };
+    } catch (_) { return null; }
+  }
+
+  function mergeAccountIndex(baseValue, localValue, remoteValue, choices, conflicts) {
+    const base = parseIndexSnapshot(baseValue);
+    const local = parseIndexSnapshot(localValue);
+    const remote = parseIndexSnapshot(remoteValue);
+    if (!local || !remote || (baseValue !== undefined && !base)) {
+      const merged = mergeDiffNode(
+        diffState(baseValue !== undefined, baseValue),
+        diffState(localValue !== undefined, localValue),
+        diffState(remoteValue !== undefined, remoteValue),
+        { storageKey: "lbt_accounts_index", label: "アカウント一覧" },
+        [],
+        choices,
+        conflicts
+      );
+      return merged.present ? merged.value : undefined;
+    }
+
+    const metadata = mergeDiffNode(
+      diffState(Boolean(base), base?.metadata || {}),
+      diffState(true, local.metadata),
+      diffState(true, remote.metadata),
+      { storageKey: "lbt_accounts_index", label: "アカウント一覧の設定" },
+      ["metadata"],
+      choices,
+      conflicts
+    );
+    const baseRows = new Map((base?.rows || []).map((row) => [row.id, row]));
+    const localRows = new Map(local.rows.map((row) => [row.id, row]));
+    const remoteRows = new Map(remote.rows.map((row) => [row.id, row]));
+    const order = [...local.rows.map((row) => row.id), ...remote.rows.map((row) => row.id), ...(base?.rows || []).map((row) => row.id)];
+    const ids = [...new Set(order)];
+    const accounts = [];
+    for (const id of ids) {
+      const baseRow = baseRows.get(id);
+      const localRow = localRows.get(id);
+      const remoteRow = remoteRows.get(id);
+      const row = mergeDiffNode(
+        diffState(Boolean(baseRow), baseRow),
+        diffState(Boolean(localRow), localRow),
+        diffState(Boolean(remoteRow), remoteRow),
+        { storageKey: "lbt_accounts_index", accountId: id, label: "アカウント情報" },
+        ["accounts", id],
+        choices,
+        conflicts
+      );
+      if (row.present) accounts.push(row.value);
+    }
+    if (local.arrayForm && remote.arrayForm && (!base || base.arrayForm)) return accounts;
+    const mergedMetadata = metadata.present && isDiffRecord(metadata.value) ? metadata.value : {};
+    return { ...mergedMetadata, accounts };
+  }
+
+  function mergeThreeWaySnapshots(baseSnapshot, localSnapshot, remoteSnapshot, choices = {}) {
+    try {
+      const entriesOf = (snapshot) => new Map((snapshot?.entries || []).map((entry) => [entry.key, entry.value]));
+      const baseEntries = entriesOf(baseSnapshot);
+      const localEntries = entriesOf(localSnapshot);
+      const remoteEntries = entriesOf(remoteSnapshot);
+      if (!baseEntries.size || !localEntries.size || !remoteEntries.size) return null;
+      const conflicts = [];
+      const merged = new Map();
+      const keys = new Set([...baseEntries.keys(), ...localEntries.keys(), ...remoteEntries.keys()]);
+      const localRows = accountRowsFromSnapshot(localSnapshot);
+      const remoteRows = accountRowsFromSnapshot(remoteSnapshot);
+      const accountName = (id) => localRows.find((row) => row.id === id)?.name
+        || remoteRows.find((row) => row.id === id)?.name || id;
+      for (const key of keys) {
+        if (key === "lbt_account_active") {
+          const active = localEntries.has(key) ? localEntries.get(key) : remoteEntries.get(key);
+          if (active !== undefined) merged.set(key, active);
+          continue;
+        }
+        if (key === "lbt_accounts_index") {
+          const value = mergeAccountIndex(
+            baseEntries.has(key) ? baseEntries.get(key) : undefined,
+            localEntries.has(key) ? localEntries.get(key) : undefined,
+            remoteEntries.has(key) ? remoteEntries.get(key) : undefined,
+            choices,
+            conflicts
+          );
+          if (value !== undefined) merged.set(key, JSON.stringify(value));
+          continue;
+        }
+        const parse = (map) => {
+          if (!map.has(key)) return diffState(false);
+          const raw = map.get(key);
+          try { return diffState(true, JSON.parse(raw)); }
+          catch (_) { return diffState(true, raw); }
+        };
+        const localRow = key.startsWith("lbt_account_") && !key.startsWith("lbt_account_trash")
+          ? localRows.find((row) => key === "lbt_account_" + row.id) : null;
+        const accountId = localRow?.id || "";
+        const value = mergeDiffNode(
+          parse(baseEntries), parse(localEntries), parse(remoteEntries),
+          { storageKey: key, accountId, label: accountId ? accountName(accountId) : key },
+          [],
+          choices,
+          conflicts
+        );
+        if (value.present) merged.set(key, typeof value.value === "string" ? value.value : JSON.stringify(value.value));
+      }
+      const snapshot = {
+        format: "lbt-account-backup",
+        version: 1,
+        capturedAt: new Date().toISOString(),
+        entries: [...merged.entries()].map(([key, value]) => ({ key, value })).sort((a, b) => a.key.localeCompare(b.key))
+      };
+      const valid = validateSnapshot(snapshot);
+      if (!hasCompleteMeaningfulAccountData(valid)) return { snapshot: null, conflicts, invalid: true };
+      return { snapshot: valid, conflicts, invalid: false };
     } catch (_) {
       return null;
     }
