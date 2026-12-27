@@ -787,6 +787,19 @@
         merged.delete("lbt_account_" + id);
         merged.delete("lbt_epoch_account_" + id);
       }
+      if (removedAccountIds.length && merged.has("lbt_accounts_icons")) {
+        try {
+          const icons = JSON.parse(merged.get("lbt_accounts_icons") || "{}");
+          if (!icons || typeof icons !== "object" || Array.isArray(icons)) {
+            throw new Error("Invalid account icon map");
+          }
+          removedAccountIds.forEach((id) => delete icons[id]);
+          if (Object.keys(icons).length) merged.set("lbt_accounts_icons", JSON.stringify(icons));
+          else merged.delete("lbt_accounts_icons");
+        } catch (_) {
+          return { snapshot: null, conflicts, invalid: true, removedAccountIds };
+        }
+      }
 
       const filteredConflicts = conflicts.filter((item) => {
         if (!item.accountId || !removedAccountIds.includes(item.accountId)) return true;
