@@ -21,14 +21,14 @@
 "use strict";
 
 /* ==== GENERATED (tools/sync-asset-versions.mjs) ==== */
-const CACHE_NAME = "lbt-54d61e2a";
+const CACHE_NAME = "lbt-9c4debf9";
 const PRECACHE_URLS = [
   "index.html",
   "share.html",
   "mobile-preview.html",
   "assets/b-type-ui-parity.css?v=eafe7886",
   "assets/b-type-workbench.css?v=e376f9b4",
-  "assets/cloud-backup.css?v=51cbaecb",
+  "assets/cloud-backup.css?v=04aa6926",
   "assets/design-system.css?v=7d1a6658",
   "assets/fonts/corporate-logo-bold-subset.woff2?v=b56fa468",
   "assets/fonts/corporate-logo-medium-subset.woff2?v=dbbdb67e",
@@ -70,7 +70,7 @@ const PRECACHE_URLS = [
   "js/PersonaCodex.js?v=592eb9b4",
   "js/SkillDeck.js?v=f01e2426",
   "js/accounts-ui.js?v=29f3c7ad",
-  "js/cloud-backup.js?v=3be6a501",
+  "js/cloud-backup.js?v=ddcf37fc",
   "js/core.js?v=6e4a5ff5",
   "js/discord-log-import.js?v=594fd319",
   "js/ego-slot-forms.js?v=85aa4887",
