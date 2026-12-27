@@ -2178,6 +2178,7 @@
     const [view, setView] = React.useState(getStatus());
     const [recoveryDraft, setRecoveryDraft] = React.useState("");
     const [showRecoveryKey, setShowRecoveryKey] = React.useState(false);
+    const [mergeChoices, setMergeChoices] = React.useState({});
     const fileInput = React.useRef(null);
     React.useEffect(() => {
       const onStatus = (event) => setView({ ...event.detail });
@@ -2185,6 +2186,7 @@
       initialize().catch((error) => emit({ label: "オンライン保全を初期化できません", message: error.message || "設定を確認してください。" }));
       return () => window.removeEventListener("lbt:cloud-backup-status", onStatus);
     }, []);
+    React.useEffect(() => { setMergeChoices({}); }, [view.mergeReview]);
     const run = async (fn) => {
       emit({ busy: true });
       try { await fn(); }
@@ -2276,6 +2278,32 @@
             () => run(() => compareLocalAndCloud(recoveryDraft.trim() || null)), "is-primary")
         )
       ),
+      Array.isArray(view.mergeReview) && view.mergeReview.length ? h("section", { className: "lbt-cloud-merge-review", "aria-label": "競合した項目の選択" },
+        h("div", { className: "lbt-cloud-compare-heading" },
+          h("strong", null, "競合した項目だけ選択してください"),
+          h("span", null, view.mergeReview.length + "件")
+        ),
+        h("p", null, "変更が重ならない項目は自動統合済みです。以下の項目だけ、この端末かクラウドのどちらを残すか選択します。"),
+        view.mergeReview.map((item, index) => h("div", { className: "lbt-cloud-conflict-row", key: item.id },
+          h("strong", null, item.label + (item.path?.length ? " / " + item.path.join(" › ") : "")),
+          h("div", { className: "lbt-cloud-conflict-values" },
+            h("div", null, h("span", null, "この端末"), h("code", null, item.localPreview)),
+            h("div", null, h("span", null, "クラウド"), h("code", null, item.remotePreview))
+          ),
+          h("label", { htmlFor: "lbt-sync-conflict-" + index }, "残す内容"),
+          h("select", {
+            id: "lbt-sync-conflict-" + index,
+            value: mergeChoices[item.id] || "",
+            onChange: (event) => setMergeChoices((previous) => ({ ...previous, [item.id]: event.target.value }))
+          },
+            h("option", { value: "" }, "選択してください"),
+            h("option", { value: "local" }, "この端末の内容"),
+            h("option", { value: "remote" }, "クラウドの内容")
+          )
+        )),
+        button("選択した内容で差分を同期", () => run(() => resolvePendingMerge(mergeChoices)), "is-primary",
+          view.mergeReview.some((item) => !mergeChoices[item.id]))
+      ) : null,
       comparison ? h("section", { className: "lbt-cloud-compare", "aria-label": "ローカルとクラウドの比較結果", role: "region" },
         h("div", { className: "lbt-cloud-compare-heading" },
           h("strong", null, comparison.title || "比較結果"),
