@@ -240,12 +240,12 @@ test("三者比較は同じ項目の競合だけを提示し、選択内容で�
     ]
   });
   const base = makeSnapshot("100", "50");
-  const local = makeSnapshot("120", "45");
+  const local = makeSnapshot("120", "50");
   const remote = makeSnapshot("80", "40");
   const preview = mergeThreeWaySnapshots(base, local, remote);
   assert.ok(preview?.snapshot);
   assert.equal(preview.conflicts.length, 1, "hpだけが競合しsanは独立変更として統合される");
-  assert.deepEqual(preview.conflicts[0].path, ["hp"]);
+  assert.equal(JSON.stringify(preview.conflicts[0].path), JSON.stringify(["hp"]));
   const resolved = mergeThreeWaySnapshots(base, local, remote, {
     [preview.conflicts[0].id]: "remote"
   });
