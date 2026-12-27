@@ -492,6 +492,15 @@ test("過去世代の端末復元は読取専用で、共有クラウド全体�
   assert.match(client, /button\("共有データ全体を戻す"/);
 });
 
+test("同期で共有アカウントを取り込んでも、端末ごとの現在選択アカウントは切り替えない", () => {
+  const start = client.indexOf("function mergeSnapshotWithLocal(payload)");
+  const end = client.indexOf("function preserveOverwrittenPrimaryBodies", start);
+  const merge = client.slice(start, end);
+  assert.match(merge, /const active = validIds\.has\(activeLocal\) \? activeLocal/);
+  assert.match(merge, /validIds\.has\(activeRemote\) \? activeRemote/);
+  assert.match(merge, /lbt_account_active is terminal-local UI state/);
+});
+
 test("三者比較は別項目の変更を統合し、競合項目だけに選択を要求する", () => {
   assert.match(client, /function mergeThreeWaySnapshots\(baseSnapshot, localSnapshot, remoteSnapshot, choices = \{\}\)/);
   assert.match(client, /function resolvePendingMerge\(choices = \{\}\)/);
