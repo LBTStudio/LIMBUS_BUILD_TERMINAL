@@ -647,9 +647,11 @@
       const conflicts = [];
       const merged = new Map();
       const keys = new Set([...baseEntries.keys(), ...localEntries.keys(), ...remoteEntries.keys()]);
+      const baseRows = accountRowsFromSnapshot(baseSnapshot);
       const localRows = accountRowsFromSnapshot(localSnapshot);
       const remoteRows = accountRowsFromSnapshot(remoteSnapshot);
       const accountName = (id) => localRows.find((row) => row.id === id)?.name
+        || baseRows.find((row) => row.id === id)?.name
         || remoteRows.find((row) => row.id === id)?.name || id;
       for (const key of keys) {
         if (key === "lbt_account_active") {
@@ -677,7 +679,7 @@
         const localRow = key.startsWith("lbt_account_") && !key.startsWith("lbt_account_trash")
           ? localRows.find((row) => key === "lbt_account_" + row.id) : null;
         const baseRow = key.startsWith("lbt_account_") && !key.startsWith("lbt_account_trash")
-          ? accountRowsFromSnapshot(baseSnapshot).find((row) => key === "lbt_account_" + row.id) : null;
+          ? baseRows.find((row) => key === "lbt_account_" + row.id) : null;
         const remoteRow = key.startsWith("lbt_account_") && !key.startsWith("lbt_account_trash")
           ? remoteRows.find((row) => key === "lbt_account_" + row.id) : null;
         const accountId = localRow?.id || baseRow?.id || remoteRow?.id || "";
