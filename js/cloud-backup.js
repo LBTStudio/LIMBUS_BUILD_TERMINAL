@@ -896,8 +896,9 @@
     const activeRemote = remoteMap.get("lbt_account_active") || "";
     const activeLocal = localMap.get("lbt_account_active") || "";
     const validIds = new Set(rows.map((row) => row.id));
-    const active = validIds.has(activeRemote) ? activeRemote
-      : validIds.has(activeLocal) ? activeLocal : (rows[0]?.id || "");
+    /* lbt_account_active is terminal-local UI state, not a shared account edit. */
+    const active = validIds.has(activeLocal) ? activeLocal
+      : validIds.has(activeRemote) ? activeRemote : (rows[0]?.id || "");
     if (active) merged.set("lbt_account_active", active);
     else merged.delete("lbt_account_active");
 
