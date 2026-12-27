@@ -626,9 +626,9 @@
         storageKey: "lbt_accounts_index",
         accountId: id,
         label: "アカウント情報: " + String(
-          localRows.find((row) => row.id === id)?.name
-            || remoteRows.find((row) => row.id === id)?.name
-            || baseRows.find((row) => row.id === id)?.name
+          localRows.get(id)?.name
+            || remoteRows.get(id)?.name
+            || baseRows.get(id)?.name
             || id
         )
       };
