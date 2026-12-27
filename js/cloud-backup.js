@@ -983,14 +983,47 @@
       }
     }
   }
+  function preserveRemovedAccountBodies(accountIds = []) {
+    const keys = [];
+    for (const value of accountIds) {
+      const id = String(value || "");
+      if (!id) continue;
+      keys.push("lbt_account_" + id, "lbt_epoch_account_" + id);
+    }
+    const backups = [];
+    for (const key of keys) {
+      const value = localStorage.getItem(key);
+      if (typeof value !== "string") continue;
+      let backupKey = null;
+      for (let attempt = 0; attempt < 32; attempt += 1) {
+        const nonce = Math.random().toString(36).slice(2, 10) || String(attempt);
+        const candidate = `${key}.backup.${Date.now()}.restore.${nonce}.${attempt}`;
+        if (localStorage.getItem(candidate) == null) {
+          backupKey = candidate;
+          break;
+        }
+      }
+      if (!backupKey) throw new Error("削除対象アカウントの復元用バックアップを確保できませんでした。");
+      localStorage.setItem(backupKey, value);
+      if (localStorage.getItem(backupKey) !== value) {
+        throw new Error("削除対象アカウントの復元用バックアップを検証できませんでした。");
+      }
+      backups.push({ key: backupKey, value });
+    }
+    return backups;
+  }
+
   function applySnapshot(payload, options = {}) {
     const valid = validateSnapshot(payload, { enforceCloudLimit: options.enforceCloudLimit !== false });
-    const merged = mergeSnapshotWithLocal(valid);
+    const removedAccountIds = [...new Set((Array.isArray(options.removedAccountIds) ? options.removedAccountIds : [])
+      .map((id) => String(id || "")).filter(Boolean))];
+    const merged = mergeSnapshotWithLocal(valid, { removedAccountIds });
     restoring = true;
     const previous = new Map();
     const writes = [];
     try {
       preserveOverwrittenPrimaryBodies(valid);
+      preserveRemovedAccountBodies(removedAccountIds);
       for (const item of merged.entries) {
         const before = localStorage.getItem(item.key);
         if (before === item.value) continue;
@@ -998,6 +1031,16 @@
         writes.push(item.key);
         localStorage.setItem(item.key, item.value);
         if (localStorage.getItem(item.key) !== item.value) throw new Error("保存内容を読み戻せませんでした。");
+      }
+      for (const id of removedAccountIds) {
+        for (const key of ["lbt_account_" + id, "lbt_epoch_account_" + id]) {
+          const before = localStorage.getItem(key);
+          if (before == null) continue;
+          previous.set(key, before);
+          writes.push(key);
+          localStorage.removeItem(key);
+          if (localStorage.getItem(key) != null) throw new Error("削除対象アカウントの保存領域を整理できませんでした。");
+        }
       }
       writeStorage(ENABLED_KEY, options.enableSync === false ? "0" : "1");
       if (Number.isSafeInteger(options.revision) && options.revision > 0) writeStorage(REVISION_KEY, String(options.revision));
@@ -1016,7 +1059,12 @@
     }
     window.LBT_accounts?.rebaseAfterRestore?.();
     try { window.dispatchEvent(new CustomEvent("lbt:accounts-changed")); } catch (_) {}
-    emit({ remoteExists: true, revision: Number(options.revision) || state.revision, conflict: false, label: "復元済み", message: "バックアップの内容を取り込みました。同じIDのアカウントは復元内容で更新し、端末にしかないアカウントは保持しています。" });
+    emit({ remoteExists: true, revision: Number(options.revision) || state.revision, conflict: false,
+      label: "復元済み",
+      message: removedAccountIds.length
+        ? "選択した差分を取り込み、削除を選んだアカウントの本体・索引・アイコンを整理しました。削除前の本体は端末内バックアップへ退避しています。"
+        : "バックアップの内容を取り込みました。同じIDのアカウントは復元内容で更新し、端末にしかないアカウントは保持しています。"
+    });
     return true;
   }
   function getActiveAccountId() {
