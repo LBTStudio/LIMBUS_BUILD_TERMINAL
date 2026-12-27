@@ -646,7 +646,16 @@
         diffState(Boolean(baseRow), baseRow),
         diffState(Boolean(localRow), localRow),
         diffState(Boolean(remoteRow), remoteRow),
-        { storageKey: "lbt_accounts_index", accountId: id, label: "アカウント情報" },
+        {
+          storageKey: "lbt_accounts_index",
+          accountId: id,
+          label: "アカウント情報: " + String(
+            localRows.find((row) => row.id === id)?.name
+              || remoteRows.find((row) => row.id === id)?.name
+              || baseRows.find((row) => row.id === id)?.name
+              || id
+          )
+        },
         ["accounts", id],
         choices,
         conflicts
@@ -2452,7 +2461,10 @@
         ),
         h("p", null, "変更が重ならない項目は自動統合済みです。以下の項目だけ、この端末かクラウドのどちらを残すか選択します。"),
         view.mergeReview.map((item, index) => h("div", { className: "lbt-cloud-conflict-row", key: item.id },
-          h("strong", null, item.label + (item.path?.length ? " / " + item.path.join(" › ") : "")),
+          h("strong", null, item.label + (item.path?.length
+            ? " / " + (item.storageKey === "lbt_accounts_index" && item.path[0] === "accounts"
+              ? "アカウントの追加・削除" : item.path.join(" › "))
+            : "")),
           h("div", { className: "lbt-cloud-conflict-values" },
             h("div", null, h("span", null, "この端末"), h("code", null, item.localPreview)),
             h("div", null, h("span", null, "クラウド"), h("code", null, item.remotePreview))
