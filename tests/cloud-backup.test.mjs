@@ -269,7 +269,7 @@ test("端末間復元はログイン不要の復旧キーで照合してから�
   assert.ok(client.includes("async function compareLocalAndCloud(rawKey = null)"));
   assert.ok(client.includes("const remote = await getRemote({ recoveryKey: key })"));
   assert.ok(client.includes("pendingComparison = { key, payload: remote.payload"));
-  assert.ok(client.includes("復旧キーを入力してデータを照合（ログイン不要）"));
+  assert.ok(client.includes('h("label", { htmlFor: "lbt-cloud-recovery-key" }, "引継ぎ元の復旧キー")'));
   assert.ok(client.includes('button("クラウド側の変更をこの端末へ取り込む"'));
   assert.ok(client.includes('button("この端末の変更を共有データへ反映"'));
   assert.ok(client.includes('const BASELINE_HASH_KEY = "lbt_cloud_last_synced_hash_v1"'));
@@ -278,7 +278,7 @@ test("端末間復元はログイン不要の復旧キーで照合してから�
   assert.ok(client.includes("identityOverlapPercent"));
   assert.ok(client.includes("contentMatchPercent"));
   assert.ok(client.includes("同名ですがIDが異なるアカウント候補があります（自動統合はしません）"));
-  assert.ok(client.includes('!hasKey && !comparison ? button("復旧キーを発行して保全"'));
+  assert.ok(client.includes('!hasKey && !comparison ? button("オンライン保全を開始"'));
   assert.ok(client.includes('hasKey && view.localMeaningful && !comparison'));
   assert.ok(client.includes('button("比較結果を閉じる"'));
 });
