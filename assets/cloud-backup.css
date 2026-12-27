@@ -274,3 +274,103 @@
   font-size: var(--fs-11);
   line-height: 1.6;
 }
+
+
+/* Group the backup and handoff panel by the user's task, not storage provider. */
+.lbt-cloud-section {
+  display: grid;
+  gap: var(--s-2);
+  min-width: 0;
+  padding: var(--s-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-0);
+}
+.lbt-cloud-section > h3 {
+  margin: 0;
+  font-size: var(--fs-14);
+}
+.lbt-cloud-section-note {
+  margin: 0;
+  color: var(--tx-mute);
+  font-size: var(--fs-12);
+  line-height: 1.6;
+}
+.lbt-cloud-advanced {
+  display: grid;
+  gap: var(--s-3);
+  padding-top: var(--s-2);
+  border-top: 1px solid var(--line-strong);
+}
+.lbt-cloud-advanced > summary {
+  cursor: pointer;
+  font-size: var(--fs-12);
+  font-weight: 600;
+  color: var(--tx-2);
+}
+.lbt-cloud-advanced[open] > summary {
+  padding-bottom: var(--s-1);
+}
+.lbt-cloud-merge-review {
+  display: grid;
+  gap: var(--s-3);
+  min-width: 0;
+  padding: var(--s-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-0);
+}
+.lbt-cloud-merge-review > p {
+  margin: 0;
+  font-size: var(--fs-12);
+  line-height: 1.6;
+  color: var(--tx-mute);
+}
+.lbt-cloud-conflict-row {
+  display: grid;
+  gap: var(--s-2);
+  min-width: 0;
+  padding-top: var(--s-3);
+  border-top: 1px solid var(--line);
+}
+.lbt-cloud-conflict-row > strong {
+  font-size: var(--fs-12);
+  overflow-wrap: anywhere;
+}
+.lbt-cloud-conflict-values {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-2);
+}
+.lbt-cloud-conflict-values > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: var(--s-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+}
+.lbt-cloud-conflict-values span,
+.lbt-cloud-conflict-row > label {
+  color: var(--tx-mute);
+  font-size: var(--fs-11);
+}
+.lbt-cloud-conflict-values code {
+  font-size: var(--fs-11);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.lbt-cloud-conflict-row select {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 var(--s-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-1);
+  color: inherit;
+  font: inherit;
+}
+@media (max-width: 560px) {
+  .lbt-cloud-conflict-values { grid-template-columns: minmax(0, 1fr); }
+}

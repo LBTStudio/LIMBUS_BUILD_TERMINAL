@@ -15,6 +15,7 @@
   const LAST_SYNC_CHECK_KEY = "lbt_cloud_last_sync_check_at_v1";
   const LAST_VERIFIED_AT_KEY = "lbt_cloud_last_verified_at_v1";
   const LAST_VERIFIED_KEY_HASH_KEY = "lbt_cloud_last_verified_key_hash_v1";
+  const LOCAL_HISTORY_RESTORE_PENDING_KEY = "lbt_cloud_local_history_restore_pending_v1";
   const VERIFY_INTERVAL_MS = 30 * 24 * 60 * 60 * 1000;
   const SYNC_INTERVAL_MS = 60 * 60 * 1000;
   const SYNC_RETRY_MS = 15 * 60 * 1000;
@@ -29,6 +30,7 @@
   let initialized = false;
   // The recovery secret and remote payload stay in this closure, never in UI state/events.
   let pendingComparison = null;
+  let pendingMerge = null;
   let state = {
     mode: "local",
     label: "ローカル保存",
@@ -42,17 +44,20 @@
     recoveryKeyEnabled: false,
     syncEnabled: false,
     localMeaningful: false,
-    comparison: null
+    comparison: null,
+    mergeReview: null,
+    localHistoryRestorePending: false
   };
 
   function emit(patch = {}) {
     state = { ...state, ...patch };
     state.hasRecoveryKey = Boolean(readRecoveryKey());
     state.syncEnabled = readStorage(ENABLED_KEY) === "1";
+    state.localHistoryRestorePending = readStorage(LOCAL_HISTORY_RESTORE_PENDING_KEY) === "1";
     state.localMeaningful = hasMeaningfulLocalData();
     try { window.dispatchEvent(new CustomEvent("lbt:cloud-backup-status", { detail: { ...state } })); } catch (_) {}
   }
-  function getStatus() { return { ...state, hasRecoveryKey: Boolean(readRecoveryKey()), syncEnabled: readStorage(ENABLED_KEY) === "1", localMeaningful: hasMeaningfulLocalData() }; }
+  function getStatus() { return { ...state, hasRecoveryKey: Boolean(readRecoveryKey()), syncEnabled: readStorage(ENABLED_KEY) === "1", localHistoryRestorePending: readStorage(LOCAL_HISTORY_RESTORE_PENDING_KEY) === "1", localMeaningful: hasMeaningfulLocalData() }; }
   function readStorage(key) { try { return localStorage.getItem(key); } catch (_) { return null; } }
   function writeStorage(key, value) { try { localStorage.setItem(key, value); return true; } catch (_) { return false; } }
   function removeStorage(key) { try { localStorage.removeItem(key); } catch (_) {} }
@@ -500,6 +505,329 @@
     }
   }
 
+  const DIFF_MISSING = Object.freeze({ missing: true });
+  function diffState(present, value) { return present ? { present: true, value } : { present: false }; }
+  function sameDiffState(a, b) {
+    if (!a.present || !b.present) return a.present === b.present;
+    return stableJson(JSON.stringify(a.value)) === stableJson(JSON.stringify(b.value));
+  }
+  function isDiffRecord(value) {
+    return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+  }
+  function diffPreview(state) {
+    if (!state.present) return "（削除）";
+    let value = "";
+    try { value = typeof state.value === "string" ? state.value : JSON.stringify(state.value); }
+    catch (_) { value = String(state.value); }
+    return value.length > 100 ? value.slice(0, 97) + "…" : value;
+  }
+  function mergeDiffNode(base, local, remote, context, path, choices, conflicts) {
+    if (sameDiffState(local, remote)) return local;
+
+    if (sameDiffState(local, base)) return remote;
+    if (sameDiffState(remote, base)) return local;
+
+    const leaf = path[path.length - 1];
+    if (context.storageKey === "lbt_accounts_index" && leaf === "updatedAt"
+      && local.present && remote.present) {
+      const localTime = Number(local.value) || 0;
+      const remoteTime = Number(remote.value) || 0;
+      return diffState(true, Math.max(localTime, remoteTime));
+    }
+
+    if (local.present && remote.present && isDiffRecord(local.value) && isDiffRecord(remote.value)
+      && (!base.present || isDiffRecord(base.value))) {
+      const merged = {};
+      const baseObject = base.present ? base.value : {};
+      const keys = new Set([...Object.keys(baseObject), ...Object.keys(local.value), ...Object.keys(remote.value)]);
+      for (const key of keys) {
+        const value = mergeDiffNode(
+          diffState(Object.prototype.hasOwnProperty.call(baseObject, key), baseObject[key]),
+          diffState(Object.prototype.hasOwnProperty.call(local.value, key), local.value[key]),
+          diffState(Object.prototype.hasOwnProperty.call(remote.value, key), remote.value[key]),
+          context,
+          [...path, key],
+          choices,
+          conflicts
+        );
+        if (value.present) merged[key] = value.value;
+      }
+      return diffState(true, merged);
+    }
+
+    const id = context.storageKey + "::" + JSON.stringify(path);
+    const choice = choices && choices[id];
+    if (choice === "local") return local;
+    if (choice === "remote") return remote;
+    conflicts.push({
+      id,
+      storageKey: context.storageKey,
+      accountId: context.accountId || "",
+      path: [...path],
+      label: context.label || context.storageKey,
+      basePreview: diffPreview(base),
+      localPreview: diffPreview(local),
+      remotePreview: diffPreview(remote)
+    });
+    return local.present ? local : remote;
+  }
+
+  function parseIndexSnapshot(value) {
+    try {
+      const parsed = JSON.parse(String(value || ""));
+      const arrayForm = Array.isArray(parsed);
+      const list = arrayForm ? parsed : Array.isArray(parsed?.accounts) ? parsed.accounts : null;
+      if (!list) return null;
+      return {
+        arrayForm,
+        metadata: arrayForm ? {} : Object.fromEntries(Object.entries(parsed).filter(([key]) => key !== "accounts")),
+        rows: list.filter((row) => row && typeof row.id === "string" && row.id)
+      };
+    } catch (_) { return null; }
+  }
+
+  function mergeAccountIndex(baseValue, localValue, remoteValue, choices, conflicts) {
+    const base = parseIndexSnapshot(baseValue);
+    const local = parseIndexSnapshot(localValue);
+    const remote = parseIndexSnapshot(remoteValue);
+    if (!local || !remote || (baseValue !== undefined && !base)) {
+      const merged = mergeDiffNode(
+        diffState(baseValue !== undefined, baseValue),
+        diffState(localValue !== undefined, localValue),
+        diffState(remoteValue !== undefined, remoteValue),
+        { storageKey: "lbt_accounts_index", label: "アカウント一覧" },
+        [],
+        choices,
+        conflicts
+      );
+      return merged.present ? merged.value : undefined;
+    }
+
+    const metadata = mergeDiffNode(
+      diffState(Boolean(base), base?.metadata || {}),
+      diffState(true, local.metadata),
+      diffState(true, remote.metadata),
+      { storageKey: "lbt_accounts_index", label: "アカウント一覧の設定" },
+      ["metadata"],
+      choices,
+      conflicts
+    );
+    const baseRows = new Map((base?.rows || []).map((row) => [row.id, row]));
+    const localRows = new Map(local.rows.map((row) => [row.id, row]));
+    const remoteRows = new Map(remote.rows.map((row) => [row.id, row]));
+    const order = [...local.rows.map((row) => row.id), ...remote.rows.map((row) => row.id), ...(base?.rows || []).map((row) => row.id)];
+    const ids = [...new Set(order)];
+    const accounts = [];
+    for (const id of ids) {
+      const baseRow = baseRows.get(id);
+      const localRow = localRows.get(id);
+      const remoteRow = remoteRows.get(id);
+      const rowContext = {
+        storageKey: "lbt_accounts_index",
+        accountId: id,
+        label: "アカウント情報: " + String(
+          localRows.get(id)?.name
+            || remoteRows.get(id)?.name
+            || baseRows.get(id)?.name
+            || id
+        )
+      };
+      let row;
+      if (baseRow && Boolean(localRow) !== Boolean(remoteRow)) {
+        const conflictId = "lbt_accounts_index::" + JSON.stringify(["accounts", id]);
+        const selected = choices && choices[conflictId];
+        if (selected === "local") row = diffState(Boolean(localRow), localRow);
+        else if (selected === "remote") row = diffState(Boolean(remoteRow), remoteRow);
+        else {
+          conflicts.push({
+            id: conflictId,
+            storageKey: "lbt_accounts_index",
+            accountId: id,
+            path: ["accounts", id],
+            label: rowContext.label,
+            basePreview: diffPreview(diffState(true, baseRow)),
+            localPreview: diffPreview(diffState(Boolean(localRow), localRow)),
+            remotePreview: diffPreview(diffState(Boolean(remoteRow), remoteRow))
+          });
+          row = diffState(Boolean(localRow), localRow);
+        }
+      } else {
+        row = mergeDiffNode(
+          diffState(Boolean(baseRow), baseRow),
+          diffState(Boolean(localRow), localRow),
+          diffState(Boolean(remoteRow), remoteRow),
+          rowContext,
+          ["accounts", id],
+          choices,
+          conflicts
+        );
+      }
+      if (row.present) accounts.push(row.value);
+    }
+    if (local.arrayForm && remote.arrayForm && (!base || base.arrayForm)) return accounts;
+    const mergedMetadata = metadata.present && isDiffRecord(metadata.value) ? metadata.value : {};
+    return { ...mergedMetadata, accounts };
+  }
+
+  function mergeThreeWaySnapshots(baseSnapshot, localSnapshot, remoteSnapshot, choices = {}) {
+    try {
+      const entriesOf = (snapshot) => new Map((snapshot?.entries || []).map((entry) => [entry.key, entry.value]));
+      const baseEntries = entriesOf(baseSnapshot);
+      const localEntries = entriesOf(localSnapshot);
+      const remoteEntries = entriesOf(remoteSnapshot);
+      if (!baseEntries.size || !localEntries.size || !remoteEntries.size) return null;
+
+      const baseIndex = parseIndexSnapshot(baseEntries.get("lbt_accounts_index"));
+      const localIndex = parseIndexSnapshot(localEntries.get("lbt_accounts_index"));
+      const remoteIndex = parseIndexSnapshot(remoteEntries.get("lbt_accounts_index"));
+      const baseIndexIds = new Set((baseIndex?.rows || []).map((row) => row.id));
+      const localIndexIds = new Set((localIndex?.rows || []).map((row) => row.id));
+      const remoteIndexIds = new Set((remoteIndex?.rows || []).map((row) => row.id));
+      /* Account deletion is decided once at the account-index row. Its body,
+         epoch and icon follow the same selected side, avoiding contradictory
+         per-field choices for a single account. */
+      const oneSidedDeletedIds = new Set([...baseIndexIds].filter((id) =>
+        localIndexIds.has(id) !== remoteIndexIds.has(id)
+      ));
+
+      const conflicts = [];
+      const merged = new Map();
+      const keys = new Set([...baseEntries.keys(), ...localEntries.keys(), ...remoteEntries.keys()]);
+      const baseRows = accountRowsFromSnapshot(baseSnapshot);
+      const localRows = accountRowsFromSnapshot(localSnapshot);
+      const remoteRows = accountRowsFromSnapshot(remoteSnapshot);
+      const accountName = (id) => localRows.find((row) => row.id === id)?.name
+        || baseRows.find((row) => row.id === id)?.name
+        || remoteRows.find((row) => row.id === id)?.name || id;
+      const accountChoiceId = (id) => "lbt_accounts_index::" + JSON.stringify(["accounts", id]);
+      const parseIcons = (entries) => {
+        const raw = entries.get("lbt_accounts_icons");
+        if (raw == null) return {};
+        const value = JSON.parse(raw);
+        if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid account icon map");
+        return value;
+      };
+
+      for (const key of keys) {
+        if (key === "lbt_account_active") {
+          const active = localEntries.has(key) ? localEntries.get(key) : remoteEntries.get(key);
+          if (active !== undefined) merged.set(key, active);
+          continue;
+        }
+        if (key === "lbt_accounts_index") {
+          const value = mergeAccountIndex(
+            baseEntries.has(key) ? baseEntries.get(key) : undefined,
+            localEntries.has(key) ? localEntries.get(key) : undefined,
+            remoteEntries.has(key) ? remoteEntries.get(key) : undefined,
+            choices,
+            conflicts
+          );
+          if (value !== undefined) merged.set(key, JSON.stringify(value));
+          continue;
+        }
+        if (key === "lbt_accounts_icons") {
+          const baseIcons = parseIcons(baseEntries);
+          const localIcons = parseIcons(localEntries);
+          const remoteIcons = parseIcons(remoteEntries);
+          const icons = {};
+          const iconIds = new Set([...Object.keys(baseIcons), ...Object.keys(localIcons), ...Object.keys(remoteIcons)]);
+          for (const id of iconIds) {
+            if (oneSidedDeletedIds.has(id)) {
+              const selectedSide = choices && choices[accountChoiceId(id)];
+              const chosen = selectedSide === "remote" ? remoteIcons : selectedSide === "local" ? localIcons
+                : Object.prototype.hasOwnProperty.call(localIcons, id) ? localIcons : remoteIcons;
+              if (Object.prototype.hasOwnProperty.call(chosen, id)) icons[id] = chosen[id];
+              continue;
+            }
+            const value = mergeDiffNode(
+              diffState(Object.prototype.hasOwnProperty.call(baseIcons, id), baseIcons[id]),
+              diffState(Object.prototype.hasOwnProperty.call(localIcons, id), localIcons[id]),
+              diffState(Object.prototype.hasOwnProperty.call(remoteIcons, id), remoteIcons[id]),
+              { storageKey: key, accountId: id, label: accountName(id) + " のアイコン" },
+              [id],
+              choices,
+              conflicts
+            );
+            if (value.present) icons[id] = value.value;
+          }
+          if (Object.keys(icons).length) merged.set(key, JSON.stringify(icons));
+          continue;
+        }
+
+        const accountId = key.startsWith("lbt_account_") && !key.startsWith("lbt_account_trash")
+          ? key.slice("lbt_account_".length)
+          : key.startsWith("lbt_epoch_account_") ? key.slice("lbt_epoch_account_".length) : "";
+        if (accountId && oneSidedDeletedIds.has(accountId)) {
+          const choice = choices && choices[accountChoiceId(accountId)];
+          const source = choice === "remote" ? remoteEntries : choice === "local" ? localEntries
+            : localEntries.has(key) ? localEntries : remoteEntries;
+          if (source.has(key)) merged.set(key, source.get(key));
+          continue;
+        }
+
+        const parse = (map) => {
+          if (!map.has(key)) return diffState(false);
+          const raw = map.get(key);
+          try { return diffState(true, JSON.parse(raw)); }
+          catch (_) { return diffState(true, raw); }
+        };
+        const value = mergeDiffNode(
+          parse(baseEntries), parse(localEntries), parse(remoteEntries),
+          { storageKey: key, accountId, label: accountId ? accountName(accountId) : key },
+          [],
+          choices,
+          conflicts
+        );
+        if (value.present) merged.set(key, typeof value.value === "string" ? value.value : JSON.stringify(value.value));
+      }
+
+      const finalIndex = parseIndexSnapshot(merged.get("lbt_accounts_index"));
+      if (baseIndex && !finalIndex) return { snapshot: null, conflicts, invalid: true, removedAccountIds: [] };
+      const finalIds = new Set((finalIndex?.rows || []).map((row) => row.id));
+      const removedAccountIds = [...baseIndexIds].filter((id) => !finalIds.has(id));
+      for (const id of removedAccountIds) {
+        merged.delete("lbt_account_" + id);
+        merged.delete("lbt_epoch_account_" + id);
+      }
+      if (removedAccountIds.length && merged.has("lbt_accounts_icons")) {
+        try {
+          const icons = JSON.parse(merged.get("lbt_accounts_icons") || "{}");
+          if (!icons || typeof icons !== "object" || Array.isArray(icons)) {
+            throw new Error("Invalid account icon map");
+          }
+          removedAccountIds.forEach((id) => delete icons[id]);
+          if (Object.keys(icons).length) merged.set("lbt_accounts_icons", JSON.stringify(icons));
+          else merged.delete("lbt_accounts_icons");
+        } catch (_) {
+          return { snapshot: null, conflicts, invalid: true, removedAccountIds };
+        }
+      }
+
+      const filteredConflicts = conflicts.filter((item) => {
+        if (!item.accountId || !removedAccountIds.includes(item.accountId)) return true;
+        if (item.storageKey === "lbt_account_" + item.accountId
+          || item.storageKey === "lbt_epoch_account_" + item.accountId) return false;
+        if (item.storageKey === "lbt_accounts_icons"
+          && item.path?.length === 1 && item.path[0] === item.accountId) return false;
+        return true;
+      });
+      const snapshot = {
+        format: "lbt-account-backup",
+        version: 1,
+        capturedAt: new Date().toISOString(),
+        entries: [...merged.entries()].map(([key, value]) => ({ key, value })).sort((a, b) => a.key.localeCompare(b.key))
+      };
+      const valid = validateSnapshot(snapshot);
+      if (!hasCompleteMeaningfulAccountData(valid)) {
+        return { snapshot: null, conflicts: filteredConflicts, invalid: true, removedAccountIds };
+      }
+      return { snapshot: valid, conflicts: filteredConflicts, invalid: false, removedAccountIds };
+    } catch (error) {
+      if (window.__LBT_TEST_HOOKS_ENABLED__ === true) throw error;
+      return null;
+    }
+  }
+
   function normalizeAccountLabel(value) {
     return String(value || "").normalize("NFKC").trim().replace(/\\s+/gu, " ").toLocaleLowerCase();
   }
@@ -633,12 +961,20 @@
       && !key.includes(".backup.") && !key.includes(".corrupt.")
       && !key.startsWith("lbt_cloud_");
   }
-  function mergeSnapshotWithLocal(payload) {
+  function mergeSnapshotWithLocal(payload, options = {}) {
+    const removedIds = new Set((Array.isArray(options.removedAccountIds) ? options.removedAccountIds : [])
+      .map((id) => String(id || "")).filter(Boolean));
+    const isSelectedForRemoval = (key) => {
+      for (const id of removedIds) {
+        if (key === "lbt_account_" + id || key === "lbt_epoch_account_" + id) return true;
+      }
+      return false;
+    };
     const merged = new Map();
     const localEntries = [];
     for (let i = 0; i < localStorage.length; i += 1) {
       const key = localStorage.key(i);
-      if (!key || !isBackupStorageKey(key)) continue;
+      if (!key || !isBackupStorageKey(key) || isSelectedForRemoval(key)) continue;
       const value = localStorage.getItem(key);
       if (typeof value !== "string") continue;
       merged.set(key, value);
@@ -646,12 +982,14 @@
     }
     const localMap = new Map(localEntries.map((entry) => [entry.key, entry.value]));
     const remoteMap = new Map(payload.entries.map((entry) => [entry.key, entry.value]));
-    const localIndexRows = parsedAccountIndex(localMap);
-    const remoteIndexRows = parsedAccountIndex(remoteMap);
+    const localIndexRows = parsedAccountIndex(localMap).filter((row) => !removedIds.has(row.id));
+    const remoteIndexRows = parsedAccountIndex(remoteMap).filter((row) => !removedIds.has(row.id));
 
     /* Remote values win for identical keys; keys/accounts that exist only on
        this device are retained instead of being deleted by an older snapshot. */
-    for (const item of payload.entries) merged.set(item.key, item.value);
+    for (const item of payload.entries) {
+      if (!isSelectedForRemoval(item.key)) merged.set(item.key, item.value);
+    }
 
     const rows = [];
     const seen = new Set();
@@ -691,13 +1029,16 @@
       ...parseIcons(localMap.get("lbt_accounts_icons")),
       ...parseIcons(remoteMap.get("lbt_accounts_icons"))
     };
+    removedIds.forEach((id) => delete mergedIcons[id]);
     if (Object.keys(mergedIcons).length) merged.set("lbt_accounts_icons", JSON.stringify(mergedIcons));
+    else merged.delete("lbt_accounts_icons");
 
     const activeRemote = remoteMap.get("lbt_account_active") || "";
     const activeLocal = localMap.get("lbt_account_active") || "";
     const validIds = new Set(rows.map((row) => row.id));
-    const active = validIds.has(activeRemote) ? activeRemote
-      : validIds.has(activeLocal) ? activeLocal : (rows[0]?.id || "");
+    /* lbt_account_active is terminal-local UI state, not a shared account edit. */
+    const active = validIds.has(activeLocal) ? activeLocal
+      : validIds.has(activeRemote) ? activeRemote : (rows[0]?.id || "");
     if (active) merged.set("lbt_account_active", active);
     else merged.delete("lbt_account_active");
 
@@ -731,19 +1072,64 @@
       }
     }
   }
+  function preserveRemovedAccountBodies(accountIds = []) {
+    const keys = [];
+    for (const value of accountIds) {
+      const id = String(value || "");
+      if (!id) continue;
+      keys.push("lbt_account_" + id, "lbt_epoch_account_" + id);
+    }
+    const backups = [];
+    for (const key of keys) {
+      const value = localStorage.getItem(key);
+      if (typeof value !== "string") continue;
+      let backupKey = null;
+      for (let attempt = 0; attempt < 32; attempt += 1) {
+        const nonce = Math.random().toString(36).slice(2, 10) || String(attempt);
+        const candidate = `${key}.backup.${Date.now()}.restore.${nonce}.${attempt}`;
+        if (localStorage.getItem(candidate) == null) {
+          backupKey = candidate;
+          break;
+        }
+      }
+      if (!backupKey) throw new Error("削除対象アカウントの復元用バックアップを確保できませんでした。");
+      localStorage.setItem(backupKey, value);
+      if (localStorage.getItem(backupKey) !== value) {
+        throw new Error("削除対象アカウントの復元用バックアップを検証できませんでした。");
+      }
+      backups.push({ key: backupKey, value });
+    }
+    return backups;
+  }
+
   function applySnapshot(payload, options = {}) {
     const valid = validateSnapshot(payload, { enforceCloudLimit: options.enforceCloudLimit !== false });
-    const merged = mergeSnapshotWithLocal(valid);
+    const removedAccountIds = [...new Set((Array.isArray(options.removedAccountIds) ? options.removedAccountIds : [])
+      .map((id) => String(id || "")).filter(Boolean))];
+    const merged = mergeSnapshotWithLocal(valid, { removedAccountIds });
     restoring = true;
     const previous = new Map();
     const writes = [];
     try {
       preserveOverwrittenPrimaryBodies(valid);
+      preserveRemovedAccountBodies(removedAccountIds);
       for (const item of merged.entries) {
-        previous.set(item.key, localStorage.getItem(item.key));
+        const before = localStorage.getItem(item.key);
+        if (before === item.value) continue;
+        previous.set(item.key, before);
         writes.push(item.key);
         localStorage.setItem(item.key, item.value);
         if (localStorage.getItem(item.key) !== item.value) throw new Error("保存内容を読み戻せませんでした。");
+      }
+      for (const id of removedAccountIds) {
+        for (const key of ["lbt_account_" + id, "lbt_epoch_account_" + id]) {
+          const before = localStorage.getItem(key);
+          if (before == null) continue;
+          previous.set(key, before);
+          writes.push(key);
+          localStorage.removeItem(key);
+          if (localStorage.getItem(key) != null) throw new Error("削除対象アカウントの保存領域を整理できませんでした。");
+        }
       }
       writeStorage(ENABLED_KEY, options.enableSync === false ? "0" : "1");
       if (Number.isSafeInteger(options.revision) && options.revision > 0) writeStorage(REVISION_KEY, String(options.revision));
@@ -762,7 +1148,12 @@
     }
     window.LBT_accounts?.rebaseAfterRestore?.();
     try { window.dispatchEvent(new CustomEvent("lbt:accounts-changed")); } catch (_) {}
-    emit({ remoteExists: true, revision: Number(options.revision) || state.revision, conflict: false, label: "復元済み", message: "バックアップの内容を取り込みました。同じIDのアカウントは復元内容で更新し、端末にしかないアカウントは保持しています。" });
+    emit({ remoteExists: true, revision: Number(options.revision) || state.revision, conflict: false,
+      label: "復元済み",
+      message: removedAccountIds.length
+        ? "選択した差分を取り込み、削除を選んだアカウントの本体・索引・アイコンを整理しました。削除前の本体は端末内バックアップへ退避しています。"
+        : "バックアップの内容を取り込みました。同じIDのアカウントは復元内容で更新し、端末にしかないアカウントは保持しています。"
+    });
     return true;
   }
   function getActiveAccountId() {
@@ -1531,6 +1922,7 @@
       }
     }
     if (hasLocal) downloadSnapshot(local, "before-cloud-restore");
+    removeStorage(LOCAL_HISTORY_RESTORE_PENDING_KEY);
     applySnapshot(valid, { revision, enableSync: true });
     const recoveryKeySaved = recoveryKey ? rememberRecoveryKey(recoveryKey) : true;
     writeSyncBaseline(await hashSnapshot(valid), revision);
@@ -1566,17 +1958,142 @@
     removeStorage(LAST_SYNC_CHECK_KEY);
     removeStorage(LAST_VERIFIED_AT_KEY);
     removeStorage(LAST_VERIFIED_KEY_HASH_KEY);
+    removeStorage(LOCAL_HISTORY_RESTORE_PENDING_KEY);
     pendingComparison = null;
     emit({ mode: "local", label: "JSONから復元しました", message: "ローカルJSONから復元しました。オンラインへは送信していません。", remoteExists: false, revision: 0, conflict: false, comparison: null });
     announceRestored();
     return true;
   }
+  async function getHistoricalSnapshot(revision, recoveryKey = null) {
+    const key = validRecoveryKey(recoveryKey || readRecoveryKey());
+    const wanted = Number(revision);
+    if (!Number.isSafeInteger(wanted) || wanted < 1) throw new Error("取得する過去世代を選んでください。");
+    const results = await Promise.all([
+      callProvider(RECOVERY_ENDPOINT, { action: "get_revision", revision: wanted, recoveryKey: key }, "supabase")
+        .then((data) => ({ ok: true, data })).catch((error) => ({ ok: false, error })),
+      callProvider(CLOUDFLARE_RECOVERY_ENDPOINT, { action: "get_revision", revision: wanted, recoveryKey: key }, "cloudflare")
+        .then((data) => ({ ok: true, data })).catch((error) => ({ ok: false, error }))
+    ]);
+    const available = results.filter((item) => item.ok && item.data.found && item.data.payload);
+    if (!available.length) {
+      const errors = results.filter((item) => !item.ok).map((item) => item.error?.message || "");
+      throw new Error(errors.join(" / ") || "指定した過去世代は保管されていないか、保持期間を過ぎています。");
+    }
+    const hashes = available.map((item) => String(item.data.payloadHash || item.data.payload_hash || ""));
+    if (hashes.length > 1 && hashes[0] && hashes[1] && hashes[0] !== hashes[1]) {
+      throw new Error("SupabaseとCloudflareの同じ過去世代に異なるデータがあります。安全のため取得を停止しました。");
+    }
+    const selected = available[0].data;
+    const opened = await openSealedBackup(selected.payload, key);
+    const payload = validateSnapshot(opened, { enforceCloudLimit: false });
+    return {
+      payload,
+      revision: wanted,
+      payloadHash: await hashSnapshot(payload),
+      provider: available[0].data._provider || "supabase",
+      mirrorAvailable: available.length === 2
+    };
+  }
+
   async function restoreRevision(revision) {
     const key = readRecoveryKey();
-    if (!key) throw new Error("過去の世代を復元するには復旧キーが必要です。");
-    const result = await callRecovery({ action: "restore_revision", revision: Number(revision), recoveryKey: key });
-    if (!result.found || !result.payload) throw new Error("指定した世代を復元できませんでした。");
-    return await restorePayload(await openSealedBackup(result.payload, key), Number(result.revision), key);
+    if (!key) throw new Error("過去の世代を取り込むには復旧キーが必要です。");
+    const currentHead = await getRemote({ metadataOnly: true, recoveryKey: key });
+    if (!currentHead.found) throw new Error("オンライン保全データが見つかりません。");
+    const selected = await getHistoricalSnapshot(revision, key);
+    const latestHead = await getRemote({ metadataOnly: true, recoveryKey: key });
+    if (!latestHead.found || Number(latestHead.revision) !== Number(currentHead.revision)) {
+      const error = new Error("過去世代の取得中にクラウドの最新状態が変わりました。再確認してください。");
+      error.status = 409;
+      throw error;
+    }
+    const local = collectLocalSnapshot({ enforceCloudLimit: false });
+    const localHash = await hashSnapshot(local);
+    const syncWasEnabled = readStorage(ENABLED_KEY) === "1";
+    if (hasMeaningfulLocalData(local)
+      && !confirm("選択した過去世代をこの端末だけに取り込みます。クラウドの最新世代と他端末のデータは変更しません。現在の端末データはJSONファイルにも退避します。続けますか？")) return false;
+    if (hasMeaningfulLocalData(local)) downloadSnapshot(local, "before-local-history-restore");
+    if (await hashSnapshot(collectLocalSnapshot({ enforceCloudLimit: false })) !== localHash) {
+      throw new Error("確認中にこの端末のデータが変更されたため、取り込みを中止しました。");
+    }
+    applySnapshot(selected.payload, { enableSync: syncWasEnabled, enforceCloudLimit: false });
+    writeStorage(LOCAL_HISTORY_RESTORE_PENDING_KEY, "1");
+    emit({
+      localHistoryRestorePending: true,
+      remoteExists: true,
+      revision: Number(latestHead.revision),
+      conflict: false,
+      label: "過去世代をこの端末へ取り込みました",
+      message: "世代 " + selected.revision + " の内容をこの端末だけに取り込みました。共有データへの自動反映は一時停止中です。共有する場合は「この端末の復元内容を共有」を選択してください。"
+    });
+    announceRestored();
+    return true;
+  }
+
+  async function publishLocalHistoryRestore() {
+    if (readStorage(LOCAL_HISTORY_RESTORE_PENDING_KEY) !== "1") return false;
+    if (!confirm(
+      "この端末に取り込んだ過去世代の内容を共有データへ反映します。\n\n" +
+      "他端末にも変更が伝わります。最新の共有内容と比較し、安全に統合できない項目があれば選択を求めます。\n\n続けますか？"
+    )) return false;
+    removeStorage(LOCAL_HISTORY_RESTORE_PENDING_KEY);
+    writeStorage(LAST_SYNC_CHECK_KEY, String(Date.now() - SYNC_INTERVAL_MS));
+    setEnabled(true);
+    emit({ localHistoryRestorePending: false, label: "復元内容を共有する準備ができました", message: "端末と共有データを比較しています。" });
+    await syncAutomatically();
+    return true;
+  }
+
+  async function restoreCloudRevision(revision) {
+    const key = readRecoveryKey();
+    if (!key) throw new Error("共有データ全体を過去世代へ戻すには復旧キーが必要です。");
+    const currentHead = await getRemote({ metadataOnly: true, recoveryKey: key });
+    if (!currentHead.found) throw new Error("オンライン保全データが見つかりません。");
+    const selected = await getHistoricalSnapshot(revision, key);
+    const local = collectLocalSnapshot({ enforceCloudLimit: false });
+    const localHash = await hashSnapshot(local);
+    if (!confirm(
+      "共有データ全体を世代 " + selected.revision + " に戻します。\n\n" +
+      "この操作はクラウドの最新世代を新しい世代として更新し、同じ復旧キーを使う他端末にも影響します。\n" +
+      "現在のクラウド世代は履歴に残します。現在の端末データもJSONへ退避します。\n\n続けますか？"
+    )) return false;
+    if (hasMeaningfulLocalData(local)) downloadSnapshot(local, "before-shared-history-restore");
+    const latestHead = await getRemote({ metadataOnly: true, recoveryKey: key });
+    if (!latestHead.found || Number(latestHead.revision) !== Number(currentHead.revision)) {
+      throw new Error("確認中にクラウドの最新世代が変わりました。共有データの復元を中止しました。");
+    }
+    const result = await callRecovery({
+      action: "restore_revision",
+      revision: Number(selected.revision),
+      expectedRevision: Number(currentHead.revision),
+      recoveryKey: key
+    });
+    if (!result.found || !result.payload) throw new Error("共有データ全体の復元に失敗しました。");
+    const opened = validateSnapshot(await openSealedBackup(result.payload, key), { enforceCloudLimit: false });
+    const restoredHash = await hashSnapshot(opened);
+    if (restoredHash !== selected.payloadHash) {
+      throw new Error("クラウドの復元結果が選択した過去世代と一致しません。クラウド履歴を保持しているため、最新状態を再照合してください。");
+    }
+    if (await hashSnapshot(collectLocalSnapshot({ enforceCloudLimit: false })) !== localHash) {
+      emit({
+        label: "クラウド全体を復元・端末への反映は保留",
+        message: "共有クラウドは世代 " + selected.revision + " の内容で新しい世代へ更新しましたが、処理中にこの端末の編集が発生したため端末への反映は行っていません。端末データは残っています。再照合してください。"
+      });
+      return false;
+    }
+    removeStorage(LOCAL_HISTORY_RESTORE_PENDING_KEY);
+    applySnapshot(opened, { revision: Number(result.revision), enableSync: true, enforceCloudLimit: false });
+    writeSyncBaseline(restoredHash, Number(result.revision));
+    setEnabled(true);
+    emit({
+      remoteExists: true,
+      revision: Number(result.revision),
+      conflict: false,
+      label: "共有データ全体を過去世代へ復元しました",
+      message: "世代 " + selected.revision + " の内容を新しいクラウド世代として保存しました。次回同期から他端末にも反映されます。"
+    });
+    announceRestored();
+    return true;
   }
   async function disableOnline() {
     if (!confirm("この端末の自動同期を停止します。保存済みクラウドデータも復旧キーも削除されません。手動での復元や同期は引き続き利用できます。続けますか？")) return false;
@@ -1590,6 +2107,15 @@
   }
   async function syncAutomatically() {
     if (readStorage(ENABLED_KEY) !== "1" || restoring || !navigator.onLine) return;
+    if (readStorage(LOCAL_HISTORY_RESTORE_PENDING_KEY) === "1") {
+      emit({
+        localHistoryRestorePending: true,
+        label: "過去世代の共有は保留中",
+        message: "この端末だけに取り込んだ過去世代は共有クラウドへ自動反映しません。共有する場合は明示的に実行してください。"
+      });
+      return;
+    }
+    if (pendingMerge) return;
     if (syncPromise) return syncPromise;
     const key = readRecoveryKey();
     if (!key) return;
@@ -1638,12 +2164,55 @@
           return;
         }
 
-        const localUnchanged = baselineTrusted && baselineHash === localHash;
-        const merged = mergeUnambiguousSnapshots(payload, latest.payload, {
-          preferCloudChanges: localUnchanged
+        let threeWay = null;
+        if (baselineTrusted && known > 0 && known < Number(latest.revision)) {
+          try {
+            const base = await getHistoricalSnapshot(known, key);
+            if (base && await hashSnapshot(base.payload) === baselineHash) {
+              threeWay = mergeThreeWaySnapshots(base.payload, payload, latest.payload);
+            }
+          } catch (_) {
+            /* A pruned/missing common generation falls back to the conservative legacy merge. */
+          }
+        }
+        if (threeWay && threeWay.invalid) {
+          emit({
+            conflict: true,
+            remoteExists: true,
+            revision: Number(latest.revision),
+            label: "同期データの完全性を確認できません",
+            message: "三者比較の統合結果を完全なアカウントデータとして検証できませんでした。自動反映を止めています。JSON退避後に手動で照合してください。"
+          });
+          return;
+        }
+        if (threeWay && threeWay.conflicts.length) {
+          pendingMerge = {
+            key,
+            base: null,
+            local: payload,
+            remote: latest.payload,
+            localHash,
+            remoteHash: latestHash,
+            revision: Number(latest.revision),
+            baseRevision: known,
+            conflicts: threeWay.conflicts
+          };
+          emit({
+            mergeReview: threeWay.conflicts,
+            conflict: true,
+            remoteExists: true,
+            revision: Number(latest.revision),
+            label: "一部の項目で確認が必要",
+            message: "変更が重ならない項目は自動統合できますが、同じ項目に異なる変更があります。該当項目だけ選択してください。未解決の間は自動上書きを停止します。"
+          });
+          return;
+        }
+        const merged = threeWay?.snapshot || mergeUnambiguousSnapshots(payload, latest.payload, {
+          preferCloudChanges: baselineTrusted && baselineHash === localHash
         });
         if (merged) {
-          const stillCurrent = await hashSnapshot(collectLocalSnapshot()) === localHash;
+          const mergedHash = await hashSnapshot(merged);
+          const stillCurrent = await hashSnapshot(collectLocalSnapshot({ enforceCloudLimit: false })) === localHash;
           if (!stillCurrent) {
             writeStorage(LAST_SYNC_CHECK_KEY, String(Date.now() - SYNC_INTERVAL_MS));
             emit({ conflict: false, label: "ローカル更新を検出", message: "照合中に端末データが更新されました。最新内容を次のチェックで保全します。古いスナップショットは送信していません。" });
@@ -1655,27 +2224,54 @@
             changedError.status = 409;
             throw changedError;
           }
-          const mergedHash = await hashSnapshot(merged);
-          const result = await callRecovery({
-            action: "backup", expectedRevision: Number(latest.revision), payload: merged, recoveryKey: key
-          });
-          if (result.conflict) {
-            const conflictError = new Error("同期中にクラウド側が更新されました。再照合してください。");
-            conflictError.status = 409;
-            throw conflictError;
+          let savedRevision = Number(latest.revision);
+          let result = null;
+          if (mergedHash !== latestHash) {
+            result = await callRecovery({
+              action: "backup", expectedRevision: Number(latest.revision), payload: merged, recoveryKey: key
+            });
+            if (result.conflict) {
+              const conflictError = new Error("同期中にクラウド側が更新されました。再照合してください。");
+              conflictError.status = 409;
+              throw conflictError;
+            }
+            if (!result.found) throw new Error("統合したオンライン保全データを保存できませんでした。");
+            savedRevision = Number(result.revision);
           }
-          if (!result.found) throw new Error("統合したオンライン保全データを保存できませんでした。");
+          const localStillCurrent = await hashSnapshot(collectLocalSnapshot({ enforceCloudLimit: false })) === localHash;
+          if (!localStillCurrent) {
+            /* Keep the pre-merge baseline. The next run must three-way merge
+               the extra local edits against the just-written cloud generation. */
+            writeStorage(LAST_SYNC_CHECK_KEY, String(Date.now() - SYNC_INTERVAL_MS + SYNC_RETRY_MS));
+            retryAfterFailure = true;
+            emit({
+              conflict: false,
+              remoteExists: true,
+              revision: savedRevision,
+              label: "クラウド統合済み・端末に追加編集あり",
+              message: "安全な差分をクラウドへ統合しました。処理中にこの端末へ追加編集が発生したため、その編集は保持し、前回の共通基準を維持して15分後に再比較します。"
+            });
+            return;
+          }
           if (mergedHash !== localHash) {
-            applySnapshot(merged, { enableSync: true, revision: Number(result.revision) });
+            applySnapshot(merged, {
+              enableSync: true,
+              revision: savedRevision,
+              removedAccountIds: threeWay?.removedAccountIds || []
+            });
             announceRestored();
           }
-          writeSyncBaseline(mergedHash, result.revision);
-          const dualProtected = result._mirror && result._mirror.ok;
+          writeSyncBaseline(mergedHash, savedRevision);
+          const dualProtected = result
+            ? Boolean(result._mirror && result._mirror.ok)
+            : latest.mirrorSynced !== false && !latest.secondaryUnavailable && !latest.repairPending;
           emit({
-            conflict: false, remoteExists: true, revision: Number(result.revision),
-            label: dualProtected ? "既存データを統合・二重保全済み" : "既存データを統合・保全済み",
+            conflict: false, mergeReview: null, remoteExists: true, revision: savedRevision,
+            label: dualProtected ? "差分を統合・二重保全済み" : "差分を統合・保全済み",
             mirrorSynced: dualProtected,
-            message: "旧バージョンの同期基準を再照合し、同じアカウントの競合しないデータと片側だけにあるアカウントを統合しました。統合前のクラウド世代は復元履歴に残しています。"
+            message: mergedHash === latestHash
+              ? "クラウド側だけの変更をこの端末へ反映しました。クラウドの世代は増やしていません。"
+              : "前回の共通世代から三者比較し、競合しない項目だけを統合して新しい保全世代を作成しました。変更のない項目は書き換えていません。"
           });
           return;
         }
@@ -1809,6 +2405,7 @@
     const [view, setView] = React.useState(getStatus());
     const [recoveryDraft, setRecoveryDraft] = React.useState("");
     const [showRecoveryKey, setShowRecoveryKey] = React.useState(false);
+    const [mergeChoices, setMergeChoices] = React.useState({});
     const fileInput = React.useRef(null);
     React.useEffect(() => {
       const onStatus = (event) => setView({ ...event.detail });
@@ -1816,6 +2413,7 @@
       initialize().catch((error) => emit({ label: "オンライン保全を初期化できません", message: error.message || "設定を確認してください。" }));
       return () => window.removeEventListener("lbt:cloud-backup-status", onStatus);
     }, []);
+    React.useEffect(() => { setMergeChoices({}); }, [view.mergeReview]);
     const run = async (fn) => {
       emit({ busy: true });
       try { await fn(); }
@@ -1863,11 +2461,12 @@
         h("span", { className: "lbt-cloud-chevron", "aria-hidden": "true" }, "⌄")
       ),
       h("div", { className: "lbt-cloud-content" },
-      h("p", { className: "lbt-cloud-description" }, "編集内容は端末内へ自動保存し、オンライン保全は1時間ごとにまとめて行います。履歴容量は復旧キーごとに分離し、Supabaseは現行1MiB・履歴1.5MiB、Cloudflare D1は現行12MiB・履歴12MiBを上限にします。Supabaseの容量上限を超える場合はD1へ自動退避します。保持世代数は各保管庫のデータ量に応じて調整します。"),
+      h("p", { className: "lbt-cloud-description" }, "編集内容はこの端末へ自動保存されます。オンライン保全は1時間ごとに最新の変更をまとめて保存し、他端末との引継ぎにも使えます。"),
       h("p", { className: "lbt-cloud-message", role: "status", "aria-live": "polite" }, view.message),
-      !hasKey ? h(React.Fragment, null,
-        h("p", { className: "lbt-cloud-provider-note" }, "まだ復旧キーがない場合は発行してください。すでにキーを持っている場合は、下の入力欄から復元できます。")
-      ) : h("p", { className: "lbt-cloud-account" }, "復旧キーはこの端末に保存されています。バックアップ内容や更新回数が変わっても、同じキーで最新データを取得できます。"),
+      h("section", { className: "lbt-cloud-section", "aria-label": "この端末を引継ぎ元にする" },
+        h("h3", null, "この端末を引継ぎ元にする"),
+        !hasKey ? h("p", { className: "lbt-cloud-provider-note" }, "初回だけオンライン保全を設定します。発行した復旧キーを別端末でも使います。")
+          : h("p", { className: "lbt-cloud-account" }, "この端末はオンライン保全に接続されています。復旧キーは他端末への引継ぎにも使えます。"),
       hasKey ? h("section", { className: "lbt-cloud-key-access", "aria-label": "保存済み復旧キー" },
         h("div", { className: "lbt-cloud-actions" },
           button(showRecoveryKey ? "復旧キーを隠す" : "復旧キーを表示",
@@ -1882,11 +2481,20 @@
         )
       ) : null,
       h("div", { className: "lbt-cloud-actions" },
-        !hasKey && !comparison ? button("復旧キーを発行して保全", () => run(createRecoveryKey), "is-primary") : null,
-        button("全アカウントをJSON保存", () => run(async () => exportLocalBackup()))
+        !hasKey && !comparison ? button("オンライン保全を開始", () => run(createRecoveryKey), "is-primary") : null
       ),
+      h("p", { className: "lbt-cloud-key-note" }, "別端末へ引き継ぐときは、この端末に表示・保存された復旧キーを新しい端末へ入力してください。"),
+      ),
+      h("section", { className: "lbt-cloud-section", "aria-label": "別端末から引き継ぐ" },
+        h("h3", null, "別端末から引き継ぐ"),
+        h("p", { className: "lbt-cloud-section-note" }, "引継ぎ先の端末で復旧キーを入力すると、変更内容を照合して取り込みます。"),
+      view.localHistoryRestorePending ? h("div", { className: "lbt-cloud-merge-review" },
+        h("strong", null, "過去世代をこの端末だけに取り込みました"),
+        h("p", null, "共有データへの自動反映は停止しています。共有する操作を行うまで、他端末の内容は変更されません。"),
+        button("この端末の復元内容を共有", () => run(publishLocalHistoryRestore), "is-primary")
+      ) : null,
       h("div", { className: "lbt-cloud-recovery" },
-        h("label", { htmlFor: "lbt-cloud-recovery-key" }, "復旧キーを入力してデータを照合（ログイン不要）"),
+        h("label", { htmlFor: "lbt-cloud-recovery-key" }, "引継ぎ元の復旧キー"),
         h("div", { className: "lbt-cloud-recovery-row" },
           h("input", {
             id: "lbt-cloud-recovery-key",
@@ -1902,6 +2510,35 @@
             () => run(() => compareLocalAndCloud(recoveryDraft.trim() || null)), "is-primary")
         )
       ),
+      Array.isArray(view.mergeReview) && view.mergeReview.length ? h("section", { className: "lbt-cloud-merge-review", "aria-label": "競合した項目の選択" },
+        h("div", { className: "lbt-cloud-compare-heading" },
+          h("strong", null, "競合した項目だけ選択してください"),
+          h("span", null, view.mergeReview.length + "件")
+        ),
+        h("p", null, "変更が重ならない項目は自動統合済みです。以下の項目だけ、この端末かクラウドのどちらを残すか選択します。"),
+        view.mergeReview.map((item, index) => h("div", { className: "lbt-cloud-conflict-row", key: item.id },
+          h("strong", null, item.label + (item.path?.length
+            ? " / " + (item.storageKey === "lbt_accounts_index" && item.path[0] === "accounts"
+              ? "アカウントの追加・削除" : item.path.join(" › "))
+            : "")),
+          h("div", { className: "lbt-cloud-conflict-values" },
+            h("div", null, h("span", null, "この端末"), h("code", null, item.localPreview)),
+            h("div", null, h("span", null, "クラウド"), h("code", null, item.remotePreview))
+          ),
+          h("label", { htmlFor: "lbt-sync-conflict-" + index }, "残す内容"),
+          h("select", {
+            id: "lbt-sync-conflict-" + index,
+            value: mergeChoices[item.id] || "",
+            onChange: (event) => setMergeChoices((previous) => ({ ...previous, [item.id]: event.target.value }))
+          },
+            h("option", { value: "" }, "選択してください"),
+            h("option", { value: "local" }, item.localPreview === "（削除）" ? "この端末側の削除" : "この端末の内容"),
+            h("option", { value: "remote" }, item.remotePreview === "（削除）" ? "クラウド側の削除" : "クラウドの内容")
+          )
+        )),
+        button("選択した内容で差分を同期", () => run(() => resolvePendingMerge(mergeChoices)), "is-primary",
+          view.mergeReview.some((item) => !mergeChoices[item.id]))
+      ) : null,
       comparison ? h("section", { className: "lbt-cloud-compare", "aria-label": "ローカルとクラウドの比較結果", role: "region" },
         h("div", { className: "lbt-cloud-compare-heading" },
           h("strong", null, comparison.title || "比較結果"),
@@ -1935,10 +2572,10 @@
           ) : null,
           h("div", { className: "lbt-cloud-actions lbt-cloud-compare-actions" },
             comparison.relation === "identical" ? h("p", { className: "lbt-cloud-compare-equal" }, "すでに一致しているため、更新操作は不要です。") : null,
-            button("クラウドの内容でこの端末を復元", () => run(restoreComparedCloud), "is-primary",
+            button("クラウド側の変更をこの端末へ取り込む", () => run(restoreComparedCloud), "is-primary",
               comparison.relation === "identical" || (!comparison.cloudMeaningful && comparison.localMeaningful)),
             comparison.localMeaningful
-              ? button("この端末の内容でクラウドを更新", () => run(updateCloudFromComparedLocal), "",
+              ? button("この端末の変更を共有データへ反映", () => run(updateCloudFromComparedLocal), "",
                 comparison.relation === "identical")
               : h("p", { className: "lbt-cloud-compare-warning" }, "この端末に有効なデータがないため、空の内容でクラウドを上書きする操作は表示しません。")
           )
@@ -1949,6 +2586,28 @@
           emit({ comparison: null, label: "照合結果を閉じました", message: "ローカルデータは変更していません。保存先の状態を再確認しました。" });
         }))
       ) : null,
+      ),
+      h("section", { className: "lbt-cloud-section", "aria-label": "JSONファイルで退避・復旧" },
+        h("h3", null, "JSONファイルで退避・復旧"),
+        h("p", { className: "lbt-cloud-section-note" }, "オンライン保全とは別に、全アカウントをファイルへ保存できます。端末移行や緊急時の独立バックアップに使います。"),
+        h("div", { className: "lbt-cloud-actions" },
+          button("全アカウントをJSON保存", () => run(async () => exportLocalBackup())),
+          button("JSONファイルから取り込む", () => fileInput.current?.click())
+        ),
+        h("input", {
+          ref: fileInput,
+          type: "file",
+          accept: "application/json,.json",
+          hidden: true,
+          onChange: (event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) run(() => restoreFromFile(file));
+          }
+        })
+      ),
+      h("details", { className: "lbt-cloud-advanced" },
+        h("summary", null, "過去の世代・詳細設定"),
       view.remoteExists ? h(React.Fragment, null,
         h("div", { className: "lbt-cloud-actions" },
           hasKey ? button("過去の世代を確認", () => run(loadHistory)) : null
@@ -1957,29 +2616,140 @@
           h("strong", null, "復元できる過去の世代（Supabase: 毎時48＋日次14／Cloudflare: 毎時48＋日次30）"),
           view.history.map((item) => h("div", { className: "lbt-cloud-history-row", key: item.revision },
             h("span", null, "世代 " + item.revision + "・" + new Date(item.saved_at).toLocaleString()),
-            button("この世代を復元", () => run(() => restoreRevision(item.revision)))
+            button("この端末に取り込む", () => run(() => restoreRevision(item.revision)), "is-primary"),
+            button("共有データ全体を戻す", () => run(() => restoreCloudRevision(item.revision)), "is-danger")
           ))
         ) : null
       ) : (hasKey && view.localMeaningful && !comparison) ? button("この端末のデータを初回保存", () => run(() => backupLocalToCloud({ force: false })), "is-primary") : null,
-      h("input", {
-        ref: fileInput,
-        type: "file",
-        accept: "application/json,.json",
-        hidden: true,
-        onChange: (event) => {
-          const file = event.target.files?.[0];
-          event.target.value = "";
-          if (file) run(() => restoreFromFile(file));
-        }
-      }),
       h("div", { className: "lbt-cloud-actions" },
-        button("JSONファイルから復元", () => fileInput.current?.click()),
         hasKey ? button("この端末の自動同期を停止", () => run(disableOnline), "is-danger") : null,
         hasKey ? button("この端末から復旧キーを削除", () => run(removeLocalRecoveryKey), "is-danger") : null
       ),
-      h("p", { className: "lbt-cloud-footnote" }, "復旧キー自体は保存せずハッシュのみを保持します。クラウドへ保存されるJSON本体は、復旧キーから導出した鍵でアプリ独自の暗号化（AES-256-GCM）を行い、平文は送信しません。暗号化に対応しない環境では平文で送ります。復旧キーはデータ更新・同期・世代変更・保存先切替で変化しません。LBT内に再発行操作はありません。復旧キーを公開チャンネルへ貼らず、別の安全な場所にもJSONバックアップを保管してください。")
+      h("p", { className: "lbt-cloud-footnote" }, "復旧キー自体は保存せずハッシュのみを保持します。クラウドへ保存されるJSON本体は、復旧キーから導出した鍵でアプリ独自の暗号化（AES-256-GCM）を行い、平文は送信しません。暗号化に対応しない環境では平文で送ります。復旧キーはデータ更新・同期・世代変更・保存先切替で変化しません。LBT内に再発行操作はありません。公開チャンネルへ貼らず、別の安全な場所にもJSONバックアップを保管してください。")
+      )
       )
     );
+  }
+
+  async function resolvePendingMerge(choices = {}) {
+    const pending = pendingMerge;
+    if (!pending) throw new Error("確認が必要な同期差分はありません。");
+    const localNow = collectLocalSnapshot({ enforceCloudLimit: false });
+    if (await hashSnapshot(localNow) !== pending.localHash) {
+      pendingMerge = null;
+      emit({ mergeReview: null, conflict: true, label: "端末データが更新されました", message: "差分確認後に端末データが変更されたため、古い比較結果を破棄しました。再照合してください。" });
+      throw new Error("差分確認後に端末データが変更されています。再照合してください。");
+    }
+    const currentRemote = await getRemote({ recoveryKey: pending.key });
+    const currentRemoteHash = currentRemote.found && currentRemote.payload
+      ? await hashSnapshot(currentRemote.payload) : "";
+    if (!currentRemote.found || Number(currentRemote.revision) !== pending.revision
+      || currentRemoteHash !== pending.remoteHash) {
+      pendingMerge = null;
+      emit({ mergeReview: null, conflict: true, label: "クラウドが更新されました", message: "差分確認中にクラウドが更新されたため、古い比較結果を破棄しました。再照合してください。" });
+      throw new Error("差分確認後にクラウド側が更新されています。再照合してください。");
+    }
+    const baseResult = await getHistoricalSnapshot(pending.baseRevision, pending.key);
+    if (await hashSnapshot(baseResult.payload) !== String(readStorage(BASELINE_HASH_KEY) || "").toLowerCase()) {
+      pendingMerge = null;
+      emit({ mergeReview: null, conflict: true, label: "共通基準を確認できません", message: "比較に使用した共通世代が一致しなくなりました。再照合してください。" });
+      throw new Error("三者比較の共通基準が変わりました。再照合してください。");
+    }
+    const merged = mergeThreeWaySnapshots(baseResult.payload, localNow, currentRemote.payload, choices);
+    if (!merged || merged.invalid || !merged.snapshot) throw new Error("統合データを安全に検証できませんでした。");
+    if (merged.conflicts.length) {
+      pendingMerge = { ...pending, conflicts: merged.conflicts };
+      emit({ mergeReview: merged.conflicts, conflict: true, label: "未選択の競合があります", message: "すべての競合項目で、この端末かクラウドのどちらを残すか選択してください。" });
+      throw new Error("未選択の競合項目があります。");
+    }
+    if (merged.removedAccountIds?.length) {
+      const names = merged.removedAccountIds.map((id) =>
+        accountRowsFromSnapshot(baseResult.payload).find((row) => row.id === id)?.name || id
+      );
+      if (!confirm(
+        "次のアカウントを共有データから削除します: " + names.join("、") + "\n\n" +
+        "削除前のこの端末の全アカウントデータをJSONへ退避します。削除を選択すると、共有先とこの端末のアカウント一覧から対象が外れます。\n\n続けますか？"
+      )) return false;
+      downloadSnapshot(localNow, "before-account-sync-delete");
+    }
+
+    /* Re-check both sides after any confirmation dialog and immediately before
+       writing. A stale comparison must never publish an older selection. */
+    const localBeforeWrite = collectLocalSnapshot({ enforceCloudLimit: false });
+    if (await hashSnapshot(localBeforeWrite) !== pending.localHash) {
+      pendingMerge = null;
+      emit({ mergeReview: null, conflict: true, label: "端末データが更新されました", message: "確認中に端末データが変更されたため、古い比較結果を破棄しました。再比較します。" });
+      scheduleSync({ immediate: true });
+      throw new Error("差分の確認後に端末データが変更されています。再照合してください。");
+    }
+    const remoteBeforeWrite = await getRemote({ recoveryKey: pending.key });
+    const remoteBeforeWriteHash = remoteBeforeWrite.found && remoteBeforeWrite.payload
+      ? await hashSnapshot(remoteBeforeWrite.payload) : "";
+    if (!remoteBeforeWrite.found || Number(remoteBeforeWrite.revision) !== pending.revision
+      || remoteBeforeWriteHash !== pending.remoteHash) {
+      pendingMerge = null;
+      emit({ mergeReview: null, conflict: true, label: "クラウドが更新されました", message: "確認中にクラウドが更新されたため、古い比較結果を破棄しました。再比較します。" });
+      scheduleSync({ immediate: true });
+      throw new Error("差分の確認後にクラウド側が更新されています。再照合してください。");
+    }
+    const mergedHash = await hashSnapshot(merged.snapshot);
+    let revision = Number(currentRemote.revision);
+    let result = null;
+    if (mergedHash !== currentRemoteHash) {
+      result = await callRecovery({
+        action: "backup",
+        expectedRevision: Number(currentRemote.revision),
+        payload: merged.snapshot,
+        recoveryKey: pending.key
+      });
+      if (result.conflict || !result.found) {
+        const error = new Error("統合内容を保存する直前にクラウドの世代が変わりました。再照合してください。");
+        error.status = 409;
+        throw error;
+      }
+      revision = Number(result.revision);
+    }
+    const localAfterSave = collectLocalSnapshot({ enforceCloudLimit: false });
+    const localStillAtComparedVersion = await hashSnapshot(localAfterSave) === pending.localHash;
+    if (!localStillAtComparedVersion) {
+      /* The cloud write succeeded, but newer local edits arrived while it was in
+         flight. Do not advance the checkpoint: the next run needs the old base. */
+      pendingMerge = null;
+      writeStorage(LAST_SYNC_CHECK_KEY, String(Date.now() - SYNC_INTERVAL_MS));
+      emit({
+        mergeReview: null,
+        conflict: false,
+        remoteExists: true,
+        revision,
+        label: "共有データを更新・端末の追加編集あり",
+        message: "選択した差分は共有データへ保存しました。処理中にこの端末へ追加編集が発生したため、端末の内容はそのまま保持し、前回の共通基準からすぐに再比較します。"
+      });
+      scheduleSync({ immediate: true });
+      return true;
+    }
+    if (mergedHash !== pending.localHash) {
+      applySnapshot(merged.snapshot, {
+        enableSync: true,
+        revision,
+        removedAccountIds: merged.removedAccountIds || []
+      });
+      announceRestored();
+    }
+    writeSyncBaseline(mergedHash, revision);
+    pendingMerge = null;
+    const dualProtected = result
+      ? Boolean(result._mirror && result._mirror.ok)
+      : currentRemote.mirrorSynced !== false && !currentRemote.secondaryUnavailable && !currentRemote.repairPending;
+    emit({
+      mergeReview: null,
+      conflict: false,
+      remoteExists: true,
+      revision,
+      label: dualProtected ? "競合を解決・二重保全済み" : "競合を解決・保全済み",
+      mirrorSynced: dualProtected,
+      message: "選択した項目だけを統合して新しい保全世代を作成しました。反映対象外のデータは維持しています。"
+    });
+    return true;
   }
 
   window.LBTCloudBackup = {
@@ -1993,6 +2763,10 @@
     restoreCloud,
     restoreFromFile,
     restoreRevision,
+    publishLocalHistoryRestore,
+    restoreCloudRevision,
+    getHistoricalSnapshot,
+    resolvePendingMerge,
     loadHistory,
     backupLocalToCloud,
     exportLocalBackup,
@@ -2003,7 +2777,14 @@
     initialize
   };
   window.LBTCloudBackupPanel = CloudBackupPanel;
+  if (window.__LBT_TEST_HOOKS_ENABLED__ === true) {
+    window.__LBT_TEST_HOOKS__ = Object.freeze({ mergeThreeWaySnapshots, applySnapshot });
+  }
   window.addEventListener("lbt:backup-source-changed", () => {
+    if (pendingMerge) {
+      pendingMerge = null;
+      emit({ mergeReview: null, conflict: true, label: "端末データが更新されました", message: "差分確認中に端末データが更新されたため、古い比較結果を破棄しました。再照合してください。" });
+    }
     if (pendingComparison) {
       pendingComparison = null;
       emit({ comparison: null, label: "ローカルデータが変更されました", message: "端末内データが変更されたため、以前の比較結果を破棄しました。再照合してください。" });

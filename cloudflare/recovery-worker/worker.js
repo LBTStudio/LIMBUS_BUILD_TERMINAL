@@ -288,7 +288,7 @@ async function handleRecovery(req, env) {
   let body;
   try { body = await req.json(); } catch (_) { throw jsonError("JSONリクエストを読み取れません。", 400); }
   const action = String(body.action || "");
-  const supported = new Set(["head", "get", "backup", "create_recovery", "replicate", "history", "restore_revision"]);
+  const supported = new Set(["head", "get", "get_revision", "backup", "create_recovery", "replicate", "history", "restore_revision"]);
   if (!supported.has(action)) throw jsonError("未対応の操作です。", 400);
 
   const foundKey = normalizeKey(body.recoveryKey);
@@ -337,6 +337,24 @@ async function handleRecovery(req, env) {
     };
   }
 
+  if (action === "get_revision") {
+    if (!vault) return { found: false, revision: 0, payload: null };
+    const wanted = Number(body.revision);
+    if (!Number.isSafeInteger(wanted) || wanted < 1 || wanted >= Number(vault.revision)) {
+      throw jsonError("取得する過去世代を選んでください。", 400);
+    }
+    const row = await db.prepare(
+      "SELECT revision, saved_at, payload_hash FROM vault_versions WHERE recovery_hash = ? AND revision = ?"
+    ).bind(hash, wanted).first();
+    if (!row) return { found: false, revision: wanted, payload: null };
+    const payload = await getPayload(db, hash, wanted, true);
+    return {
+      found: true, revision: wanted, payload,
+      payloadHash: String(row.payload_hash || await hashPayload(payload)),
+      savedAt: row.saved_at || null
+    };
+  }
+
   if (action === "history") {
     if (!vault) return { found: false, revision: 0, history: [] };
     const rows = await db.prepare(
@@ -347,6 +365,11 @@ async function handleRecovery(req, env) {
 
   if (action === "restore_revision") {
     if (!vault) return { found: false, revision: 0, payload: null };
+    const expectedRevision = Number(body.expectedRevision);
+    if (Number.isSafeInteger(expectedRevision) && expectedRevision > 0
+      && expectedRevision !== Number(vault.revision)) {
+      return { conflict: true, revision: Number(vault.revision) };
+    }
     const wanted = Number(body.revision);
     if (!Number.isSafeInteger(wanted) || wanted < 1) throw jsonError("復元する世代を指定してください。", 400);
     const row = await db.prepare(

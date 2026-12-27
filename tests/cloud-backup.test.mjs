@@ -199,10 +199,13 @@ test("オンライン保管庫テーブルをブラウザーから直接アク�
 
 
 test("オンライン保全UIはGoogle/Xではなく復旧キーだけに一本化する", () => {
-  assert.match(client, /button\("復旧キーを発行して保全", \(\) => run\(createRecoveryKey\), "is-primary"\)/);
-  assert.match(client, /h\("label", \{ htmlFor: "lbt-cloud-recovery-key" \}, "復旧キーを入力してデータを照合（ログイン不要）"\)/);
-  assert.match(client, /クラウドの内容でこの端末を復元/);
-  assert.match(client, /この端末の内容でクラウドを更新/);
+  assert.match(client, /button\("オンライン保全を開始", \(\) => run\(createRecoveryKey\), "is-primary"\)/);
+  assert.match(client, /h\("label", \{ htmlFor: "lbt-cloud-recovery-key" \}, "引継ぎ元の復旧キー"\)/);
+  assert.match(client, /クラウド側の変更をこの端末へ取り込む/);
+  assert.match(client, /この端末の変更を共有データへ反映/);
+  assert.match(client, /この端末を引継ぎ元にする/);
+  assert.match(client, /別端末から引き継ぐ/);
+  assert.match(client, /JSONファイルで退避・復旧/);
   assert.match(client, /復旧キー方式/);
   assert.doesNotMatch(client, /startOAuth|handleOAuthCallback|Googleと連携|Xと連携|signInWithOAuth/);
   assert.doesNotMatch(client, /古いキーは無効化|キーを再発行した場合/);
@@ -266,16 +269,16 @@ test("端末間復元はログイン不要の復旧キーで照合してから�
   assert.ok(client.includes("async function compareLocalAndCloud(rawKey = null)"));
   assert.ok(client.includes("const remote = await getRemote({ recoveryKey: key })"));
   assert.ok(client.includes("pendingComparison = { key, payload: remote.payload"));
-  assert.ok(client.includes("復旧キーを入力してデータを照合（ログイン不要）"));
-  assert.ok(client.includes('button("クラウドの内容でこの端末を復元"'));
-  assert.ok(client.includes('button("この端末の内容でクラウドを更新"'));
+  assert.ok(client.includes('h("label", { htmlFor: "lbt-cloud-recovery-key" }, "引継ぎ元の復旧キー")'));
+  assert.ok(client.includes('button("クラウド側の変更をこの端末へ取り込む"'));
+  assert.ok(client.includes('button("この端末の変更を共有データへ反映"'));
   assert.ok(client.includes('const BASELINE_HASH_KEY = "lbt_cloud_last_synced_hash_v1"'));
   assert.ok(client.includes("localHash === baselineHash"));
   assert.ok(client.includes("remoteHash === baselineHash"));
   assert.ok(client.includes("identityOverlapPercent"));
   assert.ok(client.includes("contentMatchPercent"));
   assert.ok(client.includes("同名ですがIDが異なるアカウント候補があります（自動統合はしません）"));
-  assert.ok(client.includes('!hasKey && !comparison ? button("復旧キーを発行して保全"'));
+  assert.ok(client.includes('!hasKey && !comparison ? button("オンライン保全を開始"'));
   assert.ok(client.includes('hasKey && view.localMeaningful && !comparison'));
   assert.ok(client.includes('button("比較結果を閉じる"'));
 });
@@ -299,7 +302,7 @@ test("復元前にJSONを退避し、復元・同期後に基準ハッシュを�
 
 
 test("復元スナップショットは端末ローカルだけのアカウントを削除せず統合する", () => {
-  assert.match(client, /function mergeSnapshotWithLocal\(payload\)/);
+  assert.match(client, /function mergeSnapshotWithLocal\(payload, options = \{\}\)/);
   assert.match(client, /localIndexRows/);
   assert.match(client, /remoteIndexRows/);
   assert.match(client, /端末にしかないアカウントは保持しています/);
@@ -318,7 +321,10 @@ test("空のローカルデータまたは同期基準のない差分では自�
   assert.match(client, /const baselineTrusted = readStorage\(BASELINE_KIND_KEY\) === "plaintext-v1"[\s\S]*?const same = Boolean\(baselineTrusted && baselineHash === localHash[\s\S]*?known === Number\(current\.revision\)\)/);
   assert.ok(client.includes("if (!baselineTrusted || !known || known !== Number(current.revision)) {"), "同期基準が無い・古い場合は専用の再照合経路へ入る");
   assert.ok(client.includes("const latest = await getRemote({ recoveryKey: key });"), "旧同期基準の保管庫を復号してから実際のデータを比較する");
-  assert.match(client, /const merged = mergeUnambiguousSnapshots\(payload, latest\.payload[\s\S]*?const actualDivergence = baselineTrusted && baselineHash !== localHash/);
+  assert.match(client, /threeWay = mergeThreeWaySnapshots\(base\.payload, payload, latest\.payload\)/, "共通世代・端末・クラウドで三者比較する");
+  assert.match(client, /const merged = threeWay\?\.snapshot \|\| mergeUnambiguousSnapshots\(payload, latest\.payload/);
+  assert.match(client, /pendingMerge = \{[\s\S]*?conflicts: threeWay\.conflicts/);
+  assert.match(client, /const actualDivergence = baselineTrusted && baselineHash !== localHash/);
   assert.ok(client.includes("自動統合はせず、保全パネルで差分を確認してください"), "同一IDの実競合は自動統合せず手動確認へ送る");
 });
 
@@ -365,9 +371,8 @@ test("自動保全は毎時実行し、履歴は復旧キー単位の容量予�
   assert.ok(client.includes("const HISTORY_LIMIT = 78;"));
   assert.ok(client.includes("const SYNC_RETRY_MS = 15 * 60 * 1000;"));
   assert.ok(client.includes("15分後に再試行します"));
-  assert.ok(client.includes("オンライン保全は1時間ごとにまとめて行います"));
-  assert.ok(client.includes("履歴容量は復旧キーごとに分離し"));
-  assert.ok(client.includes("Supabaseの容量上限を超える場合はD1へ自動退避します"));
+  assert.ok(client.includes("オンライン保全は1時間ごとに最新の変更をまとめて保存し"));
+  assert.ok(client.includes("Supabaseの1MiB上限を超えているため"));
   assert.ok(client.includes("const VERIFY_INTERVAL_MS = 30 * 24 * 60 * 60 * 1000;"));
   assert.ok(client.includes("Number(primaryError.status) === 413"));
   assert.ok(client.includes("payload.preferCloudflare === true || outgoingPayloadBytes > MAX_PRIMARY_PAYLOAD_BYTES"));
@@ -461,4 +466,77 @@ test("毎時の自動保全チェックは、平文差分がなければ新し�
   assert.match(unchanged, /verifyRemoteSnapshotIfDue/, "無変更時は月次の整合性検証だけ行う");
   assert.doesNotMatch(unchanged, /callRecovery\(\s*\{\s*action:\s*["']backup/,
     "無変更時はバックアップAPIを呼び出さず世代を追加しない");
+});
+
+test("過去世代の端末復元は読取専用で、共有クラウド全体の復元とは別操作", () => {
+  const localRestoreStart = client.indexOf("async function restoreRevision(revision)");
+  const localRestoreEnd = client.indexOf("async function restoreCloudRevision", localRestoreStart);
+  const localRestore = client.slice(localRestoreStart, localRestoreEnd);
+  const sharedRestoreStart = client.indexOf("async function restoreCloudRevision(revision)");
+  const sharedRestoreEnd = client.indexOf("async function disableOnline", sharedRestoreStart);
+  const sharedRestore = client.slice(sharedRestoreStart, sharedRestoreEnd);
+  assert.match(client, /action: "get_revision"/);
+  assert.match(localRestore, /getHistoricalSnapshot/);
+  assert.match(localRestore, /この端末だけに取り込みました/);
+  assert.doesNotMatch(localRestore, /action: "restore_revision"/);
+  assert.match(sharedRestore, /action: "restore_revision"/);
+  assert.match(sharedRestore, /expectedRevision: Number\(currentHead\.revision\)/);
+  assert.match(sharedRestore, /共有データ全体を世代/);
+  assert.match(localRestore, /LOCAL_HISTORY_RESTORE_PENDING_KEY/);
+  assert.match(client, /async function publishLocalHistoryRestore\(\)/);
+  assert.match(client, /過去世代の共有は保留中/);
+  assert.match(client, /この端末の復元内容を共有/);
+  assert.match(client, /if \(readStorage\(LOCAL_HISTORY_RESTORE_PENDING_KEY\) === "1"\)/);
+  assert.match(client, /button\("この端末に取り込む"/);
+  assert.match(client, /button\("共有データ全体を戻す"/);
+});
+
+test("同期で共有アカウントを取り込んでも、端末ごとの現在選択アカウントは切り替えない", () => {
+  const start = client.indexOf("function mergeSnapshotWithLocal(payload, options = {})");
+  const end = client.indexOf("function preserveOverwrittenPrimaryBodies", start);
+  const merge = client.slice(start, end);
+  assert.match(merge, /const active = validIds\.has\(activeLocal\) \? activeLocal/);
+  assert.match(merge, /validIds\.has\(activeRemote\) \? activeRemote/);
+  assert.match(merge, /lbt_account_active is terminal-local UI state/);
+});
+
+test("三者比較の適用前にローカル・クラウドを再検査し、同時編集時は共通基準を維持する", () => {
+  const syncStart = client.indexOf("async function syncAutomatically()");
+  const syncEnd = client.indexOf("function scheduleSync(", syncStart);
+  const sync = client.slice(syncStart, syncEnd);
+  const autoRaceStart = sync.indexOf("if (!localStillCurrent)");
+  const autoRaceEnd = sync.indexOf("if (mergedHash !== localHash)", autoRaceStart);
+  const autoRace = sync.slice(autoRaceStart, autoRaceEnd);
+  assert.match(autoRace, /retryAfterFailure = true/);
+  assert.doesNotMatch(autoRace, /writeSyncBaseline\(/);
+  const resolveStart = client.indexOf("async function resolvePendingMerge(choices = {})");
+  const resolveEnd = client.indexOf("window.LBTCloudBackup =", resolveStart);
+  const resolve = client.slice(resolveStart, resolveEnd);
+  assert.match(resolve, /const localBeforeWrite = collectLocalSnapshot/);
+  assert.match(resolve, /const remoteBeforeWrite = await getRemote/);
+  assert.match(resolve, /if \(!localStillAtComparedVersion\)/);
+  assert.match(resolve, /前回の共通基準からすぐに再比較します/);
+  assert.match(resolve, /scheduleSync\(\{ immediate: true \}\)/);
+});
+
+test("片側だけのアカウント削除は必ず確認し、選択後に本体・世代・アイコンを対象ID単位で除く", () => {
+  assert.match(client, /baseRow && Boolean\(localRow\) !== Boolean\(remoteRow\)/);
+  assert.match(client, /removedAccountIds = \[\.\.\.baseIndexIds\]\.filter\(\(id\) => !finalIds\.has\(id\)\)/);
+  assert.match(client, /preserveRemovedAccountBodies\(removedAccountIds\)/);
+  assert.match(client, /key of \["lbt_account_" \+ id, "lbt_epoch_account_" \+ id\]/);
+  assert.match(client, /removedIds\.forEach\(\(id\) => delete mergedIcons\[id\]\)/);
+  assert.match(client, /before-account-sync-delete/);
+  assert.match(client, /この端末側の削除/);
+  assert.match(client, /クラウド側の削除/);
+});
+
+test("三者比較は別項目の変更を統合し、競合項目だけに選択を要求する", () => {
+  assert.match(client, /function mergeThreeWaySnapshots\(baseSnapshot, localSnapshot, remoteSnapshot, choices = \{\}\)/);
+  assert.match(client, /function resolvePendingMerge\(choices = \{\}\)/);
+  assert.match(client, /pendingMerge = \{/);
+  assert.match(client, /mergeReview: threeWay\.conflicts/);
+  assert.match(client, /変更が重ならない項目は自動統合できますが、同じ項目に異なる変更があります/);
+  assert.match(client, /button\("選択した内容で差分を同期"/);
+  assert.match(client, /if \(before === item\.value\) continue/);
+  assert.match(client, /照合中に端末データが更新されました/);
 });
