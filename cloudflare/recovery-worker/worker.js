@@ -365,6 +365,11 @@ async function handleRecovery(req, env) {
 
   if (action === "restore_revision") {
     if (!vault) return { found: false, revision: 0, payload: null };
+    const expectedRevision = Number(body.expectedRevision);
+    if (Number.isSafeInteger(expectedRevision) && expectedRevision > 0
+      && expectedRevision !== Number(vault.revision)) {
+      return { conflict: true, revision: Number(vault.revision) };
+    }
     const wanted = Number(body.revision);
     if (!Number.isSafeInteger(wanted) || wanted < 1) throw jsonError("復元する世代を指定してください。", 400);
     const row = await db.prepare(
