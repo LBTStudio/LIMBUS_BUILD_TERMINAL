@@ -674,6 +674,20 @@
       const localEntries = entriesOf(localSnapshot);
       const remoteEntries = entriesOf(remoteSnapshot);
       if (!baseEntries.size || !localEntries.size || !remoteEntries.size) return null;
+
+      const baseIndex = parseIndexSnapshot(baseEntries.get("lbt_accounts_index"));
+      const localIndex = parseIndexSnapshot(localEntries.get("lbt_accounts_index"));
+      const remoteIndex = parseIndexSnapshot(remoteEntries.get("lbt_accounts_index"));
+      const baseIndexIds = new Set((baseIndex?.rows || []).map((row) => row.id));
+      const localIndexIds = new Set((localIndex?.rows || []).map((row) => row.id));
+      const remoteIndexIds = new Set((remoteIndex?.rows || []).map((row) => row.id));
+      /* Account deletion is decided once at the account-index row. Its body,
+         epoch and icon follow the same selected side, avoiding contradictory
+         per-field choices for a single account. */
+      const oneSidedDeletedIds = new Set([...baseIndexIds].filter((id) =>
+        localIndexIds.has(id) !== remoteIndexIds.has(id)
+      ));
+
       const conflicts = [];
       const merged = new Map();
       const keys = new Set([...baseEntries.keys(), ...localEntries.keys(), ...remoteEntries.keys()]);
@@ -683,6 +697,15 @@
       const accountName = (id) => localRows.find((row) => row.id === id)?.name
         || baseRows.find((row) => row.id === id)?.name
         || remoteRows.find((row) => row.id === id)?.name || id;
+      const accountChoiceId = (id) => "lbt_accounts_index::" + JSON.stringify(["accounts", id]);
+      const parseIcons = (entries) => {
+        const raw = entries.get("lbt_accounts_icons");
+        if (raw == null) return {};
+        const value = JSON.parse(raw);
+        if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid account icon map");
+        return value;
+      };
+
       for (const key of keys) {
         if (key === "lbt_account_active") {
           const active = localEntries.has(key) ? localEntries.get(key) : remoteEntries.get(key);
@@ -700,21 +723,52 @@
           if (value !== undefined) merged.set(key, JSON.stringify(value));
           continue;
         }
+        if (key === "lbt_accounts_icons") {
+          const baseIcons = parseIcons(baseEntries);
+          const localIcons = parseIcons(localEntries);
+          const remoteIcons = parseIcons(remoteEntries);
+          const icons = {};
+          const iconIds = new Set([...Object.keys(baseIcons), ...Object.keys(localIcons), ...Object.keys(remoteIcons)]);
+          for (const id of iconIds) {
+            if (oneSidedDeletedIds.has(id)) {
+              const selectedSide = choices && choices[accountChoiceId(id)];
+              const chosen = selectedSide === "remote" ? remoteIcons : selectedSide === "local" ? localIcons
+                : Object.prototype.hasOwnProperty.call(localIcons, id) ? localIcons : remoteIcons;
+              if (Object.prototype.hasOwnProperty.call(chosen, id)) icons[id] = chosen[id];
+              continue;
+            }
+            const value = mergeDiffNode(
+              diffState(Object.prototype.hasOwnProperty.call(baseIcons, id), baseIcons[id]),
+              diffState(Object.prototype.hasOwnProperty.call(localIcons, id), localIcons[id]),
+              diffState(Object.prototype.hasOwnProperty.call(remoteIcons, id), remoteIcons[id]),
+              { storageKey: key, accountId: id, label: accountName(id) + " のアイコン" },
+              [id],
+              choices,
+              conflicts
+            );
+            if (value.present) icons[id] = value.value;
+          }
+          if (Object.keys(icons).length) merged.set(key, JSON.stringify(icons));
+          continue;
+        }
+
+        const accountId = key.startsWith("lbt_account_") && !key.startsWith("lbt_account_trash")
+          ? key.slice("lbt_account_".length)
+          : key.startsWith("lbt_epoch_account_") ? key.slice("lbt_epoch_account_".length) : "";
+        if (accountId && oneSidedDeletedIds.has(accountId)) {
+          const choice = choices && choices[accountChoiceId(accountId)];
+          const source = choice === "remote" ? remoteEntries : choice === "local" ? localEntries
+            : localEntries.has(key) ? localEntries : remoteEntries;
+          if (source.has(key)) merged.set(key, source.get(key));
+          continue;
+        }
+
         const parse = (map) => {
           if (!map.has(key)) return diffState(false);
           const raw = map.get(key);
           try { return diffState(true, JSON.parse(raw)); }
           catch (_) { return diffState(true, raw); }
         };
-        const localRow = key.startsWith("lbt_account_") && !key.startsWith("lbt_account_trash")
-          ? localRows.find((row) => key === "lbt_account_" + row.id) : null;
-        const baseRow = key.startsWith("lbt_account_") && !key.startsWith("lbt_account_trash")
-          ? baseRows.find((row) => key === "lbt_account_" + row.id) : null;
-        const remoteRow = key.startsWith("lbt_account_") && !key.startsWith("lbt_account_trash")
-          ? remoteRows.find((row) => key === "lbt_account_" + row.id) : null;
-        const epochAccountId = key.startsWith("lbt_epoch_account_")
-          ? key.slice("lbt_epoch_account_".length) : "";
-        const accountId = localRow?.id || baseRow?.id || remoteRow?.id || epochAccountId;
         const value = mergeDiffNode(
           parse(baseEntries), parse(localEntries), parse(remoteEntries),
           { storageKey: key, accountId, label: accountId ? accountName(accountId) : key },
@@ -724,35 +778,16 @@
         );
         if (value.present) merged.set(key, typeof value.value === "string" ? value.value : JSON.stringify(value.value));
       }
-      const baseAccountIds = new Set(accountRowsFromSnapshot(baseSnapshot).map((row) => row.id));
-      let mergedIndexRows = [];
-      try {
-        const parsedIndex = JSON.parse(merged.get("lbt_accounts_index") || "null");
-        mergedIndexRows = Array.isArray(parsedIndex?.accounts) ? parsedIndex.accounts
-          : Array.isArray(parsedIndex) ? parsedIndex : [];
-      } catch (_) {}
-      const finalAccountIds = new Set(mergedIndexRows.map((row) => String(row?.id || "")).filter(Boolean));
-      const removedAccountIds = [...baseAccountIds].filter((id) => !finalAccountIds.has(id));
 
-      /* An account deletion is represented by the index row. Once the user (or
-         both sides) have selected deletion, do not leave a body-only orphan. */
+      const finalIndex = parseIndexSnapshot(merged.get("lbt_accounts_index"));
+      if (baseIndex && !finalIndex) return { snapshot: null, conflicts, invalid: true, removedAccountIds: [] };
+      const finalIds = new Set((finalIndex?.rows || []).map((row) => row.id));
+      const removedAccountIds = [...baseIndexIds].filter((id) => !finalIds.has(id));
       for (const id of removedAccountIds) {
         merged.delete("lbt_account_" + id);
         merged.delete("lbt_epoch_account_" + id);
-        const rawIcons = merged.get("lbt_accounts_icons");
-        if (rawIcons) {
-          try {
-            const icons = JSON.parse(rawIcons);
-            if (icons && typeof icons === "object" && !Array.isArray(icons)) {
-              delete icons[id];
-              if (Object.keys(icons).length) merged.set("lbt_accounts_icons", JSON.stringify(icons));
-              else merged.delete("lbt_accounts_icons");
-            }
-          } catch (_) {
-            return { snapshot: null, conflicts, invalid: true };
-          }
-        }
       }
+
       const filteredConflicts = conflicts.filter((item) => {
         if (!item.accountId || !removedAccountIds.includes(item.accountId)) return true;
         if (item.storageKey === "lbt_account_" + item.accountId
@@ -768,7 +803,9 @@
         entries: [...merged.entries()].map(([key, value]) => ({ key, value })).sort((a, b) => a.key.localeCompare(b.key))
       };
       const valid = validateSnapshot(snapshot);
-      if (!hasCompleteMeaningfulAccountData(valid)) return { snapshot: null, conflicts: filteredConflicts, invalid: true, removedAccountIds };
+      if (!hasCompleteMeaningfulAccountData(valid)) {
+        return { snapshot: null, conflicts: filteredConflicts, invalid: true, removedAccountIds };
+      }
       return { snapshot: valid, conflicts: filteredConflicts, invalid: false, removedAccountIds };
     } catch (_) {
       return null;
