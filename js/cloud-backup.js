@@ -1895,6 +1895,7 @@
   }
   async function syncAutomatically() {
     if (readStorage(ENABLED_KEY) !== "1" || restoring || !navigator.onLine) return;
+    if (pendingMerge) return;
     if (syncPromise) return syncPromise;
     const key = readRecoveryKey();
     if (!key) return;
@@ -1943,12 +1944,55 @@
           return;
         }
 
-        const localUnchanged = baselineTrusted && baselineHash === localHash;
-        const merged = mergeUnambiguousSnapshots(payload, latest.payload, {
-          preferCloudChanges: localUnchanged
+        let threeWay = null;
+        if (baselineTrusted && known > 0 && known < Number(latest.revision)) {
+          try {
+            const base = await getHistoricalSnapshot(known, key);
+            if (base && await hashSnapshot(base.payload) === baselineHash) {
+              threeWay = mergeThreeWaySnapshots(base.payload, payload, latest.payload);
+            }
+          } catch (_) {
+            /* A pruned/missing common generation falls back to the conservative legacy merge. */
+          }
+        }
+        if (threeWay && threeWay.invalid) {
+          emit({
+            conflict: true,
+            remoteExists: true,
+            revision: Number(latest.revision),
+            label: "同期データの完全性を確認できません",
+            message: "三者比較の統合結果を完全なアカウントデータとして検証できませんでした。自動反映を止めています。JSON退避後に手動で照合してください。"
+          });
+          return;
+        }
+        if (threeWay && threeWay.conflicts.length) {
+          pendingMerge = {
+            key,
+            base: null,
+            local: payload,
+            remote: latest.payload,
+            localHash,
+            remoteHash: latestHash,
+            revision: Number(latest.revision),
+            baseRevision: known,
+            conflicts: threeWay.conflicts
+          };
+          emit({
+            mergeReview: threeWay.conflicts,
+            conflict: true,
+            remoteExists: true,
+            revision: Number(latest.revision),
+            label: "一部の項目で確認が必要",
+            message: "変更が重ならない項目は自動統合できますが、同じ項目に異なる変更があります。該当項目だけ選択してください。未解決の間は自動上書きを停止します。"
+          });
+          return;
+        }
+        const merged = threeWay?.snapshot || mergeUnambiguousSnapshots(payload, latest.payload, {
+          preferCloudChanges: baselineTrusted && baselineHash === localHash
         });
         if (merged) {
-          const stillCurrent = await hashSnapshot(collectLocalSnapshot()) === localHash;
+          const mergedHash = await hashSnapshot(merged);
+          const stillCurrent = await hashSnapshot(collectLocalSnapshot({ enforceCloudLimit: false })) === localHash;
           if (!stillCurrent) {
             writeStorage(LAST_SYNC_CHECK_KEY, String(Date.now() - SYNC_INTERVAL_MS));
             emit({ conflict: false, label: "ローカル更新を検出", message: "照合中に端末データが更新されました。最新内容を次のチェックで保全します。古いスナップショットは送信していません。" });
@@ -1960,27 +2004,47 @@
             changedError.status = 409;
             throw changedError;
           }
-          const mergedHash = await hashSnapshot(merged);
-          const result = await callRecovery({
-            action: "backup", expectedRevision: Number(latest.revision), payload: merged, recoveryKey: key
-          });
-          if (result.conflict) {
-            const conflictError = new Error("同期中にクラウド側が更新されました。再照合してください。");
-            conflictError.status = 409;
-            throw conflictError;
+          let savedRevision = Number(latest.revision);
+          let result = null;
+          if (mergedHash !== latestHash) {
+            result = await callRecovery({
+              action: "backup", expectedRevision: Number(latest.revision), payload: merged, recoveryKey: key
+            });
+            if (result.conflict) {
+              const conflictError = new Error("同期中にクラウド側が更新されました。再照合してください。");
+              conflictError.status = 409;
+              throw conflictError;
+            }
+            if (!result.found) throw new Error("統合したオンライン保全データを保存できませんでした。");
+            savedRevision = Number(result.revision);
           }
-          if (!result.found) throw new Error("統合したオンライン保全データを保存できませんでした。");
+          const localStillCurrent = await hashSnapshot(collectLocalSnapshot({ enforceCloudLimit: false })) === localHash;
+          if (!localStillCurrent) {
+            writeSyncBaseline(mergedHash, savedRevision);
+            emit({
+              conflict: false,
+              remoteExists: true,
+              revision: savedRevision,
+              label: "クラウド統合済み・端末に追加編集あり",
+              message: "安全な差分をクラウドへ統合しました。処理中にこの端末へ追加編集が発生したため、その編集は保持して次回の同期対象にしています。"
+            });
+            return;
+          }
           if (mergedHash !== localHash) {
-            applySnapshot(merged, { enableSync: true, revision: Number(result.revision) });
+            applySnapshot(merged, { enableSync: true, revision: savedRevision });
             announceRestored();
           }
-          writeSyncBaseline(mergedHash, result.revision);
-          const dualProtected = result._mirror && result._mirror.ok;
+          writeSyncBaseline(mergedHash, savedRevision);
+          const dualProtected = result
+            ? Boolean(result._mirror && result._mirror.ok)
+            : latest.mirrorSynced !== false && !latest.secondaryUnavailable && !latest.repairPending;
           emit({
-            conflict: false, remoteExists: true, revision: Number(result.revision),
-            label: dualProtected ? "既存データを統合・二重保全済み" : "既存データを統合・保全済み",
+            conflict: false, mergeReview: null, remoteExists: true, revision: savedRevision,
+            label: dualProtected ? "差分を統合・二重保全済み" : "差分を統合・保全済み",
             mirrorSynced: dualProtected,
-            message: "旧バージョンの同期基準を再照合し、同じアカウントの競合しないデータと片側だけにあるアカウントを統合しました。統合前のクラウド世代は復元履歴に残しています。"
+            message: mergedHash === latestHash
+              ? "クラウド側だけの変更をこの端末へ反映しました。クラウドの世代は増やしていません。"
+              : "前回の共通世代から三者比較し、競合しない項目だけを統合して新しい保全世代を作成しました。変更のない項目は書き換えていません。"
           });
           return;
         }
@@ -2314,8 +2378,79 @@
     restoreCloud,
     restoreFromFile,
     restoreRevision,
+  async function resolvePendingMerge(choices = {}) {
+    const pending = pendingMerge;
+    if (!pending) throw new Error("確認が必要な同期差分はありません。");
+    const localNow = collectLocalSnapshot({ enforceCloudLimit: false });
+    if (await hashSnapshot(localNow) !== pending.localHash) {
+      pendingMerge = null;
+      emit({ mergeReview: null, conflict: true, label: "端末データが更新されました", message: "差分確認後に端末データが変更されたため、古い比較結果を破棄しました。再照合してください。" });
+      throw new Error("差分確認後に端末データが変更されています。再照合してください。");
+    }
+    const currentRemote = await getRemote({ recoveryKey: pending.key });
+    const currentRemoteHash = currentRemote.found && currentRemote.payload
+      ? await hashSnapshot(currentRemote.payload) : "";
+    if (!currentRemote.found || Number(currentRemote.revision) !== pending.revision
+      || currentRemoteHash !== pending.remoteHash) {
+      pendingMerge = null;
+      emit({ mergeReview: null, conflict: true, label: "クラウドが更新されました", message: "差分確認中にクラウドが更新されたため、古い比較結果を破棄しました。再照合してください。" });
+      throw new Error("差分確認後にクラウド側が更新されています。再照合してください。");
+    }
+    const baseResult = await getHistoricalSnapshot(pending.baseRevision, pending.key);
+    if (await hashSnapshot(baseResult.payload) !== String(readStorage(BASELINE_HASH_KEY) || "").toLowerCase()) {
+      pendingMerge = null;
+      emit({ mergeReview: null, conflict: true, label: "共通基準を確認できません", message: "比較に使用した共通世代が一致しなくなりました。再照合してください。" });
+      throw new Error("三者比較の共通基準が変わりました。再照合してください。");
+    }
+    const merged = mergeThreeWaySnapshots(baseResult.payload, localNow, currentRemote.payload, choices);
+    if (!merged || merged.invalid || !merged.snapshot) throw new Error("統合データを安全に検証できませんでした。");
+    if (merged.conflicts.length) {
+      pendingMerge = { ...pending, conflicts: merged.conflicts };
+      emit({ mergeReview: merged.conflicts, conflict: true, label: "未選択の競合があります", message: "すべての競合項目で、この端末かクラウドのどちらを残すか選択してください。" });
+      throw new Error("未選択の競合項目があります。");
+    }
+    const mergedHash = await hashSnapshot(merged.snapshot);
+    let revision = Number(currentRemote.revision);
+    let result = null;
+    if (mergedHash !== currentRemoteHash) {
+      result = await callRecovery({
+        action: "backup",
+        expectedRevision: Number(currentRemote.revision),
+        payload: merged.snapshot,
+        recoveryKey: pending.key
+      });
+      if (result.conflict || !result.found) {
+        const error = new Error("統合内容を保存する直前にクラウドの世代が変わりました。再照合してください。");
+        error.status = 409;
+        throw error;
+      }
+      revision = Number(result.revision);
+    }
+    const localAfterSave = collectLocalSnapshot({ enforceCloudLimit: false });
+    if (await hashSnapshot(localAfterSave) === pending.localHash && mergedHash !== pending.localHash) {
+      applySnapshot(merged.snapshot, { enableSync: true, revision });
+      announceRestored();
+    }
+    writeSyncBaseline(mergedHash, revision);
+    pendingMerge = null;
+    const dualProtected = result
+      ? Boolean(result._mirror && result._mirror.ok)
+      : currentRemote.mirrorSynced !== false && !currentRemote.secondaryUnavailable && !currentRemote.repairPending;
+    emit({
+      mergeReview: null,
+      conflict: false,
+      remoteExists: true,
+      revision,
+      label: dualProtected ? "競合を解決・二重保全済み" : "競合を解決・保全済み",
+      mirrorSynced: dualProtected,
+      message: "選択した項目だけを統合して新しい保全世代を作成しました。反映対象外のデータは維持しています。"
+    });
+    return true;
+  }
+
     restoreCloudRevision,
     getHistoricalSnapshot,
+    resolvePendingMerge,
     loadHistory,
     backupLocalToCloud,
     exportLocalBackup,
@@ -2327,6 +2462,10 @@
   };
   window.LBTCloudBackupPanel = CloudBackupPanel;
   window.addEventListener("lbt:backup-source-changed", () => {
+    if (pendingMerge) {
+      pendingMerge = null;
+      emit({ mergeReview: null, conflict: true, label: "端末データが更新されました", message: "差分確認中に端末データが更新されたため、古い比較結果を破棄しました。再照合してください。" });
+    }
     if (pendingComparison) {
       pendingComparison = null;
       emit({ comparison: null, label: "ローカルデータが変更されました", message: "端末内データが変更されたため、以前の比較結果を破棄しました。再照合してください。" });
