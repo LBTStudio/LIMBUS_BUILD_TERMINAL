@@ -210,7 +210,7 @@ async function updateVault(vault: any, payload: Record<string, unknown>, expecte
 
 async function handle(body: any, req: Request) {
   const action = String(body?.action ?? "");
-  if (!["head", "get", "backup", "create_recovery", "replicate", "history", "restore_revision"].includes(action)) {
+  if (!["head", "get", "get_revision", "backup", "create_recovery", "replicate", "history", "restore_revision"].includes(action)) {
     throw new Error("未対応の操作です。復旧キーは固定されており、サーバー側から変更する操作はありません。");
   }
 
@@ -295,6 +295,21 @@ async function handle(body: any, req: Request) {
       recoveryKeyMatches = Boolean(vault.recovery_hash) && vault.recovery_hash === requestKeyHash;
     }
     return { found: true, revision: Number(vault.revision), payload: vault.payload, payloadHash: String(vault.payload_hash || await hashPayload(vault.payload)), updatedAt: vault.updated_at, recoveryKeyEnabled: Boolean(vault.recovery_hash), recoveryKeyMatches };
+  }
+
+  if (action === "get_revision") {
+    const wanted = Number(body.revision);
+    if (!Number.isSafeInteger(wanted) || wanted < 1 || wanted >= Number(vault.revision)) {
+      throw new Error("取得する過去世代を選んでください。");
+    }
+    const rows = await rest(VERSIONS, "GET",
+      `select=revision,payload,payload_hash,saved_at&vault_id=eq.${vault.id}&revision=eq.${wanted}&limit=1`);
+    const previous = Array.isArray(rows) ? rows[0] : null;
+    if (!previous) return { found: false, revision: wanted, payload: null };
+    const payload = validatePayload(previous.payload, { maxBytes: MAX_PRIMARY_PAYLOAD_BYTES, tooLargeStatus: 413 });
+    const payloadHash = String(previous.payload_hash || await hashPayload(payload));
+    if (await hashPayload(payload) !== payloadHash) throw new Error("過去世代の整合性チェックに失敗しました。");
+    return { found: true, revision: wanted, payload, payloadHash, savedAt: previous.saved_at || null };
   }
 
   if (action === "history") {
