@@ -345,6 +345,31 @@ test("アカウント削除適用中に保存領域の削除が失敗したら�
   assert.equal(storage.get("lbt_account_active"), "account-a", "アクティブ選択を元に戻す");
 });
 
+test("通常フィールドの削除は相手側が未変更なら自動反映し、相手側の編集と衝突するときだけ確認する", () => {
+  const { mergeThreeWaySnapshots } = loadModule();
+  const make = (body) => ({
+    format: "lbt-account-backup",
+    version: 1,
+    entries: [
+      { key: "lbt_accounts_index", value: JSON.stringify({ version: 1, accounts: [{ id: "account-a", name: "共有アカウント" }] }) },
+      { key: "lbt_account_account-a", value: JSON.stringify(body) }
+    ]
+  });
+  const base = make({ charName: "共有アカウント", hp: "100", memo: "old" });
+  const localDelete = make({ charName: "共有アカウント", hp: "100" });
+  const unchangedRemote = make({ charName: "共有アカウント", hp: "100", memo: "old" });
+  const automatic = mergeThreeWaySnapshots(base, localDelete, unchangedRemote);
+  assert.ok(automatic?.snapshot);
+  assert.equal(automatic.conflicts.length, 0, "相手側が未変更のフィールド削除は自動反映");
+  const body = JSON.parse(automatic.snapshot.entries.find((e) => e.key === "lbt_account_account-a").value);
+  assert.equal(Object.hasOwn(body, "memo"), false);
+
+  const changedRemote = make({ charName: "共有アカウント", hp: "100", memo: "remote edit" });
+  const conflicting = mergeThreeWaySnapshots(base, localDelete, changedRemote);
+  assert.equal(conflicting.conflicts.length, 1, "削除と同じフィールドの編集は競合");
+  assert.equal(JSON.stringify(conflicting.conflicts[0].path), JSON.stringify(["memo"]));
+});
+
 test("三者比較は同じ項目の競合だけを提示し、選択内容で解決できる", () => {
   const { mergeThreeWaySnapshots } = loadModule();
   const makeSnapshot = (hp, san) => ({
