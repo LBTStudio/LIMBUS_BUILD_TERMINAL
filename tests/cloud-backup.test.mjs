@@ -501,6 +501,17 @@ test("同期で共有アカウントを取り込んでも、端末ごとの現�
   assert.match(merge, /lbt_account_active is terminal-local UI state/);
 });
 
+test("片側だけのアカウント削除は必ず確認し、選択後に本体・世代・アイコンを対象ID単位で除く", () => {
+  assert.match(client, /base\.present && local\.present !== remote\.present/);
+  assert.match(client, /removedAccountIds = \[\.\.\.baseAccountIds\]\.filter/);
+  assert.match(client, /preserveRemovedAccountBodies\(removedAccountIds\)/);
+  assert.match(client, /key of \["lbt_account_" \+ id, "lbt_epoch_account_" \+ id\]/);
+  assert.match(client, /removedIds\.forEach\(\(id\) => delete mergedIcons\[id\]\)/);
+  assert.match(client, /before-account-sync-delete/);
+  assert.match(client, /この端末側の削除/);
+  assert.match(client, /クラウド側の削除/);
+});
+
 test("三者比較は別項目の変更を統合し、競合項目だけに選択を要求する", () => {
   assert.match(client, /function mergeThreeWaySnapshots\(baseSnapshot, localSnapshot, remoteSnapshot, choices = \{\}\)/);
   assert.match(client, /function resolvePendingMerge\(choices = \{\}\)/);
