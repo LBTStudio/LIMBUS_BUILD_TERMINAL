@@ -17,7 +17,7 @@ function loadModule() {
   const storage = new Map();
   const sentBodies = [];
   const noop = () => {};
-  const serverVault = { payload: null, revision: 0, payloadHash: null };
+  const serverVault = { payload: null, revision: 0, payloadHash: null, history: [] };
   const localStorage = {
     getItem: (k) => storage.get(k) ?? null,
     setItem: (k, v) => storage.set(String(k), String(v)),
@@ -29,6 +29,14 @@ function loadModule() {
     const body = JSON.parse(init.body);
     if (body.action === "backup" || body.action === "create_recovery") {
       sentBodies.push({ action: body.action, payload: body.payload });
+      if (body.action === "backup" && serverVault.payload) {
+        serverVault.history.push({
+          revision: serverVault.revision,
+          payload: serverVault.payload,
+          payloadHash: serverVault.payloadHash,
+          saved_at: new Date().toISOString()
+        });
+      }
       serverVault.payload = body.payload;
       serverVault.revision += 1;
       serverVault.payloadHash = "server-hash-" + serverVault.revision;
@@ -39,9 +47,34 @@ function loadModule() {
         ? { found: true, revision: serverVault.revision, payload: serverVault.payload, payloadHash: serverVault.payloadHash }
         : { found: false, revision: 0 } };
     }
+    if (body.action === "get_revision") {
+      const row = serverVault.history.find((item) => item.revision === Number(body.revision));
+      return { ok: true, json: async () => row
+        ? { found: true, revision: row.revision, payload: row.payload, payloadHash: row.payloadHash, savedAt: row.saved_at }
+        : { found: false, revision: Number(body.revision), payload: null } };
+    }
+    if (body.action === "restore_revision") {
+      if (Number(body.expectedRevision) !== serverVault.revision) {
+        return { ok: true, json: async () => ({ conflict: true, revision: serverVault.revision }) };
+      }
+      const row = serverVault.history.find((item) => item.revision === Number(body.revision));
+      if (!row) return { ok: true, json: async () => ({ found: false, revision: serverVault.revision }) };
+      serverVault.history.push({
+        revision: serverVault.revision, payload: serverVault.payload,
+        payloadHash: serverVault.payloadHash, saved_at: new Date().toISOString()
+      });
+      serverVault.payload = row.payload;
+      serverVault.revision += 1;
+      serverVault.payloadHash = "server-hash-" + serverVault.revision;
+      return { ok: true, json: async () => ({
+        found: true, revision: serverVault.revision, payload: serverVault.payload,
+        payloadHash: serverVault.payloadHash
+      }) };
+    }
     if (body.action === "head") {
       return { ok: true, json: async () => serverVault.payload
-        ? { found: true, revision: serverVault.revision, payloadHash: serverVault.payloadHash, history: [] }
+        ? { found: true, revision: serverVault.revision, payloadHash: serverVault.payloadHash,
+            history: serverVault.history.map((item) => ({ revision: item.revision, payloadHash: item.payloadHash })) }
         : { found: false, revision: 0, payloadHash: null, history: [] } };
     }
     return { ok: true, json: async () => ({ found: true, revision: serverVault.revision }) };
@@ -52,7 +85,8 @@ function loadModule() {
     return timer;
   };
   const window = {
-    console, localStorage,
+    __LBT_TEST_HOOKS_ENABLED__: true,
+    console,
     addEventListener: noop, removeEventListener: noop, dispatchEvent: noop,
     confirm: () => true, location: { reload: noop }, setTimeout: testSetTimeout, clearTimeout,
     crypto: globalThis.crypto, URL, TextEncoder, TextDecoder, Blob, Response, atob, btoa,
@@ -133,4 +167,33 @@ test("不完全な端末データで既存クラウド保管庫を手動更新�
   );
   assert.equal(serverVault.revision, 0, "不完全なスナップショットを上書きしない");
   assert.equal(sentBodies.filter((item) => item.action === "backup").length, 0);
+});
+
+test("過去世代をこの端末だけに取り込み、共有クラウドの現在世代を変更しない", async () => {
+  const { api, storage, serverVault } = loadModule();
+  storage.set("lbt_v46_state", JSON.stringify({ charName: "端末移行・第1世代", hp: "100" }));
+  await api.backupLocalToCloud({ recoveryKey: KEY, force: true });
+  storage.set("lbt_v46_state", JSON.stringify({ charName: "端末移行・第2世代", hp: "200" }));
+  await api.backupLocalToCloud({ recoveryKey: KEY, force: true });
+  const cloudRevision = serverVault.revision;
+  storage.set("lbt_v46_state", JSON.stringify({ charName: "端末側の作業中データ", hp: "300" }));
+
+  await api.restoreRevision(1);
+
+  assert.equal(serverVault.revision, cloudRevision, "端末だけの復元では共有クラウド世代を増やさない");
+  assert.equal(JSON.parse(storage.get("lbt_v46_state")).charName, "端末移行・第1世代");
+});
+
+test("共有データ全体の過去世代復元は明示APIだけで新しいクラウド世代を作る", async () => {
+  const { api, storage, serverVault } = loadModule();
+  storage.set("lbt_v46_state", JSON.stringify({ charName: "共有・第1世代", hp: "100" }));
+  await api.backupLocalToCloud({ recoveryKey: KEY, force: true });
+  storage.set("lbt_v46_state", JSON.stringify({ charName: "共有・第2世代", hp: "200" }));
+  await api.backupLocalToCloud({ recoveryKey: KEY, force: true });
+  const before = serverVault.revision;
+
+  await api.restoreCloudRevision(1);
+
+  assert.equal(serverVault.revision, before + 1, "クラウド全体の復元は履歴を保持した新しい世代になる");
+  assert.equal(JSON.parse(storage.get("lbt_v46_state")).charName, "共有・第1世代");
 });
