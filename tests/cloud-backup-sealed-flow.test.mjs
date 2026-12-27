@@ -230,6 +230,73 @@ test("三者比較は同一アカウントの別項目変更を自動統合す�
   assert.equal(entries.get("lbt_account_active"), "account-a", "利用中アカウントはこの端末の選択を維持する");
 });
 
+test("アカウント削除は確認対象になり、選択後は対象だけを除いて他アカウントを保持する", () => {
+  const { mergeThreeWaySnapshots, applySnapshot, storage } = loadModule();
+  const make = (accounts, bodies, icons, active) => ({
+    format: "lbt-account-backup",
+    version: 1,
+    entries: [
+      { key: "lbt_accounts_index", value: JSON.stringify({ version: 1, accounts }) },
+      { key: "lbt_account_active", value: active },
+      { key: "lbt_accounts_icons", value: JSON.stringify(icons) },
+      ...Object.entries(bodies).map(([id, body]) => ({
+        key: "lbt_account_" + id,
+        value: JSON.stringify(body)
+      }))
+    ]
+  });
+  const bodyA = { charName: "削除候補", hp: "100" };
+  const bodyB = { charName: "保持アカウント", hp: "90" };
+  const rowA = { id: "account-a", name: "削除候補", updatedAt: 100 };
+  const rowB = { id: "account-b", name: "保持アカウント", updatedAt: 100 };
+  const base = make([rowA, rowB], { "account-a": bodyA, "account-b": bodyB },
+    { "account-a": "icon-a", "account-b": "icon-b" }, "account-a");
+  const local = make([rowA, rowB], { "account-a": bodyA, "account-b": bodyB },
+    { "account-a": "icon-a", "account-b": "icon-b" }, "account-a");
+  const remote = make([rowB], { "account-b": bodyB }, { "account-b": "icon-b" }, "account-b");
+
+  const preview = mergeThreeWaySnapshots(base, local, remote);
+  assert.ok(preview?.conflicts.length, "片方だけのアカウント削除は自動反映しない");
+  assert.ok(preview.conflicts.some((item) =>
+    item.storageKey === "lbt_accounts_index" && item.accountId === "account-a"
+  ), "削除対象のアカウント行を確認対象にする");
+  const choices = Object.fromEntries(preview.conflicts.map((item) => [item.id, "remote"]));
+  const resolved = mergeThreeWaySnapshots(base, local, remote, choices);
+  assert.ok(resolved?.snapshot);
+  assert.deepEqual(JSON.parse(JSON.stringify(resolved.removedAccountIds)), ["account-a"]);
+
+  storage.set("lbt_accounts_index", JSON.stringify({
+    version: 1, accounts: [rowA, rowB, { id: "account-c", name: "この端末だけ", updatedAt: 50 }]
+  }));
+  storage.set("lbt_account_active", "account-a");
+  storage.set("lbt_account_account-a", JSON.stringify(bodyA));
+  storage.set("lbt_account_account-b", JSON.stringify(bodyB));
+  storage.set("lbt_account_account-c", JSON.stringify({ charName: "この端末だけ", hp: "80" }));
+  storage.set("lbt_epoch_account_account-a", "old-epoch");
+  storage.set("lbt_accounts_icons", JSON.stringify({
+    "account-a": "icon-a", "account-b": "icon-b", "account-c": "icon-c"
+  }));
+
+  assert.equal(applySnapshot(resolved.snapshot, {
+    enableSync: true,
+    removedAccountIds: resolved.removedAccountIds
+  }), true);
+
+  const index = JSON.parse(storage.get("lbt_accounts_index"));
+  const icons = JSON.parse(storage.get("lbt_accounts_icons"));
+  assert.deepEqual(index.accounts.map((row) => row.id).sort(), ["account-b", "account-c"]);
+  assert.equal(storage.get("lbt_account_account-a"), null, "削除対象の本体だけを除く");
+  assert.equal(storage.get("lbt_epoch_account_account-a"), null, "削除対象の起動世代も除く");
+  assert.ok([...storage.keys()].some((key) =>
+    key.startsWith("lbt_account_account-a.backup.") && key.includes(".restore.")
+  ), "削除前のアカウント本体を退避する");
+  assert.equal(storage.get("lbt_account_account-b"), JSON.stringify(bodyB), "他の共有アカウントを保持する");
+  assert.ok(storage.has("lbt_account_account-c"), "端末専用アカウントを保持する");
+  assert.equal(icons["account-a"], undefined, "削除対象のアイコンだけを除く");
+  assert.equal(icons["account-c"], "icon-c", "端末専用アカウントのアイコンを保持する");
+  assert.notEqual(storage.get("lbt_account_active"), "account-a", "削除したアカウントをアクティブにしない");
+});
+
 test("三者比較は同じ項目の競合だけを提示し、選択内容で解決できる", () => {
   const { mergeThreeWaySnapshots } = loadModule();
   const makeSnapshot = (hp, san) => ({
