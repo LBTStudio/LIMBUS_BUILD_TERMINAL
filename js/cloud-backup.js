@@ -523,6 +523,27 @@
   }
   function mergeDiffNode(base, local, remote, context, path, choices, conflicts) {
     if (sameDiffState(local, remote)) return local;
+
+    /* A one-sided deletion is never silently accepted. It can remove an entire
+       account and must be explicitly confirmed, even if the other side is unchanged. */
+    if (base.present && local.present !== remote.present) {
+      const id = context.storageKey + "::" + JSON.stringify(path);
+      const choice = choices && choices[id];
+      if (choice === "local") return local;
+      if (choice === "remote") return remote;
+      conflicts.push({
+        id,
+        storageKey: context.storageKey,
+        accountId: context.accountId || "",
+        path: [...path],
+        label: context.label || context.storageKey,
+        basePreview: diffPreview(base),
+        localPreview: diffPreview(local),
+        remotePreview: diffPreview(remote)
+      });
+      return local.present ? local : remote;
+    }
+
     if (sameDiffState(local, base)) return remote;
     if (sameDiffState(remote, base)) return local;
 
@@ -2162,7 +2183,11 @@
             return;
           }
           if (mergedHash !== localHash) {
-            applySnapshot(merged, { enableSync: true, revision: savedRevision });
+            applySnapshot(merged, {
+              enableSync: true,
+              revision: savedRevision,
+              removedAccountIds: threeWay?.removedAccountIds || []
+            });
             announceRestored();
           }
           writeSyncBaseline(mergedHash, savedRevision);
@@ -2563,6 +2588,16 @@
       emit({ mergeReview: merged.conflicts, conflict: true, label: "未選択の競合があります", message: "すべての競合項目で、この端末かクラウドのどちらを残すか選択してください。" });
       throw new Error("未選択の競合項目があります。");
     }
+    if (merged.removedAccountIds?.length) {
+      const names = merged.removedAccountIds.map((id) =>
+        accountRowsFromSnapshot(baseResult.payload).find((row) => row.id === id)?.name || id
+      );
+      if (!confirm(
+        "次のアカウントを共有データから削除します: " + names.join("、") + "\\n\\n" +
+        "削除前のこの端末の全アカウントデータをJSONへ退避します。削除を選択すると、共有先とこの端末のアカウント一覧から対象が外れます。\\n\\n続けますか？"
+      )) return false;
+      downloadSnapshot(localNow, "before-account-sync-delete");
+    }
     const mergedHash = await hashSnapshot(merged.snapshot);
     let revision = Number(currentRemote.revision);
     let result = null;
@@ -2582,7 +2617,11 @@
     }
     const localAfterSave = collectLocalSnapshot({ enforceCloudLimit: false });
     if (await hashSnapshot(localAfterSave) === pending.localHash && mergedHash !== pending.localHash) {
-      applySnapshot(merged.snapshot, { enableSync: true, revision });
+      applySnapshot(merged.snapshot, {
+        enableSync: true,
+        revision,
+        removedAccountIds: merged.removedAccountIds || []
+      });
       announceRestored();
     }
     writeSyncBaseline(mergedHash, revision);
