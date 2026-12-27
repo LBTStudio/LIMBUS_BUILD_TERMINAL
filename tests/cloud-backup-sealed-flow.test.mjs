@@ -185,6 +185,7 @@ test("過去世代をこの端末だけに取り込み、共有クラウドの�
   await api.restoreRevision(1);
 
   assert.equal(serverVault.revision, cloudRevision, "端末だけの復元では共有クラウド世代を増やさない");
+  assert.equal(storage.get("lbt_cloud_local_history_restore_pending_v1"), "1", "意図しない自動共有を保留する");
   assert.equal(JSON.parse(storage.get("lbt_v46_state")).charName, "端末移行・第1世代");
 });
 
