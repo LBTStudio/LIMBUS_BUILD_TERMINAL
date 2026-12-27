@@ -18,10 +18,17 @@ function loadModule() {
   const sentBodies = [];
   const noop = () => {};
   const serverVault = { payload: null, revision: 0, payloadHash: null, history: [] };
+  let failRemoveKey = null;
   const localStorage = {
     getItem: (k) => storage.get(k) ?? null,
     setItem: (k, v) => storage.set(String(k), String(v)),
-    removeItem: (k) => storage.delete(String(k)),
+    removeItem: (k) => {
+      if (failRemoveKey === String(k)) {
+        failRemoveKey = null;
+        throw new Error("simulated localStorage removal failure");
+      }
+      storage.delete(String(k));
+    },
     key: (i) => [...storage.keys()][i] ?? null,
     get length() { return storage.size; }
   };
@@ -105,7 +112,8 @@ function loadModule() {
   return {
     api: context.window.LBTCloudBackup,
     mergeThreeWaySnapshots: context.window.__LBT_TEST_HOOKS__?.mergeThreeWaySnapshots,
-    storage, sentBodies, serverVault
+    storage, sentBodies, serverVault,
+    failRemove: (key) => { failRemoveKey = String(key); }
   };
 }
 
@@ -295,6 +303,44 @@ test("アカウント削除は確認対象になり、選択後は対象だけ�
   assert.equal(icons["account-a"], undefined, "削除対象のアイコンだけを除く");
   assert.equal(icons["account-c"], "icon-c", "端末専用アカウントのアイコンを保持する");
   assert.notEqual(storage.get("lbt_account_active"), "account-a", "削除したアカウントをアクティブにしない");
+});
+
+test("アカウント削除適用中に保存領域の削除が失敗したら索引・本体・アイコンをロールバックする", async () => {
+  const { api, storage, failRemove } = loadModule();
+  const rowA = { id: "account-a", name: "対象", updatedAt: 100 };
+  const rowB = { id: "account-b", name: "保持", updatedAt: 100 };
+  const bodyA = { charName: "対象", hp: "100" };
+  const bodyB = { charName: "保持", hp: "90" };
+  storage.set("lbt_accounts_index", JSON.stringify({ version: 1, accounts: [rowA, rowB] }));
+  storage.set("lbt_account_active", "account-a");
+  storage.set("lbt_account_account-a", JSON.stringify(bodyA));
+  storage.set("lbt_account_account-b", JSON.stringify(bodyB));
+  storage.set("lbt_epoch_account_account-a", "old-epoch");
+  storage.set("lbt_accounts_icons", JSON.stringify({ "account-a": "icon-a", "account-b": "icon-b" }));
+
+  const payload = {
+    format: "lbt-account-backup",
+    version: 1,
+    entries: [
+      { key: "lbt_accounts_index", value: JSON.stringify({ version: 1, accounts: [rowB] }) },
+      { key: "lbt_account_active", value: "account-b" },
+      { key: "lbt_accounts_icons", value: JSON.stringify({ "account-b": "icon-b" }) },
+      { key: "lbt_account_account-b", value: JSON.stringify(bodyB) }
+    ]
+  };
+  const beforeIndex = storage.get("lbt_accounts_index");
+  const beforeIcons = storage.get("lbt_accounts_icons");
+  failRemove("lbt_epoch_account_account-a");
+  await assert.rejects(
+    () => api.applySnapshotForTests(payload, { enableSync: true, removedAccountIds: ["account-a"] }),
+    /端末への復元に失敗しました/
+  );
+
+  assert.equal(storage.get("lbt_accounts_index"), beforeIndex, "索引を元に戻す");
+  assert.equal(storage.get("lbt_account_account-a"), JSON.stringify(bodyA), "削除対象本体を元に戻す");
+  assert.equal(storage.get("lbt_epoch_account_account-a"), "old-epoch", "起動世代を元に戻す");
+  assert.equal(storage.get("lbt_accounts_icons"), beforeIcons, "アイコンを元に戻す");
+  assert.equal(storage.get("lbt_account_active"), "account-a", "アクティブ選択を元に戻す");
 });
 
 test("三者比較は同じ項目の競合だけを提示し、選択内容で解決できる", () => {
