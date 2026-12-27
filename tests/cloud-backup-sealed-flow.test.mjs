@@ -102,7 +102,11 @@ function loadModule() {
   context.globalThis = context;
   vm.createContext(context);
   vm.runInContext(SOURCE, context, { filename: "cloud-backup.js" });
-  return { api: context.window.LBTCloudBackup, storage, sentBodies, serverVault };
+  return {
+    api: context.window.LBTCloudBackup,
+    mergeThreeWaySnapshots: context.window.__LBT_TEST_HOOKS__?.mergeThreeWaySnapshots,
+    storage, sentBodies, serverVault
+  };
 }
 
 test("backup は封緘ペイロードを送り、平文は転送に現れない", async () => {
@@ -196,4 +200,58 @@ test("共有データ全体の過去世代復元は明示APIだけで新しい�
 
   assert.equal(serverVault.revision, before + 1, "クラウド全体の復元は履歴を保持した新しい世代になる");
   assert.equal(JSON.parse(storage.get("lbt_v46_state")).charName, "共有・第1世代");
+});
+
+test("三者比較は同一アカウントの別項目変更を自動統合する", () => {
+  const { mergeThreeWaySnapshots } = loadModule();
+  const makeSnapshot = (body, updatedAt, active = "account-a") => ({
+    format: "lbt-account-backup",
+    version: 1,
+    entries: [
+      { key: "lbt_accounts_index", value: JSON.stringify({ version: 1, accounts: [{ id: "account-a", name: "共有アカウント", updatedAt }] }) },
+      { key: "lbt_account_active", value: active },
+      { key: "lbt_account_account-a", value: JSON.stringify(body) }
+    ]
+  });
+  const base = makeSnapshot({ charName: "共有アカウント", hp: "100", san: "50", roster: { personas: [] } }, 100);
+  const local = makeSnapshot({ charName: "共有アカウント", hp: "120", san: "50", roster: { personas: [] } }, 200, "account-a");
+  const remote = makeSnapshot({ charName: "共有アカウント", hp: "100", san: "40", roster: { personas: [] } }, 300, "another-active");
+
+  const result = mergeThreeWaySnapshots(base, local, remote);
+  assert.ok(result?.snapshot, "統合スナップショットを作成する");
+  assert.equal(result.conflicts.length, 0, "別々の項目変更は競合しない");
+  const entries = new Map(result.snapshot.entries.map((entry) => [entry.key, entry.value]));
+  const body = JSON.parse(entries.get("lbt_account_account-a"));
+  const index = JSON.parse(entries.get("lbt_accounts_index"));
+  assert.equal(body.hp, "120", "端末側の変更を保持する");
+  assert.equal(body.san, "40", "クラウド側の独立変更を取り込む");
+  assert.equal(index.accounts[0].updatedAt, 300, "更新時刻は新しい方を保持する");
+  assert.equal(entries.get("lbt_account_active"), "account-a", "利用中アカウントはこの端末の選択を維持する");
+});
+
+test("三者比較は同じ項目の競合だけを提示し、選択内容で解決できる", () => {
+  const { mergeThreeWaySnapshots } = loadModule();
+  const makeSnapshot = (hp, san) => ({
+    format: "lbt-account-backup",
+    version: 1,
+    entries: [
+      { key: "lbt_accounts_index", value: JSON.stringify({ version: 1, accounts: [{ id: "account-a", name: "共有アカウント" }] }) },
+      { key: "lbt_account_account-a", value: JSON.stringify({ charName: "共有アカウント", hp, san }) }
+    ]
+  });
+  const base = makeSnapshot("100", "50");
+  const local = makeSnapshot("120", "45");
+  const remote = makeSnapshot("80", "40");
+  const preview = mergeThreeWaySnapshots(base, local, remote);
+  assert.ok(preview?.snapshot);
+  assert.equal(preview.conflicts.length, 1, "hpだけが競合しsanは独立変更として統合される");
+  assert.deepEqual(preview.conflicts[0].path, ["hp"]);
+  const resolved = mergeThreeWaySnapshots(base, local, remote, {
+    [preview.conflicts[0].id]: "remote"
+  });
+  assert.ok(resolved?.snapshot);
+  assert.equal(resolved.conflicts.length, 0);
+  const body = JSON.parse(resolved.snapshot.entries.find((entry) => entry.key === "lbt_account_account-a").value);
+  assert.equal(body.hp, "80", "選択したクラウド側の値を採用する");
+  assert.equal(body.san, "40", "競合していないクラウド側の独立変更も保持する");
 });
