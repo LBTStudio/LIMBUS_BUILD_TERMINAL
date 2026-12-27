@@ -400,7 +400,7 @@ test("オンライン保全は初期折りたたみで、SINNER SELECTの一覧�
   assert.match(panel, /h\("summary", \{ className: "lbt-cloud-summary" \}/, "閉じた状態でも見出しと状態を表示");
   assert.match(panel, /h\("div", \{ className: "lbt-cloud-content" \}/, "保全・照合・復元操作を内容領域に保持");
   assert.doesNotMatch(panel.slice(0, panel.indexOf("h(\"div\", { className: \"lbt-cloud-content\"")), /\bopen:\s*true/, "初期状態で自動展開しない");
-  for (const control of ["復旧キーを発行して保全", "全アカウントをJSON保存", "このキーを照合", "JSONファイルから復元"]) {
+  for (const control of ["オンライン保全を開始", "全アカウントをJSON保存", "このキーを照合", "JSONファイルから取り込む"]) {
     assert.ok(panel.includes(control), control + " は折りたたみ内部に残る");
   }
   assert.match(cloudPanelCss, /\.lbt-cloud-summary\s*\{/, "summaryはクリック可能な表示");
