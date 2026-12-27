@@ -266,6 +266,7 @@ test("アカウント削除は確認対象になり、選択後は対象だけ�
 
   const preview = mergeThreeWaySnapshots(base, local, remote);
   assert.ok(preview?.conflicts.length, "片方だけのアカウント削除は自動反映しない");
+  assert.equal(preview.conflicts.length, 1, "アカウント全体の削除は1つの選択として表示する");
   assert.ok(preview.conflicts.some((item) =>
     item.storageKey === "lbt_accounts_index" && item.accountId === "account-a"
   ), "削除対象のアカウント行を確認対象にする");
