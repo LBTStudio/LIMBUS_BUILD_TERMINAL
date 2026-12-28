@@ -44,7 +44,7 @@ test("人格検索インデックスは戦術・ダイス・パッシブ・固�
     assert.ok(labels.includes(label), "検索対象に " + label + " が含まれる");
   }
   const hits = search.matchPersona(persona, "烙印");
-  assert.ok(hits.some((hit) => hit.label === "ダイス効果" && hit.relation === "付与・獲得"));
+  assert.ok(hits.some((hit) => hit.label === "ダイス効果" && hit.relation === "付与"));
   assert.ok(hits.some((hit) => hit.label === "固有効果説明"));
   assert.ok(hits.some((hit) => hit.label === "追加パッシブ発動条件"));
 });
@@ -56,7 +56,7 @@ test("実DBでもダイス効果と固有効果から状態異常を検索でき
   assert.ok(courier, "実DBの湯の花運送会社員が存在する");
 
   const crowHits = search.matchPersona(crow, "烙印");
-  assert.ok(crowHits.some((hit) => hit.label === "ダイス効果" && hit.relation === "付与・獲得"),
+  assert.ok(crowHits.some((hit) => hit.label === "ダイス効果" && hit.relation === "付与"),
     "黒獣-酉のダイス効果が検出される");
 
   const courierHits = search.matchPersona(courier, "烙印");
@@ -65,8 +65,10 @@ test("実DBでもダイス効果と固有効果から状態異常を検索でき
 });
 
 test("意味分類は検索語に隣接する操作だけを分類し、別効果への誤帰属を避ける", () => {
-  assert.equal(search.classifyEffectRelation("烙印1を付与する", "烙印"), "付与・獲得");
-  assert.equal(search.classifyEffectRelation("烙印を2消費する", "烙印"), "消費・解除");
+  assert.equal(search.classifyEffectRelation("烙印1を付与する", "烙印"), "付与");
+  assert.equal(search.classifyEffectRelation("烙印を1得る", "烙印"), "獲得");
+  assert.equal(search.classifyEffectRelation("烙印を2消費する", "烙印"), "消費");
+  assert.equal(search.classifyEffectRelation("烙印を解除する", "烙印"), "解除・除去");
   assert.equal(search.classifyEffectRelation("烙印を火焔烙印に変換する", "烙印"), "変換");
   assert.equal(search.classifyEffectRelation("対象の烙印が10以上なら、スキル威力+1", "烙印"), "条件・参照");
   assert.equal(search.classifyEffectRelation("対象の烙印数に応じて火傷付与量+1", "烙印"), "条件・参照");
