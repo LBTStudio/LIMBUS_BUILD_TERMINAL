@@ -119,11 +119,15 @@
     const after = clause.slice(at + token.length, at + token.length + 32);
     if (/^付与量/u.test(after)) return "付与量補正";
 
-    const directAction = after.match(/^\s*(?:状態)?\s*(?:[0-9０-９]+)?\s*(?:を|が|は|に|へ)?\s*(?:(?:自分|自身|対象|敵|味方|メインターゲット)\s*(?:に|へ)?)?\s*(?:[0-9０-９]+)?\s*(付与|与える|得る|獲得|消費|解除|除去|変換|蓄積)/u);
+    const directAction = after.match(/^\s*(?:状態)?\s*(?:[0-9０-９]+)?\s*(?:を|が|は|に|へ)?\s*(?:(?:自分|自身|対象|敵|味方|メインターゲット)\s*(?:に|へ)?)?\s*(?:[0-9０-９]+)?\s*(付与|与える|得る|獲得|消費|解除|除去|変換|蓄積|減少)/u);
     if (directAction) {
       const action = directAction[1];
-      if (action === "付与" || action === "与える" || action === "得る" || action === "獲得" || action === "蓄積") return "付与・獲得";
-      if (action === "消費" || action === "解除" || action === "除去") return "消費・解除";
+      if (action === "付与" || action === "与える") return "付与";
+      if (action === "得る" || action === "獲得") return "獲得";
+      if (action === "蓄積") return "蓄積";
+      if (action === "消費") return "消費";
+      if (action === "解除" || action === "除去") return "解除・除去";
+      if (action === "減少") return "減少";
       if (action === "変換") return "変換";
     }
     if (/^を[^、，。]{1,12}(?:に)?変換/u.test(after)) return "変換";
