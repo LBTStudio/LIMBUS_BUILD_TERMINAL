@@ -133,7 +133,7 @@ function getPrimarySin(p) {
 }
 /* React.memo で199人格カードの無差別再レンダリングを防ぐ。
    props が変わらないカードは前回の結果を再利用する。 */
-const PersonaCard = React.memo(({ persona, mode, isEquipped, isActive, isFav, isOwned, onQuickAcquire, quickAcquireLabel, onSelect, onToggleFav, onEquip, purchaseBlocked }) => {
+const PersonaCard = React.memo(({ persona, mode, isEquipped, isActive, isFav, isOwned, onQuickAcquire, quickAcquireLabel, onSelect, onToggleFav, onEquip, purchaseBlocked, searchMatches = [] }) => {
   const p = decoratePersona(persona);
   const allKws = orderPersonaKeywordDisplay(p.keywords);
   const kws = allKws.slice(0, 3);
@@ -175,6 +175,7 @@ const PersonaCard = React.memo(({ persona, mode, isEquipped, isActive, isFav, is
     /* @__PURE__ */ React.createElement("div", { className: "p-stats" }, /* @__PURE__ */ React.createElement("div", { className: "p-stat" }, /* @__PURE__ */ React.createElement("span", { className: "p-stat-label" }, "HP"), /* @__PURE__ */ React.createElement("span", { className: "p-stat-value" }, p.hp)), /* @__PURE__ */ React.createElement("div", { className: "p-stat" }, /* @__PURE__ */ React.createElement("span", { className: "p-stat-label" }, "SAN"), /* @__PURE__ */ React.createElement("span", { className: "p-stat-value" }, p.san)), /* @__PURE__ */ React.createElement("div", { className: "p-stat" }, /* @__PURE__ */ React.createElement("span", { className: "p-stat-label" }, "SPD"), /* @__PURE__ */ React.createElement("span", { className: "p-stat-value" }, p.speed))),
     /* @__PURE__ */ React.createElement(ResRow, { s: p.res_slash, p: p.res_pierce, b: p.res_blunt }),
     /* @__PURE__ */ React.createElement(PersonaSinPills, { skills: p.skills }),
+    searchMatches.length > 0 && React.createElement("div", { className: "p-search-matches", "aria-label": "検索一致箇所" }, searchMatches.slice(0, 2).map((match, index) => React.createElement("div", { key: index, className: "p-search-match" }, React.createElement("div", { className: "p-search-match-meta" }, match.label, " · ", match.relation, match.source ? " · " + match.source : ""), React.createElement("div", { className: "p-search-match-excerpt" }, match.excerpt)))),
     kws.length > 0 && /* @__PURE__ */ React.createElement("div", { className: "p-kw-row" }, kws.map((k) => /* @__PURE__ */ React.createElement("span", { key: k, className: "p-kw" }, k)), allKws.length > kws.length && React.createElement("span", { key: "kw-overflow", className: "p-kw", title: allKws.slice(kws.length).join(", "), "aria-label": "ほか" + (allKws.length - kws.length) + "件のキーワード" }, "+" + (allKws.length - kws.length))),
     /* 獲得は詳細ポップオーバーを開かずにカード上で完結させる。
        特異人格は指定購入できない（core P203）なので、抽出が選択されている時だけ出す。 */
@@ -937,6 +938,25 @@ const PersonaCodex = ({ state, dispatch, ownedOnly = false }) => {
     }).filter(Boolean);
     return [];
   }, [mode, favorites, historyRecent, roster, state]);
+  const personaSearchMatches = React.useMemo(() => {
+    const helper = window.LBT_PersonaSearch;
+    const query = ui.searchQuery || "";
+    if (!query.trim() || !helper?.matchPersona) return new Map();
+    const matches = new Map();
+    pool.forEach(({ p, mode: itemMode, roster: rosterEntry }) => {
+      const hits = helper.matchPersona(p, query);
+      if (!hits.length) return;
+      const key = itemMode === "custom" ? itemMode + ":" + (rosterEntry?.uid || p.no) : itemMode + ":" + p.no;
+      matches.set(key, hits);
+    });
+    return matches;
+  }, [pool, ui.searchQuery]);
+  const glossarySearchMatches = React.useMemo(() => {
+    const helper = window.LBT_PersonaSearch;
+    return helper?.searchGlossaryTerms
+      ? helper.searchGlossaryTerms(ui.searchQuery || "", window.LBTInlineEffectGlossary)
+      : [];
+  }, [ui.searchQuery]);
   const selectedPersonaView = resolveSelectedPersonaFromPool(pool, selectedPersona, selectedPersonaMode);
   React.useEffect(() => {
     if (selectedPersonaView && selectedPersonaView !== selectedPersona) setSelectedPersona(selectedPersonaView);
@@ -998,7 +1018,7 @@ const PersonaCodex = ({ state, dispatch, ownedOnly = false }) => {
   // N19: 所持人格キーセット（フィルタとソートの両方で使うため filtered より前に定義）
   const ownedPersonaKeys = React.useMemo(() => new Set((roster.personas || []).map((r) => `${r.mode}:${r.no}`)), [roster.personas]);
   const filtered = React.useMemo(() => {
-    const q = (ui.searchQuery || "").trim().toLowerCase();
+    const q = (ui.searchQuery || "").trim();
     return pool.filter(({ p, mode: m, roster: rosterEntry }) => {
       // N19: 「所持しているもののみ」フィルタ
       if (ui.filterOwnedOnly && !ownedPersonaKeys.has(`${m}:${p.no}`)) return false;
@@ -1023,12 +1043,12 @@ const PersonaCodex = ({ state, dispatch, ownedOnly = false }) => {
       if (ui.filterResP && p.res_pierce !== ui.filterResP) return false;
       if (ui.filterResB && p.res_blunt !== ui.filterResB) return false;
       if (q) {
-        const hay = `${p.name} ${p.no} ${(p.keywords || []).join(" ")} ${(p.skills || []).map((sk) => `${sk.name} ${sk.effect || ""}`).join(" ")} ${p.passive_name || ""} ${p.passive_effect || ""}`.toLowerCase();
-        if (!hay.includes(q)) return false;
+        const searchKey = m === "custom" ? m + ":" + (rosterEntry?.uid || p.no) : m + ":" + p.no;
+        if (!personaSearchMatches.has(searchKey)) return false;
       }
       return true;
     });
-  }, [pool, ui, ownedPersonaKeys]);
+  }, [pool, ui, ownedPersonaKeys, personaSearchMatches]);
   const sorted = React.useMemo(() => {
     const arr = filtered.slice();
     const sortKey = ui.sortBy || "no";
@@ -1347,7 +1367,13 @@ const addRoster = (p) => {
         title: "完成した人格データをテキストで流し込み、確認して反映"
       }, "テキスト流し込み反映")
     )
-  ), (!equippedPersona || codexExpanded) && /* @__PURE__ */ React.createElement("div", { id: "persona-list-region", className: "codex pw-body" }, /* @__PURE__ */ React.createElement("div", { className: "codex-main" }, !gated && /* @__PURE__ */ React.createElement("div", { className: "codex-modes" }, modes.map((m) => /* @__PURE__ */ React.createElement("button", { key: m.value, className: mode === m.value ? "is-active" : "", onClick: () => dispatch({ type: "SET_UI", ui: { codexMode: m.value } }), type: "button" }, m.label, " ", /* @__PURE__ */ React.createElement("span", { className: "count" }, m.count)))), /* @__PURE__ */ React.createElement("div", { className: "codex-filters" }, /* @__PURE__ */ React.createElement("div", { className: "codex-filter-row" }, /* @__PURE__ */ React.createElement("div", { className: "codex-search" }, /* @__PURE__ */ React.createElement(Icon, { name: "search", size: 14 }), /* @__PURE__ */ React.createElement("input", { ref: searchInputRef, type: "text", "aria-label": "人格コードと名前で検索", placeholder: "\u540D\u524D\u30FB\u30D1\u30C3\u30B7\u30D6\u52B9\u679C\u30FB\u30AD\u30FC\u30EF\u30FC\u30C9\u3067\u691C\u7D22...", value: ui.searchQuery || "", style: (ui.searchQuery || "").length ? { paddingRight: 38 } : undefined, onChange: (e) => dispatch({ type: "SET_UI", ui: { searchQuery: e.target.value } }) }), (ui.searchQuery || "").length > 0 && /* @__PURE__ */ React.createElement("button", { type: "button", className: "codex-search-clear", "aria-label": "検索文字をクリア", title: "検索文字をクリア", onClick: () => { dispatch({ type: "SET_UI", ui: { searchQuery: "" } }); searchInputRef.current?.focus(); } }, /* @__PURE__ */ React.createElement("span", { "aria-hidden": true }, "×"))), /* @__PURE__ */ React.createElement("div", { className: "codex-count" }, /* @__PURE__ */ React.createElement("strong", null, sorted.length), " / ", pool.length), /* @__PURE__ */ React.createElement("select", { className: "codex-sort", "aria-label": "人格の並び替え", value: ui.sortBy || "no", onChange: (e) => dispatch({ type: "SET_UI", ui: { sortBy: e.target.value } }) }, /* @__PURE__ */ React.createElement("optgroup", { label: "\u57FA\u672C" }, /* @__PURE__ */ React.createElement("option", { value: "owned" }, "\u6240\u6301\u3057\u3066\u3044\u308B\u3082\u306E\u512A\u5148"), /* @__PURE__ */ React.createElement("option", { value: "no" }, "No.\u9806"), /* @__PURE__ */ React.createElement("option", { value: "name" }, "\u540D\u524D\u9806"), /* @__PURE__ */ React.createElement("option", { value: "hp" }, "HP\u964D\u9806"), /* @__PURE__ */ React.createElement("option", { value: "san" }, "SAN\u964D\u9806"), /* @__PURE__ */ React.createElement("option", { value: "speed" }, "\u901F\u5EA6\u4E0A\u9650\u964D\u9806")), /* @__PURE__ */ React.createElement("optgroup", { label: "\u5927\u7F6A\u30B9\u30AD\u30EB\u6570\u304C\u591A\u3044\u9806" }, SINS_ORDER.map((s) => /* @__PURE__ */ React.createElement("option", { key: s, value: `sin:${s}` }, s, "\u30B9\u30AD\u30EB\u591A\u3044\u9806"))), /* @__PURE__ */ React.createElement("optgroup", { label: "攻撃属性スキル数が多い順" }, ATTACK_ATTR_ORDER.map((a) => /* @__PURE__ */ React.createElement("option", { key: a, value: `atk:${a}` }, a, "スキル多い順"))))), /* @__PURE__ */ React.createElement("div", { className: "codex-filter-row" },
+  ), (!equippedPersona || codexExpanded) && /* @__PURE__ */ React.createElement("div", { id: "persona-list-region", className: "codex pw-body" }, /* @__PURE__ */ React.createElement("div", { className: "codex-main" }, !gated && /* @__PURE__ */ React.createElement("div", { className: "codex-modes" }, modes.map((m) => /* @__PURE__ */ React.createElement("button", { key: m.value, className: mode === m.value ? "is-active" : "", onClick: () => dispatch({ type: "SET_UI", ui: { codexMode: m.value } }), type: "button" }, m.label, " ", /* @__PURE__ */ React.createElement("span", { className: "count" }, m.count)))), /* @__PURE__ */ React.createElement("div", { className: "codex-filters" }, /* @__PURE__ */ React.createElement("div", { className: "codex-filter-row" }, /* @__PURE__ */ React.createElement("div", { className: "codex-search" }, /* @__PURE__ */ React.createElement(Icon, { name: "search", size: 14 }), /* @__PURE__ */ React.createElement("input", { ref: searchInputRef, type: "text", "aria-label": "人格・効果・用語を横断検索", placeholder: "人格・スキル効果・状態異常・固有効果を検索...", value: ui.searchQuery || "", style: (ui.searchQuery || "").length ? { paddingRight: 38 } : undefined, onChange: (e) => dispatch({ type: "SET_UI", ui: { searchQuery: e.target.value } }) }), (ui.searchQuery || "").length > 0 && /* @__PURE__ */ React.createElement("button", { type: "button", className: "codex-search-clear", "aria-label": "検索文字をクリア", title: "検索文字をクリア", onClick: () => { dispatch({ type: "SET_UI", ui: { searchQuery: "" } }); searchInputRef.current?.focus(); } }, /* @__PURE__ */ React.createElement("span", { "aria-hidden": true }, "×"))), /* @__PURE__ */ React.createElement("div", { className: "codex-count" }, /* @__PURE__ */ React.createElement("strong", null, sorted.length), " / ", pool.length), /* @__PURE__ */ React.createElement("select", { className: "codex-sort", "aria-label": "人格の並び替え", value: ui.sortBy || "no", onChange: (e) => dispatch({ type: "SET_UI", ui: { sortBy: e.target.value } }) }, /* @__PURE__ */ React.createElement("optgroup", { label: "\u57FA\u672C" }, /* @__PURE__ */ React.createElement("option", { value: "owned" }, "\u6240\u6301\u3057\u3066\u3044\u308B\u3082\u306E\u512A\u5148"), /* @__PURE__ */ React.createElement("option", { value: "no" }, "No.\u9806"), /* @__PURE__ */ React.createElement("option", { value: "name" }, "\u540D\u524D\u9806"), /* @__PURE__ */ React.createElement("option", { value: "hp" }, "HP\u964D\u9806"), /* @__PURE__ */ React.createElement("option", { value: "san" }, "SAN\u964D\u9806"), /* @__PURE__ */ React.createElement("option", { value: "speed" }, "\u901F\u5EA6\u4E0A\u9650\u964D\u9806")), /* @__PURE__ */ React.createElement("optgroup", { label: "\u5927\u7F6A\u30B9\u30AD\u30EB\u6570\u304C\u591A\u3044\u9806" }, SINS_ORDER.map((s) => /* @__PURE__ */ React.createElement("option", { key: s, value: `sin:${s}` }, s, "\u30B9\u30AD\u30EB\u591A\u3044\u9806"))), /* @__PURE__ */ React.createElement("optgroup", { label: "攻撃属性スキル数が多い順" }, ATTACK_ATTR_ORDER.map((a) => /* @__PURE__ */ React.createElement("option", { key: a, value: `atk:${a}` }, a, "スキル多い順"))))), (ui.searchQuery || "").trim() && glossarySearchMatches.length > 0 && React.createElement("section", { className: "codex-search-reference", "aria-label": "用語・状態異常の検索結果" },
+  React.createElement("div", { className: "codex-search-reference-head" }, React.createElement("strong", null, "用語・状態異常"), React.createElement("span", null, glossarySearchMatches.length + "件")),
+  glossarySearchMatches.slice(0, 5).map((entry) => React.createElement("article", { key: entry.term + ":" + entry.source, className: "codex-search-reference-item" },
+    React.createElement("div", { className: "codex-search-reference-meta" }, React.createElement("strong", null, entry.term), React.createElement("span", { className: "codex-search-reference-category" }, entry.category), React.createElement("span", { className: "codex-search-reference-source" }, entry.source), React.createElement("span", { className: "codex-search-reference-match" }, entry.matchType)),
+    React.createElement("p", null, entry.description))),
+  glossarySearchMatches.length > 5 && React.createElement("div", { className: "codex-search-reference-more" }, "ほか " + (glossarySearchMatches.length - 5) + " 件。さらに文字を入力すると絞り込めます。")
+), /* @__PURE__ */ React.createElement("div", { className: "codex-filter-row" },
   /* @__PURE__ */ React.createElement("span", { className: "filter-label" }, "複数選択"),
   React.createElement("div", { className: "chips-group", role: "group", "aria-label": "同じカテゴリ内の複数条件の一致方式" },
     React.createElement("button", { type: "button", className: (ui.filterMatch || "any") === "any" ? "chip is-sm is-active" : "chip is-sm", "aria-pressed": (ui.filterMatch || "any") === "any", title: "同じカテゴリ内で、選択した条件のどれかに一致", onClick: () => dispatch({ type: "SET_UI", ui: { filterMatch: "any" } }) }, "いずれか一致"),
@@ -1453,12 +1479,13 @@ const addRoster = (p) => {
           onClick: () => {
             setShowAll(true);
           }
-        }, "\u5168\u4ef6\uff08\u672a\u6240\u6301\u3082\u542b\u3080\uff09"))), hasActiveFilters ? /* @__PURE__ */ React.createElement("div", { style: { display: "flex", justifyContent: "flex-end" } }, /* @__PURE__ */ React.createElement(Button, { variant: "ghost", size: "sm", onClick: resetFilters, icon: "x" }, "\u30D5\u30A3\u30EB\u30BF\u3092\u30EA\u30BB\u30C3\u30C8")) : null), /* @__PURE__ */ React.createElement("div", { className: "codex-grid" }, sorted.length === 0 ? /* @__PURE__ */ React.createElement("div", { className: "empty", style: { gridColumn: "1/-1" } }, mode === "fav" && favorites.length === 0 ? "\u2605\u3092\u30AF\u30EA\u30C3\u30AF\u3057\u3066\u304A\u6C17\u306B\u5165\u308A\u3092\u8FFD\u52A0\u3057\u3066\u304F\u3060\u3055\u3044" : mode === "history" && historyRecent.length === 0 ? "\u307E\u3060\u4EBA\u683C\u3092\u9078\u3093\u3067\u3044\u307E\u305B\u3093" : mode === "roster" && roster.personas.length === 0 ? "\u88C5\u5099\u3057\u305F\u4EBA\u683C\u306F\u6240\u6301\u30EA\u30B9\u30C8\u306B\u81EA\u52D5\u8FFD\u52A0\u3055\u308C\u307E\u3059" : "\u8A72\u5F53\u3059\u308B\u4EBA\u683C\u304C\u3042\u308A\u307E\u305B\u3093 \u2014 \u30D5\u30A3\u30EB\u30BF\u3092\u30EA\u30BB\u30C3\u30C8\u3057\u3066\u304F\u3060\u3055\u3044") : sorted.map(({ p, mode: m }) => /* @__PURE__ */ React.createElement(
+        }, "\u5168\u4ef6\uff08\u672a\u6240\u6301\u3082\u542b\u3080\uff09"))), hasActiveFilters ? /* @__PURE__ */ React.createElement("div", { style: { display: "flex", justifyContent: "flex-end" } }, /* @__PURE__ */ React.createElement(Button, { variant: "ghost", size: "sm", onClick: resetFilters, icon: "x" }, "\u30D5\u30A3\u30EB\u30BF\u3092\u30EA\u30BB\u30C3\u30C8")) : null), /* @__PURE__ */ React.createElement("div", { className: "codex-grid" }, sorted.length === 0 ? /* @__PURE__ */ React.createElement("div", { className: "empty", style: { gridColumn: "1/-1" } }, mode === "fav" && favorites.length === 0 ? "\u2605\u3092\u30AF\u30EA\u30C3\u30AF\u3057\u3066\u304A\u6C17\u306B\u5165\u308A\u3092\u8FFD\u52A0\u3057\u3066\u304F\u3060\u3055\u3044" : mode === "history" && historyRecent.length === 0 ? "\u307E\u3060\u4EBA\u683C\u3092\u9078\u3093\u3067\u3044\u307E\u305B\u3093" : mode === "roster" && roster.personas.length === 0 ? "\u88C5\u5099\u3057\u305F\u4EBA\u683C\u306F\u6240\u6301\u30EA\u30B9\u30C8\u306B\u81EA\u52D5\u8FFD\u52A0\u3055\u308C\u307E\u3059" : "\u8A72\u5F53\u3059\u308B\u4EBA\u683C\u304C\u3042\u308A\u307E\u305B\u3093 \u2014 \u30D5\u30A3\u30EB\u30BF\u3092\u30EA\u30BB\u30C3\u30C8\u3057\u3066\u304F\u3060\u3055\u3044") : sorted.map(({ p, mode: m, roster: rosterEntry }) => /* @__PURE__ */ React.createElement(
     PersonaCard,
     {
       key: `${m}:${p.no}`,
       persona: p,
       mode: m,
+      searchMatches: personaSearchMatches.get(m === "custom" ? m + ":" + (rosterEntry?.uid || p.no) : m + ":" + p.no) || [],
       isEquipped: personaMode === m && String(personaNo) === String(p.no),
       isActive: selectedPersonaMode === m && String(selectedPersona?.no) === String(p.no),
       isFav: favorites.includes(`${m}:${p.no}`),
