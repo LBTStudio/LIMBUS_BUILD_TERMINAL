@@ -21,7 +21,7 @@
 "use strict";
 
 /* ==== GENERATED (tools/sync-asset-versions.mjs) ==== */
-const CACHE_NAME = "lbt-7a55c0e7";
+const CACHE_NAME = "lbt-b113e853";
 const PRECACHE_URLS = [
   "index.html",
   "share.html",
@@ -36,7 +36,7 @@ const PRECACHE_URLS = [
   "assets/items.css?v=1465d658",
   "assets/pawn-image-controls.css?v=90dcd65c",
   "assets/persona-codex.css?v=795d4dea",
-  "assets/persona-filter-refinement.css?v=129f7828",
+  "assets/persona-filter-refinement.css?v=0aeedb3f",
   "assets/sections.css?v=6b30af0e",
   "assets/v52-overlay.css?v=bb012c34",
   "assets/v53-overlay.css?v=21724706",
@@ -67,7 +67,8 @@ const PRECACHE_URLS = [
   "js/ItemCodex.js?v=3c394422",
   "js/LivePreview.js?v=69b4d6d2",
   "js/OtherSections.js?v=42f86fa0",
-  "js/PersonaCodex.js?v=592eb9b4",
+  "js/PersonaCodex.js?v=aeb75feb",
+  "js/PersonaSearch.js?v=94923cff",
   "js/SkillDeck.js?v=f01e2426",
   "js/accounts-ui.js?v=29f3c7ad",
   "js/cloud-backup.js?v=53f97d93",
