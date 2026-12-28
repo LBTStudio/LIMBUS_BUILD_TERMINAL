@@ -60,3 +60,113 @@
   #root .codex-affiliation-picker { flex-basis: 100%; }
   #root .codex-affiliation-input { min-height: 42px; }
 }
+
+
+/* Unified persona / rulebook glossary search results. */
+#root .codex-search-reference {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--gold-line);
+  border-left: 2px solid var(--gold);
+  border-radius: var(--r);
+  background: color-mix(in oklab, var(--gold) 5%, var(--surface-inset));
+}
+#root .codex-search-reference-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--gold-hi);
+  font-size: var(--fs-11);
+}
+#root .codex-search-reference-head span {
+  color: var(--tx-mute);
+  font: 10px var(--f-mono);
+  white-space: nowrap;
+}
+#root .codex-search-reference-item {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  padding-top: 7px;
+  border-top: 1px solid var(--line-dim);
+}
+#root .codex-search-reference-meta {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 3px 8px;
+  min-width: 0;
+}
+#root .codex-search-reference-meta strong {
+  color: var(--tx);
+  font-size: var(--fs-13);
+  font-weight: 750;
+  overflow-wrap: anywhere;
+}
+#root .codex-search-reference-category {
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--gold-hi);
+  font-size: 9px;
+}
+#root .codex-search-reference-source,
+#root .codex-search-reference-match {
+  color: var(--tx-mute);
+  font-size: 9px;
+}
+#root .codex-search-reference-item p {
+  margin: 0;
+  color: var(--tx-2);
+  font-size: var(--fs-11);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+#root .codex-search-reference-more {
+  color: var(--tx-mute);
+  font-size: 10px;
+}
+#root .p-card .p-search-matches {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding-top: 5px;
+  border-top: 1px solid var(--line-dim);
+  pointer-events: none;
+}
+#root .p-card .p-search-match {
+  min-width: 0;
+  overflow: hidden;
+}
+#root .p-card .p-search-match-meta {
+  overflow: hidden;
+  color: var(--gold);
+  font-size: 9px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#root .p-card .p-search-match-excerpt {
+  color: var(--tx-2);
+  font-size: 10px;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  #root .codex-search-reference { padding: 8px; }
+  #root .codex-search-reference-item p { -webkit-line-clamp: 4; }
+}
