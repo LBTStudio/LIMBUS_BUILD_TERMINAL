@@ -109,8 +109,8 @@ test("共通用語辞書は人格キーワードへ追加せず、用語名・�
 });
 
 test("人格画面は単一検索欄で用語結果と全フィールド一致理由を表示する", () => {
-  assert.match(codexSource, /window\.LBT_PersonaSearch\?\.matchPersona/);
-  assert.match(codexSource, /window\.LBT_PersonaSearch\?\.searchGlossaryTerms/);
+  assert.match(codexSource, /helper\?\.matchPersona/);
+  assert.match(codexSource, /helper\?\.searchGlossaryTerms/);
   assert.match(codexSource, /codex-search-reference/);
   assert.match(codexSource, /p-search-matches/);
   assert.match(codexSource, /人格・スキル効果・状態異常・固有効果を検索/);
