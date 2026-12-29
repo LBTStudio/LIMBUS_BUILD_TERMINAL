@@ -501,23 +501,149 @@ function detectMTMods(state) {
   return { atkModLabel, hasVigor, hasDefMod };
 }
 
-/* 装備中人格自身の固有ステータスを参照する威力・ダメージ・d値/d数補正を解析する。
-   敵／味方／対象の状態やサポート・E.G.O等は対象外。評価不能な効果を共通式へ誤注入しない。 */
-function uniqueScalingNormalizeText(value) {
-  return String(value || "").replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
-    .replace(/[＋]/g, "+").replace(/[－−―ー]/g, "-").replace(/\r/g, "\n");
+/* 装備中人格の自身の固有値だけを参照する補正。スキル本文の参照はそのスキルに限定する。 */
+function ownUniqueScaleRank(skill) {
+  const m = String(skill && skill.rank || "").match(/(?:スキル|S)?\s*(\d+)(?:[-－](\d+))?/u);
+  return m ? { slot:Number(m[1]), sub:m[2] == null ? null : Number(m[2]), key:"S"+m[1]+(m[2] ? "_"+m[2] : "") } : null;
 }
-function uniqueScalingSplitClauses(value) {
-  const lines = uniqueScalingNormalizeText(value).split(/[。\n；;]+/u);
-  const out = [];
-  lines.forEach((line) => {
-    line.split(/(?=(?:使用時|使用前|使用後|攻撃前|攻撃後|マッチ開始時|マッチ勝利時|マッチ敗北時|戦闘開始時|R開始時|R終了時|攻撃終了時)\s*[：:]|S\d+(?:-\d+)?\s*[：:])/u)
-      .map((part) => part.trim()).filter(Boolean).forEach((part) => out.push(part));
+function ownUniqueScaleClauses(text) {
+  return String(text || "").replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0)-0xFEE0))
+    .replace(/[＋]/g,"+").replace(/[－−―ー]/g,"-").split(/[。\n；;]/u).map((v)=>v.trim()).filter(Boolean);
+}
+function ownUniqueScaleGate(variable, threshold, max) {
+  const n=Math.floor(Number(threshold));
+  if (!Number.isFinite(n)) return "";
+  if (n<=0) return "1";
+  if (!max || n>max) return "0";
+  return "(("+variable+"+"+(max+1-n)+")/"+(max+1)+")";
+}
+function ownUniqueScaleEquality(variable, threshold, max) {
+  const a=ownUniqueScaleGate(variable,threshold,max), b=ownUniqueScaleGate(variable,Number(threshold)+1,max);
+  return !a || a==="0" ? a : b && b!=="0" ? "("+a+"-"+b+")" : a;
+}
+function ownUniqueScaleStep(variable, step, amount, cap, max) {
+  const stride=Math.max(1,Math.floor(Number(step)||1)), unit=Math.abs(Number(amount)), limit=Math.floor(Number(cap));
+  if (!max || !unit || !limit) return "0";
+  const terms=[];
+  for(let n=1;n*stride<=max && (n-1)*unit<limit;n++){
+    const delta=Math.min(n*unit,limit)-Math.min((n-1)*unit,limit);
+    const gate=ownUniqueScaleGate(variable,n*stride,max);
+    if(delta && gate && gate!=="0") terms.push((amount<0?"-":"")+delta+"*"+gate);
+  }
+  return terms.length ? "("+terms.join("+").replace(/\+\-/g,"-")+")" : "0";
+}
+function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie) {
+  const name=String(buff && buff.name || "").trim(), compact=name.replace(/\s/g,"");
+  const text=String(clause || "").replace(/\s/g,"");
+  if(!compact || !text.includes(compact)) return [];
+  // 外部の対象・敵・味方や被ダメージ条件は、自分の式だけでは計算できないため除外する。
+  if(/(?:対象|敵|味方|相手|被ダメージ|受ける|次のR|攻撃後|R終了時|HPダメージ|固定ダメージ|SAN|クリティカル|％|%)/u.test(text)) return [];
+  const escaped=compact.replace(/[.*+?^$()|[\]\\]/g,"\\function resolveFormulas(state) {");
+  const subject="(?:"+escaped+"|数値|数)";
+  const step=text.match(new RegExp(subject+"(?:の数値|の数)?(\\d+)(?:ごとに|ごと|につき)","u"));
+  const div=text.match(new RegExp(subject+"(?:の数値)?[/÷](\\d+)だけ","u"));
+  const threshold=text.match(new RegExp(subject+"(?:の数値)?が(最大値|最大|\\d+)(以上)?(?:なら|の時|のとき|であれば)","u"));
+  const presence=text.match(new RegExp(escaped+"があるなら","u"));
+  const linear=new RegExp(subject+"(?:の数|の数値)?だけ","u").test(text);
+  const capMatch=text.match(/[（(](?:最大|上限)(\\d+)[）)]/u);
+  const max=Number(buff.max)||0, cap=capMatch?Number(capMatch[1]):null;
+  let mode="";
+  if(step) mode="step"; else if(div) mode="div"; else if(threshold||presence) mode="threshold"; else if(linear) mode="linear";
+  if(!mode || !max) return [];
+  const variable="{"+name+"}";
+  const targets=Array.from(text.matchAll(/(マッチ威力|スキル威力|ダイス威力|スキルd値|d値|スキルd数|d数|ダメージ量|与ダメージ量)/gu));
+  if(!targets.length) return [];
+  const rank=ownUniqueScaleRank(sourceSkill);
+  const rankTokens=Array.from(text.matchAll(/S(\\d+)(?:-(\\d+))?/gu));
+  const explicit=rankTokens.length ? {slot:Number(rankTokens[0][1]),sub:rankTokens[0][2]==null?null:Number(rankTokens[0][2])} : null;
+  const output=[];
+  targets.forEach((m,i)=>{
+    const segment=text.slice(m.index,i+1<targets.length?targets[i+1].index:text.length);
+    const sign=segment.match(/([+-])(\\d+)/u), increase=segment.match(/(?:増加|減少)(\\d+)/u);
+    const amount=sign?Number(sign[2])*(sign[1]==="-"?-1:1):increase?Number(increase[1])*(/減少/u.test(segment)?-1:1):1;
+    let expr="";
+    if(mode==="step") expr=cap!=null?ownUniqueScaleStep(variable,Number(step[1]),amount,cap,max):"(("+variable+"/"+Number(step[1])+")*"+amount+")";
+    if(mode==="div") expr=cap!=null?ownUniqueScaleStep(variable,Number(div[1]),amount,cap,max):"(("+variable+"/"+Number(div[1])+")*"+amount+")";
+    if(mode==="linear") expr=cap!=null?ownUniqueScaleStep(variable,1,amount,cap,max):"("+variable+"*"+amount+")";
+    if(mode==="threshold"){
+      const v=threshold?(threshold[1]==="最大"||threshold[1]==="最大値"?max:Number(threshold[1])):1;
+      const gate=threshold&&!threshold[2]?ownUniqueScaleEquality(variable,v,max):ownUniqueScaleGate(variable,v,max);
+      expr=gate&&gate!=="0"?"("+gate+"*"+amount+")":gate;
+    }
+    if(!expr) return;
+    const scope={
+      key:rank&&!explicit?rank.key:"",
+      slot:explicit?explicit.slot:null,
+      sub:explicit?explicit.sub:null,
+      die:sourceDie||null,
+      last:/最後のダイス/u.test(text),
+      basic:/基本(?:攻撃)?スキル/u.test(text),
+      sin:["憤怒","怠惰","傲慢","暴食","色欲","憂鬱","嫉妬"].find((v)=>text.includes(v+"属性のスキル"))||"",
+      type:["斬撃","貫通","打撃","銃撃"].find((v)=>text.includes(v+"スキル"))||""
+    };
+    const kind=/マッチ威力/u.test(m[1])?"match":/(?:スキル威力|ダイス威力)/u.test(m[1])?"skill":/(?:スキルd値|d値)/u.test(m[1])?"dPlus":/(?:スキルd数|d数)/u.test(m[1])?"dCnt":"damage";
+    output.push({buff:name,kind,expr,scope});
   });
-  return out;
+  return output;
 }
-function uniqueScalingEscapeRegExp(value) {
-  return String(value).replace(/[.*+?^$()|[\]\\]/g, "\\function resolveFormulas(state) {
+function ownUniqueScaleCollect(state) {
+  const buffs=(Array.isArray(state && state.uniqueBuffs)?state.uniqueBuffs:[])
+    .filter((b)=>b && b.name && (b.place||"status")==="status" && b.noST!==true);
+  const out=[];
+  const scan=(text,skill,die)=>ownUniqueScaleClauses(text).forEach((clause)=>buffs.forEach((buff)=>{
+    out.push(...ownUniqueScaleParse(buff,clause,skill,die));
+  }));
+  (Array.isArray(state && state.skills)?state.skills:[]).forEach((skill)=>{
+    scan(skill && skill.effect,skill,null);
+    (Array.isArray(skill && skill.dice)?skill.dice:[]).forEach((die,index)=>scan(die && die.effect,skill,index+1));
+  });
+  return out.filter((v,i,a)=>a.findIndex((x)=>x.buff===v.buff&&x.kind===v.kind&&x.expr===v.expr&&JSON.stringify(x.scope)===JSON.stringify(v.scope))===i);
+}
+function ownUniqueScaleResolve(state, base) {
+  const mods=ownUniqueScaleCollect(state||[]), formulas=base.map((v)=>({...v})), byName=new Map(formulas.map((v)=>[v.name,v]));
+  const skills=Array.isArray(state && state.skills)?state.skills:[];
+  skills.forEach((skill)=>{
+    const rank=ownUniqueScaleRank(skill); if(!rank) return;
+    const applicable=mods.filter((m)=>{
+      const s=m.scope;
+      if(s.key && s.key!==rank.key) return false;
+      if(s.slot!=null && s.slot!==rank.slot) return false;
+      if(s.sub!=null && s.sub!==rank.sub) return false;
+      if(s.basic && rank.slot>4) return false;
+      if(s.sin && !String(skill.sin||"").includes(s.sin)) return false;
+      if(s.type && !String(skill.type||"").includes(s.type)) return false;
+      return true;
+    });
+    const dice=Array.isArray(skill.dice)?skill.dice:[];
+    const addSet=(entries,suffix)=>{
+      const grouped=new Map();
+      entries.forEach((m)=>{if(!grouped.has(m.kind))grouped.set(m.kind,[]);grouped.get(m.kind).push(m.expr);});
+      grouped.forEach((exprs,kind)=>{
+        const targets=kind==="match"?["MT","MDT"]:kind==="skill"?["MT","DM","DT","MDT"]:kind==="damage"?["DM"]:[];
+        targets.forEach((target)=>{
+          const baseFormula=byName.get(target+"_"+rank.key)||byName.get(target); if(!baseFormula)return;
+          const name=target+"_"+rank.key+suffix; let formula=byName.get(name);
+          if(!formula){formula={name,expr:baseFormula.expr,builtin:false};byName.set(name,formula);}
+          exprs.forEach((expr)=>{if(!formula.expr.includes(expr))formula.expr+="+"+expr;});
+        });
+      });
+      ["dPlus","dCnt"].forEach((kind)=>{
+        const exprs=grouped.get(kind); if(!exprs)return;
+        const prefix=kind==="dPlus"?"DPLUS_":"DCNT_", name=prefix+rank.key+suffix;
+        let formula=byName.get(name); if(!formula){formula={name,expr:"0",builtin:false};byName.set(name,formula);}
+        exprs.forEach((expr)=>{if(!formula.expr.includes(expr))formula.expr+="+"+expr;});
+      });
+    };
+    addSet(applicable.filter((m)=>!m.scope.die&&!m.scope.last), "");
+    dice.forEach((die,index)=>{
+      const n=index+1;
+      addSet(applicable.filter((m)=>(m.scope.die===n || m.scope.last&&n===dice.length)), "_D"+n);
+    });
+  });
+  return Array.from(byName.values());
+}
+
+function resolveFormulas(state) {
   const custom = (state.formulas || []).filter((f) => f.name && f.expr);
   const { atkModLabel, hasVigor, hasDefMod } = detectMTMods(state);
   const ov = state.builtinFormulasOverride || {};
@@ -526,24 +652,92 @@ function uniqueScalingEscapeRegExp(value) {
     if (Object.prototype.hasOwnProperty.call(ov, f.name) && ov[f.name] === null) return;
     let expr = typeof ov[f.name] === "string" ? ov[f.name] : f.expr;
     if (f.name === "MT" || f.name === "DM") {
-      if (hasVigor && !expr.includes("{闘志}")) expr += "+{闘志}";
+      if (hasVigor && !expr.includes("{\u95D8\u5FD7}")) expr += "+{\u95D8\u5FD7}";
       if (atkModLabel && !expr.includes("{" + atkModLabel + "}")) expr += "+{" + atkModLabel + "}";
     }
-    if ((f.name === "DT" || f.name === "MDT") && hasDefMod && !expr.includes("{守備威力}")) {
-      expr += "+{守備威力}";
+    /* 守備威力は「進むべき守備」を得たときだけDT/MDTへ足す。守備のないキャラクターが
+       定義のないラベルを引く式を持たないよう、既定の両式には入れない。 */
+    if ((f.name === "DT" || f.name === "MDT") && hasDefMod && !expr.includes("{\u5B88\u5099\u5A01\u529B}")) {
+      expr += "+{\u5B88\u5099\u5A01\u529B}";
     }
-    out.push({ name:f.name, expr, builtin:true, overridden:typeof ov[f.name] === "string" });
+    out.push({ name: f.name, expr, builtin: true, overridden: typeof ov[f.name] === "string" });
   });
-  const unique = uniqueScalingResolveFormulas(state || {}, out);
-  const resolved = unique.formulas;
+  /* 固有バフのスケーリング則を解析して MT/MDT/DM へ自動注入する（汎用ロジック）。
+     対象は uniqueBuffs（DB由来・手動追加の双方）の各バフについて、
+     その desc（説明文）内のスケーリング記述を解析し、バフ名を変数として式へ注入する。
+       - 「(このバフの)数値/Nだけダメージ量増加」  → DM += ({バフ名}/N)
+       - 「(このバフの)数値/Nだけマッチ威力」      → MT/MDT += ({バフ名}/N)
+       - 「数値がN(以上)ならマッチ威力+M」         → MT/MDT += ({バフ名}/N)*M
+       - 「数値がN(以上)ならダメージ量増加+M」     → DM += ({バフ名}/N)*M
+     BCDICEの除算は小数点以下を切り捨てるため、閾値条件も比較演算子を使わず
+     ({バフ名}/N) の商で表現できる。ただし商が2以上になると加算量が過大になるため、
+     バフ上限が2N未満（=商が0か1にしかならない）ときだけ式へ変換する。
+     被ダメージ量のスケーリング（カルマ等）は守備判定であるDTの領域ではないため、
+     代入式へは注入しない。効果本文はパッシブ・固有バフ欄でそのまま参照する。
+     desc が空のバフは解析不能のためスキップ（パレットの変数としてのみ供給）。 */
+  const _mtAdds = [];
+  const _dmAdds = [];
+  const _seenAdd = /* @__PURE__ */ new Set();
+  const _pushAdd = (arr, key, frag) => { if (_seenAdd.has(key)) return; _seenAdd.add(key); arr.push(frag); };
+  const _thresholdFragment = (V, threshold, amount, buffMax) => {
+    const n = parseInt(threshold, 10);
+    const m = parseInt(amount, 10);
+    const max = parseInt(buffMax, 10);
+    if (!Number.isFinite(n) || n <= 0 || !Number.isFinite(m) || m <= 0) return "";
+    // 上限不明・上限が2N以上のバフは、商が2以上になり得るため四則演算では等価表現できない。
+    if (!Number.isFinite(max) || max <= 0 || max >= n * 2) return "";
+    return m === 1 ? `(${V}/${n})` : `(${V}/${n})*${m}`;
+  };
+  const _scanBuffDesc = (buffName, desc, buffMax) => {
+    if (!buffName || !desc) return;
+    const nm = String(buffName).trim();
+    const d = String(desc);
+    if (!nm || nm.length < 2) return;
+    const V = "{" + nm + "}";
+    let m;
+    // 分子は「数値」「数」またはこのバフ自身の名前に限る。「自分の呼吸/5だけ…」のような
+    // 別ステータスを分子に持つ記述をこのバフの値と誤読しないため。
+    const numerator = "(?:\\u6570\\u5024|\\u6570|" + nm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")";
+    // 「(の)数値?/Nだけダメージ量増加」
+    const reDM = new RegExp(numerator + "\\s*[/\u00F7](\\d{1,2})\\u3060\\u3051\\u30C0\\u30E1\\u30FC\\u30B8\\u91CF\\u5897\\u52A0", "g");
+    while ((m = reDM.exec(d)) !== null) _pushAdd(_dmAdds, "dm:" + nm + "/" + m[1], `(${V}/${m[1]})`);
+    // 「(の)数値?/Nだけマッチ威力」
+    const reMTdiv = new RegExp(numerator + "\\s*[/\u00F7](\\d{1,2})\\u3060\\u3051\\u30DE\\u30C3\\u30C1\\u5A01\\u529B", "g");
+    while ((m = reMTdiv.exec(d)) !== null) _pushAdd(_mtAdds, "mtdiv:" + nm + "/" + m[1], `(${V}/${m[1]})`);
+    // 「数値がN(以上)?ならマッチ威力+M」→ 商で表現できるときだけMT/MDTへ注入
+    const reMTth = /(?:\u6570\u5024|\u6570)\u304C(\d{1,2})(\u4EE5\u4E0A)?(?:\u306A\u3089|\u306A\u308B)[\u3001,]?\u30DE\u30C3\u30C1\u5A01\u529B\+?(\d{1,2})/g;
+    while ((m = reMTth.exec(d)) !== null) {
+      const frag = _thresholdFragment(V, m[1], m[3], buffMax);
+      if (frag) _pushAdd(_mtAdds, "mtth:" + nm + ">=" + m[1], frag);
+    }
+    // 「数値がN(以上)?ならダメージ量増加+M」→ 商で表現できるときだけDMへ注入
+    const reDMth = /(?:\u6570\u5024|\u6570)\u304C(\d{1,2})(\u4EE5\u4E0A)?(?:\u306A\u3089|\u306A\u308B)[\u3001,]?\u30C0\u30E1\u30FC\u30B8\u91CF\u5897\u52A0\+?(\d{1,2})/g;
+    while ((m = reDMth.exec(d)) !== null) {
+      const frag = _thresholdFragment(V, m[1], m[3], buffMax);
+      if (frag) _pushAdd(_dmAdds, "dmth:" + nm + ">=" + m[1], frag);
+    }
+  };
+  (state.uniqueBuffs || []).forEach((b) => _scanBuffDesc(b && b.name, b && b.desc, b && b.max));
+  if (_mtAdds.length || _dmAdds.length) {
+    out.forEach((o) => {
+      if (o.name === "MT" || o.name === "MDT") _mtAdds.forEach((a) => { if (!o.expr.includes(a)) o.expr += "+" + a; });
+      if (o.name === "DM") _dmAdds.forEach((a) => { if (!o.expr.includes(a)) o.expr += "+" + a; });
+    });
+  }
+  custom.forEach((f) => {
+    const i = out.findIndex((o) => o.name === f.name);
+    if (i >= 0) out[i] = { name: f.name, expr: f.expr, builtin: false };
+    else out.push({ name: f.name, expr: f.expr, builtin: false });
+  });
+  // 参照元のスキル／ダイスだけに固有値補正を追加する。
+  const withOwnUnique = ownUniqueScaleResolve(state || {}, out);
   custom.forEach((formula) => {
-    const index = resolved.findIndex((item) => item.name === formula.name);
-    if (index >= 0) resolved[index] = { name:formula.name, expr:formula.expr, builtin:false };
-    else resolved.push({ name:formula.name, expr:formula.expr, builtin:false });
+    const index = withOwnUnique.findIndex((item) => item.name === formula.name);
+    if (index >= 0) withOwnUnique[index] = { name:formula.name, expr:formula.expr, builtin:false };
+    else withOwnUnique.push({ name:formula.name, expr:formula.expr, builtin:false });
   });
-  return resolved.map((formula) => ({ ...formula, expr:normalizeArithmeticExpr(formula.expr) }));
+  return withOwnUnique.map((formula) => ({ ...formula, expr: normalizeArithmeticExpr(formula.expr) }));
 }
-
 // CCFOLIAのSAN検索をE.G.O本文が占有しないよう、パレット内のE.G.Oブロックだけ表記を分離する。
 // 実データ、編集画面、メモ、CCFOLIAのSANステータスは変更しない。
 function redactEgoSanFromPalette(text) {
