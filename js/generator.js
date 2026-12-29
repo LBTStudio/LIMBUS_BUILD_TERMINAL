@@ -250,14 +250,16 @@ function stripDiceIndexPrefix(effect) {
    「2-1：マッチ / 2-1：ダメージ / 2-2：マッチ / 2-2：ダメージ」と交互になり、
    どのダイスが高度Mbps を読めない。マッチ行を全部集めてから
    ダメージ行を並べる。各行のラベルは 2-1 のように元のまま残る。 */
-function pushExecRows(out, mahi, label, isDefense, defenseFormula = "DT", conditionalMatchable = false) {
+function pushExecRows(out, mahi, label, isDefense, defenseFormula = "DT", conditionalMatchable = false, formulaNames = null) {
   if (isDefense) {
-    out.push({ kind: "dt", text: `${mahi}+{${defenseFormula}} ${label}：判定${conditionalMatchable ? "（通常時）" : ""}` });
-    if (conditionalMatchable) out.push({ kind: "dt", text: `${mahi}+{MDT} ${label}：判定（条件成立時）` });
+    const normal = formulaNames?.DT || defenseFormula;
+    const match = formulaNames?.MDT || "MDT";
+    out.push({ kind:"dt", text:`${mahi}+{${normal}} ${label}：判定${conditionalMatchable ? "（通常時）" : ""}` });
+    if (conditionalMatchable) out.push({ kind:"dt", text:`${mahi}+{${match}} ${label}：判定（条件成立時）` });
     return;
   }
-  out.push({ kind: "mt", text: `${mahi}+{MT} ${label}：マッチ` });
-  out.push({ kind: "dm", text: `${mahi}+{DM} ${label}：ダメージ` });
+  out.push({ kind:"mt", text:`${mahi}+{${formulaNames?.MT || "MT"}} ${label}：マッチ` });
+  out.push({ kind:"dm", text:`${mahi}+{${formulaNames?.DM || "DM"}} ${label}：ダメージ` });
 }
 function flushExecRows(out, rows, transform) {
   const map = (kind) => rows.filter((r) => r.kind === kind).map((r) => (transform ? transform(r.text) : r.text));
@@ -782,6 +784,8 @@ function hasActiveSkillDiscard(state) {
 }
 function buildPalette(state) {
   const p = stateWithVisibleSupports(state);
+  const resolvedFormulas = resolveFormulas(p);
+  const resolvedFormulaNames = new Set(resolvedFormulas.map((formula) => formula.name));
   const sanBase = p.san === "" || p.san == null ? 50 : parseInt(p.san, 10);
   const san = sanBase + computeEnhancementBonuses(p).san;
   const speed = sanitizeInline(p.speed) || "2d4";
@@ -972,8 +976,11 @@ function buildPalette(state) {
       const hasPerDicePlus = (sk.dice || []).some((d) => d.dPlus);
       const hasPerDiceCnt = (sk.dice || []).some((d) => d.dCnt);
       const auto = detectSkillDiceVariance(sk);
-      const skDPlusVar = !hasPerDicePlus && auto.dPlus ? sk.dPlusLabel || autoDiceVarName(`S${rn}d値`) : null;
-      const skDCntVar = !hasPerDiceCnt && auto.dCnt ? sk.dCntLabel || autoDiceVarName(`S${rn}d数`) : null;
+      const uniqueRank = ownUniqueScaleRank(sk);
+      const uniqueDPlus = !!uniqueRank && resolvedFormulaNames.has("DPLUS_" + uniqueRank.key);
+      const uniqueDCnt = !!uniqueRank && resolvedFormulaNames.has("DCNT_" + uniqueRank.key);
+      const skDPlusVar = !hasPerDicePlus && auto.dPlus && !uniqueDPlus ? sk.dPlusLabel || autoDiceVarName(`S${rn}d値`) : null;
+      const skDCntVar = !hasPerDiceCnt && auto.dCnt && !uniqueDCnt ? sk.dCntLabel || autoDiceVarName(`S${rn}d数`) : null;
       const headParts = [`戦術${rn}：${name}`, `${typ}${sin ? "：" + sin : ""}${aoe ? "　広域：" + aoe : ""}`];
       const effBlk = buildLabeledBlock("効果：", eff, effectBullet);
       if (effBlk) headParts.push(effBlk);
@@ -988,16 +995,41 @@ function buildPalette(state) {
         if (!roll && !dval) return;
         // 原典が改段しているダイス効果は、パレット内の改行 `\n` として保持する。
         displayDice.push(formatDiceEffectDisplay(roll, stripDiceIndexPrefix(d.effect), "\\n"));
-	        const dPlusVar = d.dPlus ? d.dPlusLabel || autoDiceVarName(`S${rn}-${did}d\u5024`) : !hasPerDicePlus && skDPlusVar ? skDPlusVar : null;
-	        const dCntVar = d.dCnt ? d.dCntLabel || autoDiceVarName(`S${rn}-${did}d\u6570`) : !hasPerDiceCnt && skDCntVar ? skDCntVar : null;
-	        const dPlusOp = d.dPlus ? d.dPlusOp : !hasPerDicePlus && skDPlusVar ? sk.dPlusOp : null;
-	        const mahi = buildMahiFormula(roll, dval, "", dPlusVar, dCntVar, dPlusOp);
+	        let dPlusVar = d.dPlus ? d.dPlusLabel || autoDiceVarName(`S${rn}-${did}d値`) : !hasPerDicePlus && skDPlusVar ? skDPlusVar : null;
+let dCntVar = d.dCnt ? d.dCntLabel || autoDiceVarName(`S${rn}-${did}d数`) : !hasPerDiceCnt && skDCntVar ? skDCntVar : null;
+let dPlusOp = d.dPlus ? d.dPlusOp : !hasPerDicePlus && skDPlusVar ? sk.dPlusOp : null;
+const uniqueRefs = {};
+["MT","DM","DT","MDT"].forEach((kind) => {
+  const dieName = kind + "_" + (uniqueRank?.key || "") + "_D" + did;
+  const skillName = kind + "_" + (uniqueRank?.key || "");
+  if (resolvedFormulaNames.has(dieName)) uniqueRefs[kind] = dieName;
+  else if (resolvedFormulaNames.has(skillName)) uniqueRefs[kind] = skillName;
+});
+const uniquePlusName = "DPLUS_" + (uniqueRank?.key || "") + "_D" + did;
+const uniquePlusSkill = "DPLUS_" + (uniqueRank?.key || "");
+const uniquePlusRef = resolvedFormulaNames.has(uniquePlusName) ? "{" + uniquePlusName + "}" : resolvedFormulaNames.has(uniquePlusSkill) ? "{" + uniquePlusSkill + "}" : "";
+const uniqueCountName = "DCNT_" + (uniqueRank?.key || "") + "_D" + did;
+const uniqueCountSkill = "DCNT_" + (uniqueRank?.key || "");
+const uniqueCountRef = resolvedFormulaNames.has(uniqueCountName) ? "{" + uniqueCountName + "}" : resolvedFormulaNames.has(uniqueCountSkill) ? "{" + uniqueCountSkill + "}" : "";
+if (uniquePlusRef) {
+  const baseExpr = normalizeDiceVarExpr(dPlusVar);
+  if (baseExpr) {
+    const op = resolveDiceDPlusOp(dPlusVar, dPlusOp);
+    dPlusVar = op === "minus" ? "(" + baseExpr + "-" + uniquePlusRef + ")" : "(" + baseExpr + "+" + uniquePlusRef + ")";
+    dPlusOp = op;
+  } else { dPlusVar = uniquePlusRef; dPlusOp = "plus"; }
+}
+if (uniqueCountRef) {
+  const baseExpr = normalizeDiceVarExpr(dCntVar);
+  dCntVar = baseExpr ? "(" + baseExpr + "+" + uniqueCountRef + ")" : uniqueCountRef;
+}
+const mahi = buildMahiFormula(roll, dval, "", dPlusVar, dCntVar, dPlusOp);
         if (isDefense) {
           const defLabel = useDiceIdx ? `${rn}-${did}` : `${rn}`;
-          pushExecRows(execRows, mahi, defLabel, true, defenseFormula, isConditionalMatchable);
+          pushExecRows(execRows, mahi, defLabel, true, defenseFormula, isConditionalMatchable, uniqueRefs);
         } else {
           const label = useDiceIdx ? `${rn}-${did}` : `${rn}`;
-          pushExecRows(execRows, mahi, label, false);
+          pushExecRows(execRows, mahi, label, false, defenseFormula, false, uniqueRefs);
         }
       });
       if (displayDice.length) headParts.push(displayDice.join("\\n"));
@@ -1173,7 +1205,7 @@ function buildPalette(state) {
   if (egoPaletteStart >= 0) {
     for (let i = egoPaletteStart; i < L.length; i++) L[i] = redactEgoSanFromPalette(L[i]);
   }
-  const fmls = resolveFormulas(state);
+  const fmls = resolvedFormulas;
   fmls.forEach((f) => {
     L.push(`//${f.name}=${f.expr}`);
   });
