@@ -622,6 +622,17 @@ function ownUniqueScaleCollect(state) {
   });
   return out.filter((v,i,a)=>a.findIndex((x)=>x.buff===v.buff&&x.kind===v.kind&&x.expr===v.expr&&JSON.stringify(x.scope)===JSON.stringify(v.scope))===i);
 }
+function inspectOwnUniqueScaleInputs(state) {
+  const buffs = Array.isArray(state && state.uniqueBuffs) ? state.uniqueBuffs : null;
+  const skills = Array.isArray(state && state.skills) ? state.skills : null;
+  const sources = [];
+  if (state && state.pas) sources.push({ source:"passive", text:state.pas.effect || "" });
+  (skills || []).forEach((skill, index) => {
+    sources.push({ source:"skill:"+index, rank:skill && skill.rank, text:skill && skill.effect || "" });
+    (Array.isArray(skill && skill.dice) ? skill.dice : []).forEach((die, dieIndex) => sources.push({ source:"die:"+index+":"+dieIndex, text:die && die.effect || "" }));
+  });
+  return { buffs:buffs && buffs.map((b)=>({name:b && b.name,place:b && b.place,noST:b && b.noST})), sources };
+}
 function ownUniqueScaleResolve(state, base) {
   const mods=ownUniqueScaleCollect(state||{}), formulas=base.map((v)=>({...v})), byName=new Map(formulas.map((v)=>[v.name,v]));
   const global=(m)=>!m.scope.key&&m.scope.slot==null&&!m.scope.basic&&!m.scope.die&&!m.scope.last&&!m.scope.sin&&!m.scope.type;
@@ -2762,6 +2773,7 @@ window.LBT_gen = {
   downloadShareSheet,
   resolveFormulas,
   collectOwnUniqueScales: ownUniqueScaleCollect,
+  inspectOwnUniqueScaleInputs,
   detectMTMods,
   computeMoraleLine,
   getActiveEnhancements,
