@@ -562,10 +562,13 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
     const div=before.match(new RegExp(subject+"(?:の数値)?[/÷](\\d+)だけ","u"));
     const decrement=before.match(new RegExp(escaped+"-(\\d+)だけ","u"));
     const threshold=before.match(new RegExp(subject+"(?:の数値)?が(最大値|最大|\\d+)(以上)?(?:なら|の時|のとき|であれば)","u"));
+    const tableThreshold=implicit?before.match(/(?:^|[・-])(\\d+)(以上)?[：:]/u):null;
     const presence=before.match(new RegExp("(?:このスキルが"+escaped+"(?:の)?スキルなら|"+escaped+"(?:(?:を持つ|を保有する)?状態)?(?:があるなら|なら|の時|のとき|であれば))","u"));
     const linear=new RegExp(subject+"(?:の数|の数値)?だけ","u").test(before) ||
-      new RegExp(escaped+"だけ(?:増加)?","u").test(segment);
-    const dynamicAfter=new RegExp(escaped+"だけ(?:増加)?","u").test(segment);
+      new RegExp(escaped+"だけ(?:増加)?","u").test(segment) || (implicit && /数値だけ(?:増加)?/u.test(segment));
+    const dynamicAfter=new RegExp(escaped+"だけ(?:増加)?","u").test(segment) || (implicit && /数値だけ(?:増加)?/u.test(segment));
+    const implicitStatic=implicit && !step && !div && !decrement && !threshold && !tableThreshold && !presence && !linear
+      && /(?:マッチ威力|スキル威力|ダイス威力|スキルd値|d値|スキルd数|d数|ダメージ量|与ダメージ量)(?:[+-]\\d+|\\d+増加|増加\\d+)/u.test(targetText);
     if(!before.includes(compact) && !(implicit && /(?:数値|数だけ|数ごと|数につき)/u.test(before)))return;
     // 「過熱燃料状態なら消費した燃料Nごと」のように、別資源の消費量を参照する文は自己固有だけでは計算できない。
     if(before.includes("消費した")&&!step&&!new RegExp(escaped+"(?:の数|の数値)?だけ","u").test(before))return;
@@ -573,7 +576,7 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
     if(decrement)mode="decrement";
     else if(step)mode="step";
     else if(div)mode="div";
-    else if(threshold||presence)mode="threshold";
+    else if(threshold||tableThreshold||presence||implicitStatic)mode="threshold";
     else if(linear)mode="linear";
     if(!mode || (mode==="threshold" && !max))return;
     const capMatch=targetText.match(/[（(](?:最大|上限)(\d+)[）)]/u);
@@ -605,11 +608,11 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
     } else if(mode==="linear"){
       exprs.push(cap!=null?ownUniqueScaleStep(variable,1,amount,cap,max):variable+(amount===1?"":"*"+amount));
     } else if(mode==="threshold"){
-      const value=threshold?(threshold[1]==="最大"||threshold[1]==="最大値"?max:Number(threshold[1])):1;
+      const value=threshold?(threshold[1]==="最大"||threshold[1]==="最大値"?max:Number(threshold[1])):tableThreshold?Number(tableThreshold[1]):1;
       let gate="";
-      if(presence&&!threshold)gate=ownUniqueScaleGate(variable,1,max);
-      else if(threshold&&threshold[2])gate=max<value*2?"("+variable+"/"+value+")":ownUniqueScaleGate(variable,value,max);
-      else if(threshold&&value===max)gate="("+variable+"/"+value+")";
+      if((presence||implicitStatic)&&!threshold&&!tableThreshold)gate=ownUniqueScaleGate(variable,1,max);
+      else if((threshold&&threshold[2])||(tableThreshold&&tableThreshold[2]))gate=max<value*2?"("+variable+"/"+value+")":ownUniqueScaleGate(variable,value,max);
+      else if((threshold||tableThreshold)&&value===max)gate="("+variable+"/"+value+")";
       else gate=ownUniqueScaleEquality(variable,value,max);
       if(gate&&gate!=="0"){
         const dynamic=dynamicAfter;
