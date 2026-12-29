@@ -1105,8 +1105,10 @@ function buildPalette(state) {
       const hasPerDiceCnt = (sk.dice || []).some((d) => d.dCnt);
       const auto = detectSkillDiceVariance(sk);
       const uniqueRank = ownUniqueScaleRank(sk);
-      const uniqueDPlus = !!uniqueRank && [...resolvedFormulaNames].some((name) => name === "DPLUS_" + uniqueRank.key || name.startsWith("DPLUS_" + uniqueRank.key + "_D"));
-      const uniqueDCnt = !!uniqueRank && [...resolvedFormulaNames].some((name) => name === "DCNT_" + uniqueRank.key || name.startsWith("DCNT_" + uniqueRank.key + "_D"));
+      // スキル全体に作用する専用式がある場合だけ、汎用d値/d数プレースホルダーを省く。
+      // 特定ダイスだけの固有補正は、他ダイスの既存d値/d数自動検出を妨げない。
+      const uniqueDPlus = !!uniqueRank && resolvedFormulaNames.has("DPLUS_" + uniqueRank.key);
+      const uniqueDCnt = !!uniqueRank && resolvedFormulaNames.has("DCNT_" + uniqueRank.key);
       const skDPlusVar = !hasPerDicePlus && auto.dPlus && !uniqueDPlus ? sk.dPlusLabel || autoDiceVarName(`S${rn}d値`) : null;
       const skDCntVar = !hasPerDiceCnt && auto.dCnt && !uniqueDCnt ? sk.dCntLabel || autoDiceVarName(`S${rn}d数`) : null;
       const headParts = [`戦術${rn}：${name}`, `${typ}${sin ? "：" + sin : ""}${aoe ? "　広域：" + aoe : ""}`];
