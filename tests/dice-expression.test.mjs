@@ -131,7 +131,7 @@ test("固有バフ由来の自動代入式は四則演算だけで出力し、�
 test("他ステータスを分子に持つスケーリング記述は固有バフの式へ注入しない", () => {
   const generator = loadGenerator();
   const state = createState();
-  state.uniqueBuffs = [{ name: "別分子", max: 20, desc: "自分の呼吸/5だけダメージ量増加。自分の電圧/3だけマッチ威力" }];
+  state.uniqueBuffs = [{ name: "別分子", max: 20, desc: "自分の呼吸/5だけダメージ量増加。自分の電圧3ごとにマッチ威力+1" }];
 
   const formulas = generator.resolveFormulas(state);
   const mt = formulas.find((f) => f.name === "MT");
