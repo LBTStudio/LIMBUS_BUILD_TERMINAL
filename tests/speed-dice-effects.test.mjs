@@ -165,12 +165,13 @@ test("精神の士気低下・混乱時の速度補正は切替用パラメー�
     spiritConfuse: "全ての耐性が脆弱になる。速度d値-2。速度d値が2なら代わりに速度d数-2"
   });
   const result = generator.resolvePersonaSpeedDice(state);
-  assert.match(result.expression, /\{士気低下中\}/);
+  assert.match(result.expression, /\{SAN\}/);
   assert.match(result.expression, /\{混乱中\}/);
-  assert.deepEqual(Array.from(result.conditionFlags).sort(), ["混乱中", "士気低下中"]);
+  assert.equal(result.moraleConditional, true);
+  assert.deepEqual(Array.from(result.conditionFlags).sort(), ["混乱中"]);
 
   const json = generator.buildCcfoliaJSON(state);
-  assert.equal(json.data.params.find((entry) => entry.label === "士気低下中")?.value, "0");
+  assert.equal(json.data.params.some((entry) => entry.label === "士気低下中"), false, "士気低下はSANから式で自動判定する");
   assert.equal(json.data.params.find((entry) => entry.label === "混乱中")?.value, "0");
 });
 
