@@ -688,6 +688,7 @@ function resolvePersonaSpeedDice(state) {
   const sideTerms = [];
   const flatTerms = [];
   const overrides = [];
+  const alternateModifiers = [];
   const required = new Set();
   const flags = new Set();
   const addTerm = (target, gate, amount) => {
@@ -712,6 +713,7 @@ function resolvePersonaSpeedDice(state) {
         }
       }
       let working = line;
+      if (/(?:対象|敵|相手)の(?:現在の)?速度/u.test(line) && !/(?:自分|自身)/u.test(line)) return;
 
       const overrideRe = /(?:速度ダイス|速度)\s*(?:が|を)?\s*(\d+)\s*d\s*(\d+)(?:\s*([+-])\s*(\d+))?\s*に変更/gi;
       working = working.replace(overrideRe, (_all, count, sides, sign, flat) => {
@@ -726,12 +728,17 @@ function resolvePersonaSpeedDice(state) {
 
       /* 「d値+N。ただし本来のd値が2なら代わりにd数+M」は、
          本来の人格速度のd値を基準に、どちらか一方だけを適用する。 */
-      const pairRe = /速度\s*d値\s*([+-])\s*(\d+)[^\n]{0,100}?(?:本来の)?速度(?:ダイスの)?\s*d値が2なら代わりに速度\s*d数\s*([+-])\s*(\d+)/gi;
-      working = working.replace(pairRe, (_all, sideSign, sideAmount, countSign, countAmount) => {
+      const pairRe = /速度\s*d値\s*([+-])\s*(\d+)[^\n]{0,100}?(本来の)?速度(?:ダイスの)?\s*d値が2なら代わりに速度\s*d数\s*([+-])\s*(\d+)/gi;
+      working = working.replace(pairRe, (_all, sideSign, sideAmount, originalFlag, countSign, countAmount) => {
         const sideDelta = (sideSign === "-" ? -1 : 1) * Number(sideAmount);
         const countDelta = (countSign === "-" ? -1 : 1) * Number(countAmount);
-        if (baseSides === 2) addTerm(countTerms, gate, countDelta);
-        else addTerm(sideTerms, gate, sideDelta);
+        if (originalFlag) {
+          if (baseSides === 2) addTerm(countTerms, gate, countDelta);
+          else addTerm(sideTerms, gate, sideDelta);
+        } else {
+          alternateModifiers.push({ side: sideDelta, count: countDelta, gate: gate });
+          speedCollectReferences(gate, required);
+        }
         found = true;
         return " ";
       });
@@ -798,13 +805,9 @@ function resolvePersonaSpeedDice(state) {
     if (addBlock(p.spiritConfuse || "", "{混乱中}", null)) flags.add("混乱中");
   }
 
-  const expressionCount = speedSumExpression(baseCount, countTerms);
-  const expressionSides = speedSumExpression(baseSides, sideTerms);
-  const expressionFlat = speedSumExpression(baseFlat, flatTerms);
-
-  let selectedCount = expressionCount;
-  let selectedSides = expressionSides;
-  let selectedFlat = expressionFlat;
+  let selectedCount = String(baseCount);
+  let selectedSides = String(baseSides);
+  let selectedFlat = String(baseFlat);
   if (overrides.length) {
     const countParts = [];
     const sideParts = [];
@@ -823,13 +826,34 @@ function resolvePersonaSpeedDice(state) {
     selectedCount = "(" + countParts.join("+") + ")";
     selectedSides = "(" + sideParts.join("+") + ")";
     selectedFlat = "(" + flatParts.join("+") + ")";
-    /* ダイス式上の補正は、選ばれたダイス構成へ上乗せする。 */
-    if (countTerms.length) selectedCount = "(" + selectedCount + "+" + countTerms.join("+") + ")";
-    if (sideTerms.length) selectedSides = "(" + selectedSides + "+" + sideTerms.join("+") + ")";
-    if (flatTerms.length) selectedFlat = "(" + selectedFlat + "+" + flatTerms.join("+") + ")";
+  }
+  selectedCount = speedSumExpression(selectedCount, countTerms);
+  selectedSides = speedSumExpression(selectedSides, sideTerms);
+  selectedFlat = speedSumExpression(selectedFlat, flatTerms);
+
+  /* 「本来のd値」指定がない代替条件は、他の補正・変更を反映したd値が
+     ちょうど2かを四則演算だけで判定する。整数除算なので一致時だけ1になる。 */
+  alternateModifiers.forEach((entry) => {
+    const numericSides = /^-?\d+$/.test(selectedSides) ? Number(selectedSides) : null;
+    if (numericSides !== null) {
+      if (numericSides === 2) addTerm(countTerms, entry.gate, entry.count);
+      else addTerm(sideTerms, entry.gate, entry.side);
+      return;
+    }
+    const equalsTwo = "(1/((" + selectedSides + "-2)*(" + selectedSides + "-2)+1))";
+    const hasTwo = "(" + entry.gate + ")*(" + equalsTwo + ")";
+    const lacksTwo = "(" + entry.gate + ")*(1-" + equalsTwo + ")";
+    countTerms.push("(" + hasTwo + ")*(" + entry.count + ")");
+    sideTerms.push("(" + lacksTwo + ")*(" + entry.side + ")");
+    speedCollectReferences(hasTwo, required);
+    speedCollectReferences(lacksTwo, required);
+  });
+  if (alternateModifiers.length) {
+    selectedCount = speedSumExpression(selectedCount, countTerms.slice(countTerms.length - alternateModifiers.length));
+    selectedSides = speedSumExpression(selectedSides, sideTerms.slice(sideTerms.length - alternateModifiers.length));
   }
 
-  if (countTerms.length || sideTerms.length || flatTerms.length || overrides.length) {
+  if (countTerms.length || sideTerms.length || flatTerms.length || overrides.length || alternateModifiers.length) {
     result.active = true;
     const countStatic = /^-?\d+$/.test(selectedCount);
     const sidesStatic = /^-?\d+$/.test(selectedSides);
