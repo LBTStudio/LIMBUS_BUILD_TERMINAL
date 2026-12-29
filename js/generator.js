@@ -540,7 +540,7 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
   if(!compact || (!text.includes(compact) && !(implicit && /(?:数値|数だけ|数ごと|数につき)/u.test(text)))) return [];
   if(sourceSkill && !ownUniqueScaleRank(sourceSkill)) return [];
   // 外部の対象・敵・味方や被ダメージ条件は、自分の式だけでは計算できないため除外する。
-  if(/(?:対象|敵|味方|相手|被ダメージ|受ける|次のR|攻撃後|R終了時|HPダメージ|固定ダメージ|SAN|クリティカル|％|%)/u.test(text)) return [];
+  if(/(?:対象(?:の|に|が|へ|から|を)|敵(?:の|に|が|へ|から|全体|討伐)|味方(?:の|に|が|へ|全体)|相手(?:の|に|が|へ|から)|被ダメージ|受ける|次のR|攻撃後|R終了時|HPダメージ|固定ダメージ|SAN|クリティカル|％|%)/u.test(text)) return [];
   const escaped=compact.replace(/[.*+?^$()|[\]\\]/g,"\\$&");
   const subject="(?:"+escaped+"|数値|数)";
   const step=text.match(new RegExp(subject+"(?:の数値|の数)?(\\d+)(?:ごとに|ごと|につき)","u"));
