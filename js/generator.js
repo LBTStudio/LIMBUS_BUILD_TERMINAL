@@ -654,10 +654,10 @@ function speedThresholdGate(label, threshold) {
   return ref ? "(1-1/((" + ref + "/" + n + ")+1))" : "0";
 }
 function speedScaleByGate(gate, amount) {
-  const value = Number(amount) || 0;
-  if (!value) return "0";
-  if (!gate || gate === "1") return String(value);
-  return "(" + gate + ")*(" + value + ")";
+  const raw = String(amount == null ? "0" : amount).trim();
+  if (!raw || raw === "0") return "0";
+  if (!gate || gate === "1") return raw;
+  return "(" + gate + ")*(" + raw + ")";
 }
 function speedSumExpression(base, terms) {
   const list = [String(base)].concat((terms || []).filter((term) => term && term !== "0"));
@@ -847,7 +847,8 @@ function buildPalette(state) {
   const p = stateWithVisibleSupports(state);
   const sanBase = p.san === "" || p.san == null ? 50 : parseInt(p.san, 10);
   const san = sanBase + computeEnhancementBonuses(p).san;
-  const speed = sanitizeInline(p.speed) || "2d4";
+  const speedInfo = resolvePersonaSpeedDice(p);
+  const speed = speedInfo.supported ? speedInfo.expression : (sanitizeInline(p.speed) || "2d4");
   const spirit = sanitizeInline(p.spirit);
   const morale = computeMoraleLine(p, san);
   const L = [];
@@ -1357,6 +1358,9 @@ function buildMemo(state) {
   const _hpV = p.hp === "" || p.hp == null ? "?" : String((parseInt(p.hp, 10) || 0) + _eb.hp);
   const _sanV = p.san === "" || p.san == null ? "?" : String((parseInt(p.san, 10) || 0) + _eb.san);
   L.push(`HP\uFF1A${_hpV}   SAN\uFF1A${_sanV}   \u901F\u5EA6\uFF1A${p.speed || "?"}${p.bullets && p.bullets !== "\xD7" ? `   \u5F3E\u4E38\uFF1A${p.bullets}` : ""}`);
+  const _speedDice = resolvePersonaSpeedDice(p);
+  if (_speedDice.active) L.push(`速度ダイス自動補正：${_speedDice.expression}（クイック／束縛は判定式で別途反映）`);
+  if (_speedDice.conditionFlags.length) L.push(`精神状態パラメータ：${_speedDice.conditionFlags.join("／")}（該当時1、それ以外0）`);
   /* 士気低下ラインはSAN最大値の25%（基本ルールPDF 39頁）から決まる常用の閾値なので、
      参照元のSANと同じ場所で確認できるようにMEMOへも出力する。 */
   if (_sanV !== "?") L.push(`\u58EB\u6C17\u4F4E\u4E0B\u30E9\u30A4\u30F3\uFF1A${computeMoraleLine(p, parseInt(_sanV, 10))}`);
@@ -1688,6 +1692,15 @@ function buildCcfoliaJSON(state, opts) {
   collectSkillDiceVars(p).forEach((v) => {
     if (!v.label || v.place !== "params") return;
     addParam(v.label, "");
+  });
+  const speedInfo = resolvePersonaSpeedDice(p);
+  speedInfo.requiredLabels.forEach((label) => {
+    const normalized = normalizeLabel(label);
+    if (normalized && !statusByLabel.has(normalized) && !paramsByLabel.has(normalized)) addParam(normalized, 0);
+  });
+  speedInfo.conditionFlags.forEach((label) => {
+    const normalized = normalizeLabel(label);
+    if (normalized && !statusByLabel.has(normalized) && !paramsByLabel.has(normalized)) addParam(normalized, 0);
   });
   /* 組込式のDTは「進むべき守備」を取得したときだけ{守備威力}を参照する。
      強化が無いキャラクターに定義のないラベルを抱えさせない。
@@ -2762,6 +2775,7 @@ window.LBT_gen = {
   openShareSheet,
   downloadShareSheet,
   resolveFormulas,
+  resolvePersonaSpeedDice,
   detectMTMods,
   computeMoraleLine,
   getActiveEnhancements,
