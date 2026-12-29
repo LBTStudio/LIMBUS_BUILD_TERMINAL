@@ -500,7 +500,24 @@ function detectMTMods(state) {
   const hasDefMod = hasENH("\u9032\u3080\u3079\u304D\u5B88\u5099");
   return { atkModLabel, hasVigor, hasDefMod };
 }
-function resolveFormulas(state) {
+
+/* 装備中人格自身の固有ステータスを参照する威力・ダメージ・d値/d数補正を解析する。
+   敵／味方／対象の状態やサポート・E.G.O等は対象外。評価不能な効果を共通式へ誤注入しない。 */
+function uniqueScalingNormalizeText(value) {
+  return String(value || "").replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+    .replace(/[＋]/g, "+").replace(/[－−―ー]/g, "-").replace(/\r/g, "\n");
+}
+function uniqueScalingSplitClauses(value) {
+  const lines = uniqueScalingNormalizeText(value).split(/[。\n；;]+/u);
+  const out = [];
+  lines.forEach((line) => {
+    line.split(/(?=(?:使用時|使用前|使用後|攻撃前|攻撃後|マッチ開始時|マッチ勝利時|マッチ敗北時|戦闘開始時|R開始時|R終了時|攻撃終了時)\s*[：:]|S\d+(?:-\d+)?\s*[：:])/u)
+      .map((part) => part.trim()).filter(Boolean).forEach((part) => out.push(part));
+  });
+  return out;
+}
+function uniqueScalingEscapeRegExp(value) {
+  return String(value).replace(/[.*+?^$()|[\]\\]/g, "\\function resolveFormulas(state) {
   const custom = (state.formulas || []).filter((f) => f.name && f.expr);
   const { atkModLabel, hasVigor, hasDefMod } = detectMTMods(state);
   const ov = state.builtinFormulasOverride || {};
@@ -509,86 +526,24 @@ function resolveFormulas(state) {
     if (Object.prototype.hasOwnProperty.call(ov, f.name) && ov[f.name] === null) return;
     let expr = typeof ov[f.name] === "string" ? ov[f.name] : f.expr;
     if (f.name === "MT" || f.name === "DM") {
-      if (hasVigor && !expr.includes("{\u95D8\u5FD7}")) expr += "+{\u95D8\u5FD7}";
+      if (hasVigor && !expr.includes("{闘志}")) expr += "+{闘志}";
       if (atkModLabel && !expr.includes("{" + atkModLabel + "}")) expr += "+{" + atkModLabel + "}";
     }
-    /* 守備威力は「進むべき守備」を得たときだけDT/MDTへ足す。守備のないキャラクターが
-       定義のないラベルを引く式を持たないよう、既定の両式には入れない。 */
-    if ((f.name === "DT" || f.name === "MDT") && hasDefMod && !expr.includes("{\u5B88\u5099\u5A01\u529B}")) {
-      expr += "+{\u5B88\u5099\u5A01\u529B}";
+    if ((f.name === "DT" || f.name === "MDT") && hasDefMod && !expr.includes("{守備威力}")) {
+      expr += "+{守備威力}";
     }
-    out.push({ name: f.name, expr, builtin: true, overridden: typeof ov[f.name] === "string" });
+    out.push({ name:f.name, expr, builtin:true, overridden:typeof ov[f.name] === "string" });
   });
-  /* 固有バフのスケーリング則を解析して MT/MDT/DM へ自動注入する（汎用ロジック）。
-     対象は uniqueBuffs（DB由来・手動追加の双方）の各バフについて、
-     その desc（説明文）内のスケーリング記述を解析し、バフ名を変数として式へ注入する。
-       - 「(このバフの)数値/Nだけダメージ量増加」  → DM += ({バフ名}/N)
-       - 「(このバフの)数値/Nだけマッチ威力」      → MT/MDT += ({バフ名}/N)
-       - 「数値がN(以上)ならマッチ威力+M」         → MT/MDT += ({バフ名}/N)*M
-       - 「数値がN(以上)ならダメージ量増加+M」     → DM += ({バフ名}/N)*M
-     BCDICEの除算は小数点以下を切り捨てるため、閾値条件も比較演算子を使わず
-     ({バフ名}/N) の商で表現できる。ただし商が2以上になると加算量が過大になるため、
-     バフ上限が2N未満（=商が0か1にしかならない）ときだけ式へ変換する。
-     被ダメージ量のスケーリング（カルマ等）は守備判定であるDTの領域ではないため、
-     代入式へは注入しない。効果本文はパッシブ・固有バフ欄でそのまま参照する。
-     desc が空のバフは解析不能のためスキップ（パレットの変数としてのみ供給）。 */
-  const _mtAdds = [];
-  const _dmAdds = [];
-  const _seenAdd = /* @__PURE__ */ new Set();
-  const _pushAdd = (arr, key, frag) => { if (_seenAdd.has(key)) return; _seenAdd.add(key); arr.push(frag); };
-  const _thresholdFragment = (V, threshold, amount, buffMax) => {
-    const n = parseInt(threshold, 10);
-    const m = parseInt(amount, 10);
-    const max = parseInt(buffMax, 10);
-    if (!Number.isFinite(n) || n <= 0 || !Number.isFinite(m) || m <= 0) return "";
-    // 上限不明・上限が2N以上のバフは、商が2以上になり得るため四則演算では等価表現できない。
-    if (!Number.isFinite(max) || max <= 0 || max >= n * 2) return "";
-    return m === 1 ? `(${V}/${n})` : `(${V}/${n})*${m}`;
-  };
-  const _scanBuffDesc = (buffName, desc, buffMax) => {
-    if (!buffName || !desc) return;
-    const nm = String(buffName).trim();
-    const d = String(desc);
-    if (!nm || nm.length < 2) return;
-    const V = "{" + nm + "}";
-    let m;
-    // 分子は「数値」「数」またはこのバフ自身の名前に限る。「自分の呼吸/5だけ…」のような
-    // 別ステータスを分子に持つ記述をこのバフの値と誤読しないため。
-    const numerator = "(?:\\u6570\\u5024|\\u6570|" + nm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")";
-    // 「(の)数値?/Nだけダメージ量増加」
-    const reDM = new RegExp(numerator + "\\s*[/\u00F7](\\d{1,2})\\u3060\\u3051\\u30C0\\u30E1\\u30FC\\u30B8\\u91CF\\u5897\\u52A0", "g");
-    while ((m = reDM.exec(d)) !== null) _pushAdd(_dmAdds, "dm:" + nm + "/" + m[1], `(${V}/${m[1]})`);
-    // 「(の)数値?/Nだけマッチ威力」
-    const reMTdiv = new RegExp(numerator + "\\s*[/\u00F7](\\d{1,2})\\u3060\\u3051\\u30DE\\u30C3\\u30C1\\u5A01\\u529B", "g");
-    while ((m = reMTdiv.exec(d)) !== null) _pushAdd(_mtAdds, "mtdiv:" + nm + "/" + m[1], `(${V}/${m[1]})`);
-    // 「数値がN(以上)?ならマッチ威力+M」→ 商で表現できるときだけMT/MDTへ注入
-    const reMTth = /(?:\u6570\u5024|\u6570)\u304C(\d{1,2})(\u4EE5\u4E0A)?(?:\u306A\u3089|\u306A\u308B)[\u3001,]?\u30DE\u30C3\u30C1\u5A01\u529B\+?(\d{1,2})/g;
-    while ((m = reMTth.exec(d)) !== null) {
-      const frag = _thresholdFragment(V, m[1], m[3], buffMax);
-      if (frag) _pushAdd(_mtAdds, "mtth:" + nm + ">=" + m[1], frag);
-    }
-    // 「数値がN(以上)?ならダメージ量増加+M」→ 商で表現できるときだけDMへ注入
-    const reDMth = /(?:\u6570\u5024|\u6570)\u304C(\d{1,2})(\u4EE5\u4E0A)?(?:\u306A\u3089|\u306A\u308B)[\u3001,]?\u30C0\u30E1\u30FC\u30B8\u91CF\u5897\u52A0\+?(\d{1,2})/g;
-    while ((m = reDMth.exec(d)) !== null) {
-      const frag = _thresholdFragment(V, m[1], m[3], buffMax);
-      if (frag) _pushAdd(_dmAdds, "dmth:" + nm + ">=" + m[1], frag);
-    }
-  };
-  (state.uniqueBuffs || []).forEach((b) => _scanBuffDesc(b && b.name, b && b.desc, b && b.max));
-  if (_mtAdds.length || _dmAdds.length) {
-    out.forEach((o) => {
-      if (o.name === "MT" || o.name === "MDT") _mtAdds.forEach((a) => { if (!o.expr.includes(a)) o.expr += "+" + a; });
-      if (o.name === "DM") _dmAdds.forEach((a) => { if (!o.expr.includes(a)) o.expr += "+" + a; });
-    });
-  }
-  custom.forEach((f) => {
-    const i = out.findIndex((o) => o.name === f.name);
-    if (i >= 0) out[i] = { name: f.name, expr: f.expr, builtin: false };
-    else out.push({ name: f.name, expr: f.expr, builtin: false });
+  const unique = uniqueScalingResolveFormulas(state || {}, out);
+  const resolved = unique.formulas;
+  custom.forEach((formula) => {
+    const index = resolved.findIndex((item) => item.name === formula.name);
+    if (index >= 0) resolved[index] = { name:formula.name, expr:formula.expr, builtin:false };
+    else resolved.push({ name:formula.name, expr:formula.expr, builtin:false });
   });
-  // CCFOLIA・BCDICEはfloor等の関数を解釈しないため、最終出力を四則演算だけへ正規化する。
-  return out.map((formula) => ({ ...formula, expr: normalizeArithmeticExpr(formula.expr) }));
+  return resolved.map((formula) => ({ ...formula, expr:normalizeArithmeticExpr(formula.expr) }));
 }
+
 // CCFOLIAのSAN検索をE.G.O本文が占有しないよう、パレット内のE.G.Oブロックだけ表記を分離する。
 // 実データ、編集画面、メモ、CCFOLIAのSANステータスは変更しない。
 function redactEgoSanFromPalette(text) {
