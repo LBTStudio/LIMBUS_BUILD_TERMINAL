@@ -563,9 +563,10 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
     const stepAfter=segment.match(/(?:数値|数)(\\d+)(?:ごとに|ごと|につき)(?:\\d+)?増加/u);
     const div=before.match(new RegExp(subject+"(?:の数値)?[/÷](\\d+)だけ","u"));
     const decrement=before.match(new RegExp(escaped+"-(\\d+)だけ","u"));
-    const threshold=before.match(new RegExp(subject+"(?:の数値)?が(最大値|最大|\\d+)(以上)?(?:なら|の時|のとき|であれば)","u"));
+    const threshold=before.match(new RegExp(subject+"(?:の数値)?が(最大値|最大|\\d+)(以上)?(?:なら|の時|のとき|であれば)","u"))
+      || (implicit && /(?:数値)?(?:が)?最大値(?:の場合|なら|の時|のとき)/u.test(before) ? ["", "最大値", ""] : null);
     const tableThreshold=implicit?before.match(/(?:^|[・-])(\\d+)(以上)?[：:]/u):null;
-    const presence=before.match(new RegExp("(?:このスキルが"+escaped+"(?:の)?スキルなら|"+escaped+"(?:(?:を持つ|を保有する)?状態)?(?:があるなら|なら|の時|のとき|であれば))","u"));
+    const presence=before.match(new RegExp("(?:このスキルが"+escaped+"(?:の印|の)?スキルなら|"+escaped+"(?:(?:を持つ|を保有する)?状態)?(?:があるなら|なら|の時|のとき|であれば))","u"));
     const dynamicAfterMatch=segment.match(new RegExp("(?:"+escaped+"|数値|数)([+-]\\d+)?だけ(?:増加)?","u"));
     const dynamicAfter=!!dynamicAfterMatch;
     const linear=new RegExp(subject+"(?:の数|の数値)?だけ","u").test(before) || dynamicAfter;
