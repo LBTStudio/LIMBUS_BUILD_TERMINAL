@@ -557,7 +557,10 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
     const before=text.slice(0,m.index);
     if(externalRe.test(before))return;
     const previousTarget=index>0?targets[index-1]:null;
-    const effectPrefix=text.slice(previousTarget?previousTarget.index+previousTarget[0].length:0,m.index);
+    const localPrefix=text.slice(previousTarget?previousTarget.index+previousTarget[0].length:0,m.index);
+    const inheritedPrefix=text.slice(0,targets[0].index);
+    const localHasCondition=/(?:ごとに|ごと|につき|[/÷]\\d+だけ|-(?:\\d+)だけ|(?:が)?(?:最大値|最大|\\d+)(?:以上)?(?:なら|の場合|の時|のとき|であれば)|状態(?:があるなら|なら|の時)|スキルなら|数値(?:だけ|[+-]\\d+だけ))/u.test(localPrefix);
+    const effectPrefix=localHasCondition?localPrefix:inheritedPrefix;
     const nextTarget=index+1<targets.length?targets[index+1].index:text.length;
     const targetText=text.slice(m.index,nextTarget);
     const segment=targetText.slice(m[0].length);
