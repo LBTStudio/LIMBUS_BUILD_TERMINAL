@@ -685,15 +685,27 @@ function ownUniqueScaleCollect(state) {
       out.push(...ownUniqueScaleParse(buff,clause,skill,die,implicit));
     });
   });
-  // 固有説明文は、その固有欄自身が参照元。S1などのランク指定は句点後の同じ行へ継承する。
+  // 固有説明文は、その固有欄自身が参照元。S1等のランク指定と、スキル名で指定された適用先を継承する。
   buffs.forEach((owner)=>{
     let rankContext="";
+    let skillContext=[];
     ownUniqueScaleClauses(owner.desc).forEach((rawClause)=>{
       const rankMatches=Array.from(rawClause.matchAll(/S(\d+)(?:-(\d+))?/gu));
-      if(rankMatches.length) rankContext=rankMatches.map((m)=>"S"+m[1]+(m[2]==null?"":"-"+m[2])).join("");
+      if(rankMatches.length){
+        rankContext=rankMatches.map((m)=>"S"+m[1]+(m[2]==null?"":"-"+m[2])).join("");
+        skillContext=[];
+      }
+      const skillCandidates=(Array.isArray(state && state.skills)?state.skills:[])
+        .filter((skill)=>skill && skill.name && rawClause.includes(skill.name));
+      if(skillCandidates.length){
+        const longest=skillCandidates.reduce((n,skill)=>Math.max(n,String(skill.name).length),0);
+        skillContext=skillCandidates.filter((skill)=>String(skill.name).length===longest);
+        rankContext="";
+      }
       const clause=rankMatches.length||!rankContext?rawClause:rankContext+rawClause;
       const compact=clause.replace(/\s/g,"");
       const explicitCandidates=buffs.filter((buff)=>compact.includes(String(buff.name||"").replace(/\s/g,"")));
+      const hasMetric=/(?:マッチ威力|スキル威力|ダイス威力|スキルd値|d値|スキルd数|d数|ダメージ量|与ダメージ量)/u.test(rawClause);
       if(explicitCandidates.length){
         const longest=explicitCandidates.reduce((maxName,buff)=>Math.max(maxName,String(buff.name||"").replace(/\s/g,"").length),0);
         explicitCandidates.forEach((buff)=>{
@@ -701,9 +713,13 @@ function ownUniqueScaleCollect(state) {
           if(name.length<longest&&explicitCandidates.some((other)=>String(other.name||"").replace(/\s/g,"").includes(name)))return;
           out.push(...ownUniqueScaleParse(buff,clause,null,null,false));
         });
+      } else if(skillContext.length&&hasMetric){
+        // 「燃えたぎる一撃に下記の効果を追加」の次行にある補正は、そのスキルの式にだけ置く。
+        skillContext.forEach((skill)=>out.push(...ownUniqueScaleParse(owner,rawClause,skill,null,true)));
       } else {
         out.push(...ownUniqueScaleParse(owner,clause,null,null,true));
       }
+      if(skillContext.length&&!hasMetric&&!/下記の効果を追加/u.test(rawClause))skillContext=[];
     });
   });
   // 装備中人格のパッシブ・追加パッシブ・戦術スキルだけを走査する。サポート／E.G.O／他人格は含めない。
