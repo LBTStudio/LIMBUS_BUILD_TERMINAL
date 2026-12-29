@@ -549,7 +549,8 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
   const rawMax=Number(buff.max), max=Number.isFinite(rawMax)&&rawMax>0?Math.floor(rawMax):0;
   const rank=ownUniqueScaleRank(sourceSkill);
   const rankTokens=Array.from(text.matchAll(/S(\d+)(?:-(\d+))?/gu));
-  const explicit=rankTokens.length?{slot:Number(rankTokens[0][1]),sub:rankTokens[0][2]==null?null:Number(rankTokens[0][2])}:null;
+  const explicitRanks=rankTokens.map((token)=>({slot:Number(token[1]),sub:token[2]==null?null:Number(token[2])}));
+  const explicit=explicitRanks.length===1?explicitRanks[0]:null;
   const output=[];
   targets.forEach((m,index)=>{
     // 外部対象条件より後ろにある補正は自己完結できないため計算しない。
@@ -630,9 +631,10 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
     }
     if(!expr)return;
     const scope={
-      key:rank&&!explicit?rank.key:"",
+      key:rank&&!explicitRanks.length?rank.key:"",
       slot:explicit?explicit.slot:null,
       sub:explicit?explicit.sub:null,
+      ranks:explicitRanks.length?explicitRanks:null,
       die:sourceDie||null,
       first:/最初のダイス/u.test(text),
       last:/最後のダイス/u.test(text),
@@ -667,8 +669,28 @@ function ownUniqueScaleCollect(state) {
       out.push(...ownUniqueScaleParse(buff,clause,skill,die,implicit));
     });
   });
-  // 装備中人格の固有欄・パッシブ・戦術スキルだけを走査する。サポート／E.G.O／他人格は含めない。
-  buffs.forEach((buff)=>scan(buff.desc,null,null,true,buff));
+  // 固有説明文は、その固有欄自身が参照元。S1などのランク指定は句点後の同じ行へ継承する。
+  buffs.forEach((owner)=>{
+    let rankContext="";
+    ownUniqueScaleClauses(owner.desc).forEach((rawClause)=>{
+      const rankMatches=Array.from(rawClause.matchAll(/S(\d+)(?:-(\d+))?/gu));
+      if(rankMatches.length) rankContext=rankMatches.map((m)=>"S"+m[1]+(m[2]==null?"":"-"+m[2])).join("");
+      const clause=rankMatches.length||!rankContext?rawClause:rankContext+rawClause;
+      const compact=clause.replace(/\s/g,"");
+      const explicitCandidates=buffs.filter((buff)=>compact.includes(String(buff.name||"").replace(/\s/g,"")));
+      if(explicitCandidates.length){
+        const longest=explicitCandidates.reduce((maxName,buff)=>Math.max(maxName,String(buff.name||"").replace(/\s/g,"").length),0);
+        explicitCandidates.forEach((buff)=>{
+          const name=String(buff.name||"").replace(/\s/g,"");
+          if(name.length<longest&&explicitCandidates.some((other)=>String(other.name||"").replace(/\s/g,"").includes(name)))return;
+          out.push(...ownUniqueScaleParse(buff,clause,null,null,false));
+        });
+      } else {
+        out.push(...ownUniqueScaleParse(owner,clause,null,null,true));
+      }
+    });
+  });
+  // 装備中人格のパッシブ・追加パッシブ・戦術スキルだけを走査する。サポート／E.G.O／他人格は含めない。
   scan(state && state.pas && state.pas.always,null,null);
   scan(state && state.pas && state.pas.effect,null,null);
   personaExtraPassives(state||{}).forEach((passive)=>{
@@ -684,7 +706,7 @@ function ownUniqueScaleCollect(state) {
 
 function ownUniqueScaleResolve(state, base) {
   const mods=ownUniqueScaleCollect(state||{}), formulas=base.map((v)=>({...v})), byName=new Map(formulas.map((v)=>[v.name,v]));
-  const global=(m)=>!m.scope.key&&m.scope.slot==null&&!m.scope.basic&&!m.scope.die&&!m.scope.first&&!m.scope.last&&!m.scope.dieEffectContains&&!m.scope.sin&&!m.scope.type;
+  const global=(m)=>!m.scope.key&&m.scope.slot==null&&!m.scope.ranks&&!m.scope.basic&&!m.scope.die&&!m.scope.first&&!m.scope.last&&!m.scope.dieEffectContains&&!m.scope.sin&&!m.scope.type;
   const globalMods=mods.filter(global);
   const add=(formula,expr)=>{if(formula&&!formula.expr.includes(expr))formula.expr+="+"+expr;};
   globalMods.forEach((m)=>{
@@ -696,6 +718,7 @@ function ownUniqueScaleResolve(state, base) {
     const rank=ownUniqueScaleRank(skill); if(!rank) return;
     const applicable=mods.filter((m)=>!global(m)&&(!m.scope.key||m.scope.key===rank.key)&&
       (m.scope.slot==null||m.scope.slot===rank.slot)&&(m.scope.sub==null||m.scope.sub===rank.sub)&&
+      (!m.scope.ranks||m.scope.ranks.some((r)=>r.slot===rank.slot&&(r.sub==null||r.sub===rank.sub)))&&
       (!m.scope.basic||rank.slot<=4)&&(!m.scope.sin||String(skill.sin||"").includes(m.scope.sin))&&
       (!m.scope.type||String(skill.type||"").includes(m.scope.type)));
     const dice=Array.isArray(skill.dice)?skill.dice:[];
@@ -786,6 +809,8 @@ function resolveFormulas(state) {
     const nm = String(buffName).trim();
     const d = String(desc);
     if (!nm || nm.length < 2) return;
+    // S1等のスキル限定記述・外部対象条件は、スキル／ダイス単位の自己固有解析へ任せる。
+    if (/(?:S\d+(?:-\d+)?|最初のダイス|最後のダイス|基本(?:攻撃)?スキル|対象|敵|味方|相手|被ダメージ|次のR|次R|前のR|前R|攻撃後|R終了時|HPダメージ|固定ダメージ|SAN|クリティカル)/u.test(d)) return;
     const V = "{" + nm + "}";
     let m;
     // 分子は「数値」「数」またはこのバフ自身の名前に限る。「自分の呼吸/5だけ…」のような
@@ -810,7 +835,9 @@ function resolveFormulas(state) {
       if (frag) _pushAdd(_dmAdds, "dmth:" + nm + (m[2] ? ">=" : "=") + m[1], frag);
     }
   };
-  (state.uniqueBuffs || []).forEach((b) => _scanBuffDesc(b && b.name, b && b.desc, b && b.max));
+  (Array.isArray(state.uniqueBuffs) ? state.uniqueBuffs : [])
+    .filter((b) => b && b.noST !== true && (b.place || "status") === "status")
+    .forEach((b) => _scanBuffDesc(b.name, b.desc, b.max));
   if (_mtAdds.length || _dmAdds.length) {
     out.forEach((o) => {
       if (o.name === "MT" || o.name === "MDT") _mtAdds.forEach((a) => { if (!o.expr.includes(a)) o.expr += "+" + a; });
