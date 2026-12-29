@@ -578,7 +578,7 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
     const dynamicAfter=!!dynamicAfterMatch;
     // 自分の速度・HP・SAN・他の一般状態など、固有ステータス以外に依存する条件は計算に混ぜない。
     const unsupportedSelfCondition=!effectPrefix.includes(compact) && !/数値/u.test(effectPrefix)
-      && /(?:速度|HP|SAN|電圧|呼吸|火傷|破裂|出血|沈潜|振動|武装|共鳴)(?:が|は|の数|の合計|以上|以下|[/÷])/u.test(effectPrefix);
+      && /(?:速度|HP|SAN|電圧|呼吸|火傷|破裂|出血|沈潜|振動|武装|共鳴)(?:が|は|の数|の合計|以上|以下|[/÷]|\\d+(?:ごとに|ごと|につき))/u.test(effectPrefix);
     if(unsupportedSelfCondition)return;
     // 効果量が別ステータス（例: 電圧/2）で決まる場合は、固有値だけで代用しない。
     const ownRatio=new RegExp("(?:数値|数|"+escaped+")(?:の数値)?[/÷]\\d+だけ","u").test(targetText);
