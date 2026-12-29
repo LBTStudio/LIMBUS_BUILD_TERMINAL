@@ -812,20 +812,21 @@ function resolvePersonaSpeedDice(state) {
     const countParts = [];
     const sideParts = [];
     const flatParts = [];
+    const hasFlatOverride = baseFlat !== 0 || overrides.some((entry) => entry.flat !== 0);
     const baseWeight = overrides.map((entry) => "(1-(" + entry.gate + "))").join("*");
     countParts.push("(" + baseCount + ")*(" + baseWeight + ")");
     sideParts.push("(" + baseSides + ")*(" + baseWeight + ")");
-    flatParts.push("(" + baseFlat + ")*(" + baseWeight + ")");
+    if (hasFlatOverride) flatParts.push("(" + baseFlat + ")*(" + baseWeight + ")");
     overrides.forEach((entry, index) => {
       const later = overrides.slice(index + 1).map((next) => "(1-(" + next.gate + "))");
       const weight = [entry.gate].concat(later).join("*");
       countParts.push("(" + entry.count + ")*(" + weight + ")");
       sideParts.push("(" + entry.sides + ")*(" + weight + ")");
-      flatParts.push("(" + entry.flat + ")*(" + weight + ")");
+      if (hasFlatOverride) flatParts.push("(" + entry.flat + ")*(" + weight + ")");
     });
     selectedCount = "(" + countParts.join("+") + ")";
     selectedSides = "(" + sideParts.join("+") + ")";
-    selectedFlat = "(" + flatParts.join("+") + ")";
+    selectedFlat = hasFlatOverride ? "(" + flatParts.join("+") + ")" : "0";
   }
   selectedCount = speedSumExpression(selectedCount, countTerms);
   selectedSides = speedSumExpression(selectedSides, sideTerms);
