@@ -671,13 +671,25 @@ function speedCollectReferences(expression, target) {
   const matches = String(expression || "").matchAll(/\{([^{}]+)\}/g);
   for (const match of matches) if (match[1]) target.add(match[1]);
 }
+function speedMoraleConditionGate(state) {
+  const p = state || {};
+  const rawSan = p.san === "" || p.san == null ? 50 : parseInt(p.san, 10);
+  const sanMax = (Number.isFinite(rawSan) ? rawSan : 50) + computeEnhancementBonuses(p).san;
+  const rawLine = Number(computeMoraleLine(p, sanMax));
+  if (!Number.isFinite(rawLine)) return "0";
+  const max = Math.max(0, Math.floor(sanMax));
+  const threshold = Math.max(0, Math.min(max, Math.floor(rawLine)));
+  /* SAN・最大SAN・士気低下ラインは整数。BCDICEの整数除算を使い、
+     SAN<=ラインなら1、ラインより高ければ0になる範囲内の式へ変換する。 */
+  return "((" + max + "+" + threshold + "+1-{SAN})/(" + (max + 1) + "))";
+}
 function resolvePersonaSpeedDice(state) {
   const p = state || {};
   const raw = speedAscii(sanitizeInline(p.speed) || "2d4");
   const base = raw.match(/^(\d+)\s*d\s*(\d+)(?:\s*([+-])\s*(\d+))?$/i);
   const result = {
     base: raw, expression: raw, active: false, supported: !!base,
-    requiredLabels: [], conditionFlags: []
+    requiredLabels: [], conditionFlags: [], moraleConditional: false
   };
   if (!base) return result;
 
@@ -806,7 +818,7 @@ function resolvePersonaSpeedDice(state) {
   const spiritSelected = !!String(p.spirit || "").trim();
   if (spiritSelected && !lockExternal) {
     if (addBlock(p.spiritAlways || "", "1", null)) result.active = true;
-    if (addBlock(p.spiritMorale || "", "{士気低下中}", null)) flags.add("士気低下中");
+    if (addBlock(p.spiritMorale || "", speedMoraleConditionGate(p), null)) result.moraleConditional = true;
     if (addBlock(p.spiritConfuse || "", "{混乱中}", null)) flags.add("混乱中");
   }
 
@@ -1390,6 +1402,7 @@ function buildMemo(state) {
   L.push(`HP\uFF1A${_hpV}   SAN\uFF1A${_sanV}   \u901F\u5EA6\uFF1A${p.speed || "?"}${p.bullets && p.bullets !== "\xD7" ? `   \u5F3E\u4E38\uFF1A${p.bullets}` : ""}`);
   const _speedDice = resolvePersonaSpeedDice(p);
   if (_speedDice.active) L.push(`速度ダイス自動補正：${_speedDice.expression}（クイック／束縛は判定式で別途反映）`);
+  if (_speedDice.moraleConditional) L.push("精神の士気低下効果：SANが士気低下ライン以下なら自動適用");
   if (_speedDice.conditionFlags.length) L.push(`精神状態パラメータ：${_speedDice.conditionFlags.join("／")}（該当時1、それ以外0）`);
   /* 士気低下ラインはSAN最大値の25%（基本ルールPDF 39頁）から決まる常用の閾値なので、
      参照元のSANと同じ場所で確認できるようにMEMOへも出力する。 */
