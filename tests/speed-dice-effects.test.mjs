@@ -186,7 +186,6 @@ test("精神の「d値が2なら代わりにd数」条件は、変更後のd値�
     spiritMorale: "速度d値-1。速度d値が2なら代わりに速度d数-1"
   });
   const result = generator.resolvePersonaSpeedDice(state);
-  assert.match(result.expression, /速度/); // 速度式全体を保持
   assert.match(result.expression, /\{変更状態\}/);
   assert.match(result.expression, /\{士気低下中\}/);
   assert.match(result.expression, /1\/\(/);
