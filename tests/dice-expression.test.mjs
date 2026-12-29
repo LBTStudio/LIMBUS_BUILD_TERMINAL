@@ -428,3 +428,70 @@ test("敵という文字を含む固有名称でも、自分の固有として�
   assert.ok(scopedDamage, "自分の敵陣走破を参照したスキルには専用式ができる");
   assert.match(scopedDamage.expr, /敵陣走破/);
 });
+
+
+test("自分の固有状態なら条件は参照スキルだけに適用する", () => {
+  const generator = loadGenerator();
+  const state = createState();
+  state.uniqueBuffs = [{ name:"守る剣", max:1, initial:0, desc:"" }];
+  state.skills = [
+    { rank:"スキル1", name:"守る剣の一撃", type:"斬撃", effect:"自分が守る剣状態ならマッチ威力+1", dice:[{ roll:"1d6", effect:"" }] },
+    { rank:"スキル2", name:"通常の一撃", type:"斬撃", effect:"", dice:[{ roll:"1d6", effect:"" }] }
+  ];
+  const formulas = generator.resolveFormulas(state);
+  assert.match(formulas.find((f)=>f.name==="MT_S1").expr,/守る剣/);
+  assert.equal(formulas.some((f)=>f.name==="MT_S2"),false);
+});
+
+test("自分の固有値から一定値を引いた補正を差し引き式として計算する", () => {
+  const generator = loadGenerator();
+  const state = createState();
+  state.uniqueBuffs = [{ name:"探求した知識", max:4, initial:0, desc:"" }];
+  state.skills = [{ rank:"スキル3", name:"知識を開く", type:"打撃", effect:"自分の探求した知識-1だけスキル威力増加", dice:[{roll:"1d6",effect:""}] }];
+  const formula = generator.resolveFormulas(state).find((f)=>f.name==="MT_S3");
+  assert.ok(formula);
+  assert.match(formula.expr,/\(\{探求した知識\}-1\)/);
+});
+
+test("ダイス威力の補正はd値として指定ダイスだけに反映する", () => {
+  const generator = loadGenerator();
+  const state = createState();
+  state.uniqueBuffs = [{ name:"戦闘感覚", max:3, initial:0, desc:"" }];
+  state.skills = [{
+    rank:"スキル4-1",name:"火炎弾",type:"斬撃",effect:"",
+    dice:[{roll:"1d6",effect:"ダイス威力+1"} ,{roll:"1d6",effect:""}]
+  }];
+  const formula = generator.resolveFormulas(state).find((f)=>f.name==="DPLUS_S4_1_D1");
+  assert.ok(formula);
+  assert.match(formula.expr,/戦闘感覚/);
+  assert.equal(generator.resolveFormulas(state).some((f)=>f.name==="DPLUS_S4_1_D2"),false);
+});
+
+test("最初・最後のダイス指定は該当ダイスだけに固有補正を適用する", () => {
+  const generator = loadGenerator();
+  const state = createState();
+  state.uniqueBuffs = [{name:"血炎",max:3,initial:0,desc:""}];
+  state.skills = [{
+    rank:"スキル4",name:"血炎乱舞",type:"斬撃",effect:"自分の血炎を持つ状態なら最後のダイスのダメージ量+2",
+    dice:[{roll:"1d6",effect:""},{roll:"1d6",effect:""}]
+  }];
+  const formulas = generator.resolveFormulas(state);
+  assert.ok(formulas.some((f)=>f.name==="DM_S4_D2"),"最後のダイス専用DM式を作る");
+  assert.equal(formulas.some((f)=>f.name==="DM_S4_D1"),false,"最初のダイスには波及しない");
+});
+
+test("複数補正が同じ文章にある場合は、固有値参照の後ろにある対象だけに倍率を適用する", () => {
+  const generator = loadGenerator();
+  const state = createState();
+  state.uniqueBuffs = [{name:"生体材料",max:20,initial:0,desc:""}];
+  state.skills = [{
+    rank:"スキル4-1",name:"ティビア",type:"斬撃",
+    effect:"スキル威力+2、消費した生体材料3ごとにダメージ量+1（最大7）",
+    dice:[{roll:"1d8",effect:""}]
+  }];
+  const formulas = generator.resolveFormulas(state);
+  assert.equal(formulas.some((f)=>f.name==="MT_S4_1"),false,"先に記述された固定スキル威力+2を、生体材料の倍率として拾わない");
+  const damage = formulas.find((f)=>f.name==="DM_S4_1");
+  assert.ok(damage,"固有値参照が付いているダメージ補正は対象スキルだけに作る");
+  assert.match(damage.expr,/生体材料/);
+});
