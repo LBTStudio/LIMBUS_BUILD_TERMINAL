@@ -555,7 +555,9 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
   targets.forEach((m,index)=>{
     // 外部対象条件より後ろにある補正は自己完結できないため計算しない。
     const before=text.slice(0,m.index);
-    if(externalRe.test(before))return;
+    // 固有名自体に「敵の」「対象の」等が含まれても、所有者自身の状態名を外部対象と誤認しない。
+    const externalProbe=before.replace(new RegExp(escaped,"gu"),"");
+    if(externalRe.test(externalProbe))return;
     const previousTarget=index>0?targets[index-1]:null;
     const localPrefix=text.slice(previousTarget?previousTarget.index+previousTarget[0].length:0,m.index);
     const inheritedPrefix=text.slice(0,targets[0].index);
