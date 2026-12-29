@@ -587,7 +587,7 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
     const linear=new RegExp(subject+"(?:の数|の数値)?だけ","u").test(effectPrefix) || dynamicAfter || !!dynamicBeforeMatch;
     const implicitStatic=implicit && !step && !div && !decrement && !threshold && !tableThreshold && !presence && !linear
       && /(?:マッチ威力|スキル威力|ダイス威力|スキルd値|d値|スキルd数|d数|ダメージ量|与ダメージ量)(?:[+-]\d+|\d+増加|増加\d+)/u.test(targetText);
-    if(!before.includes(compact) && !(implicit && (/(?:数値|数だけ|数ごと|数につき)/u.test(effectPrefix) || tableThreshold || implicitStatic)))return;
+    if(!before.includes(compact) && !(implicit && (/(?:数値|数だけ|数ごと|数につき)/u.test(effectPrefix) || tableThreshold || implicitStatic || stepAfter)))return;
     // 「過熱燃料状態なら消費した燃料Nごと」のように、別資源の消費量を参照する文は自己固有だけでは計算できない。
     if(before.includes("消費した")&&!step&&!new RegExp(escaped+"(?:の数|の数値)?だけ","u").test(before))return;
     let mode="";
