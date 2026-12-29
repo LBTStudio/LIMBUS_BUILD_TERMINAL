@@ -634,7 +634,7 @@ function inspectOwnUniqueScaleInputs(state) {
   });
   const clauses = sources.map((entry) => ({ ...entry, clauses:ownUniqueScaleClauses(entry.text) }));
   const probes = clauses.flatMap((entry) => entry.clauses.flatMap((clause) => eligible.map((buff) => ({
-    source:entry.source, buff:buff.name, clause, contains:clause.replace(/\\s/g,"").includes(String(buff.name).replace(/\\s/g,"")),
+    source:entry.source, buff:buff.name, clause, contains:clause.replace(/\s/g,"").includes(String(buff.name).replace(/\s/g,"")),
     parsed:ownUniqueScaleParse(buff,clause,entry.rank ? {rank:entry.rank} : null,entry.source.startsWith("die:") ? Number(entry.source.split(":")[2])+1 : null,false)
   }))));
   return { rawArray:Array.isArray(state && state.uniqueBuffs), skillArray:Array.isArray(state && state.skills), buffs:rawBuffs && rawBuffs.map((buff)=>({name:buff && buff.name,place:buff && buff.place,noST:buff && buff.noST})), eligible:eligible.map((buff)=>buff.name), clauses, probes };
