@@ -538,7 +538,7 @@ function ownUniqueScaleStep(variable, step, amount, cap, max, sourceMax=max) {
 function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=false) {
   const name=String(buff && buff.name || "").trim(), compact=name.replace(/\s/g,"");
   let text=String(clause || "").replace(/\s/g,"");
-  if(!compact || (!text.includes(compact) && !(implicit && (/(?:数値|数だけ|数ごと|数につき)/u.test(text) || /(?:^|[・-])\d+(?:以上)?[：:]/u.test(text) || /(?:マッチ威力|スキル威力|ダイス威力|スキルd値|d値|スキルd数|d数|ダメージ量|与ダメージ量)(?:[+-]\d+|\d+増加|増加\d+)/u.test(text)))) return [];
+  if(!compact || (!text.includes(compact) && !(implicit && (/(?:数値|数だけ|数ごと|数につき)/u.test(text) || /(?:^|[・-])\d+(?:以上)?[：:]/u.test(text) || /(?:マッチ威力|スキル威力|ダイス威力|スキルd値|d値|スキルd数|d数|ダメージ量|与ダメージ量)(?:[+-]\d+|\d+増加|増加\d+)/u.test(text))))) return [];
   if(sourceSkill && !ownUniqueScaleRank(sourceSkill)) return [];
   const externalRe=/(?:対象(?:の|に|が|へ|から|を|より|と)|敵(?:の|に|が|へ|から|全体|討伐|を|より|と)|味方(?:の|に|が|へ|全体|より|と)|相手(?:の|に|が|へ|から|より|と)|自分以外|メインターゲット|サブターゲット|全対象|全てのキャラクター|被ダメージ|受ける|次のR|次R|前のR|前R|攻撃後|R終了時|HPダメージ|固定ダメージ|SAN|クリティカル|破裂爆発|振動爆発|爆発ダメージ量|％|%)/u;
   const escaped=compact.replace(/[.*+?^$()|[\]\\]/g,"\\$&");
