@@ -553,3 +553,33 @@ test("固有欄の「数値」は、その説明文の所有者自身の値と�
   assert.equal((damage.expr.match(/\{指令の加護\}\/3/g)||[]).length,1,"既存共通解析と重複して加算しない");
   assert.match(match.expr,/\{指令の加護\}/);
 });
+
+
+test("固有欄の静的効果は、固有値を1以上保有する条件付きで計算する", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"自家発電",max:20,initial:0,desc:"スキル威力+2"}];
+  const formulas=generator.resolveFormulas(state);
+  const mt=formulas.find((f)=>f.name==="MT");
+  const dm=formulas.find((f)=>f.name==="DM");
+  assert.match(mt.expr,/自家発電/);
+  assert.match(mt.expr,/\\/21/);
+  assert.match(mt.expr,/\\*2/);
+  assert.match(dm.expr,/自家発電/);
+});
+
+test("固有欄の段階表記1以上・指定値を、それぞれ閾値条件として扱う", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{
+    name:"作品名：ティビア",max:10,initial:0,
+    desc:"数値によって下記の効果を得る\n1以上：スキル威力+1\n5：ダメージ量+2"
+  }];
+  const formulas=generator.resolveFormulas(state);
+  const mt=formulas.find((f)=>f.name==="MT");
+  const dm=formulas.find((f)=>f.name==="DM");
+  assert.match(mt.expr,/作品名：ティビア/);
+  assert.match(mt.expr,/\\/11/);
+  assert.match(dm.expr,/作品名：ティビア/);
+  assert.match(dm.expr,/\\(\\(\\{作品名：ティビア\\}\\+6\\)\\/11\\)/);
+});
