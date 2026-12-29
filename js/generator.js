@@ -540,7 +540,7 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
   let text=String(clause || "").replace(/\s/g,"");
   if(!compact || (!text.includes(compact) && !(implicit && /(?:数値|数だけ|数ごと|数につき)/u.test(text)))) return [];
   if(sourceSkill && !ownUniqueScaleRank(sourceSkill)) return [];
-  const externalRe=/(?:対象(?:の|に|が|へ|から|を)|敵(?:の|に|が|へ|から|全体|討伐)|味方(?:の|に|が|へ|全体)|相手(?:の|に|が|へ|から)|メインターゲット|サブターゲット|全対象|被ダメージ|受ける|次のR|次R|前のR|前R|攻撃後|R終了時|HPダメージ|固定ダメージ|SAN|クリティカル|破裂爆発|振動爆発|爆発ダメージ量|％|%)/u;
+  const externalRe=/(?:対象(?:の|に|が|へ|から|を|より|と)|敵(?:の|に|が|へ|から|全体|討伐|を|より|と)|味方(?:の|に|が|へ|全体|より|と)|相手(?:の|に|が|へ|から|より|と)|自分以外|メインターゲット|サブターゲット|全対象|全てのキャラクター|被ダメージ|受ける|次のR|次R|前のR|前R|攻撃後|R終了時|HPダメージ|固定ダメージ|SAN|クリティカル|破裂爆発|振動爆発|爆発ダメージ量|％|%)/u;
   const escaped=compact.replace(/[.*+?^$()|[\]\\]/g,"\\$&");
   const subject="(?:"+escaped+"|数値|数)";
   const targetRe=/(マッチ威力|スキル威力|ダイス威力|スキルd値|d値|スキルd数|d数|ダメージ量|与ダメージ量)/gu;
