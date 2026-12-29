@@ -579,9 +579,10 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
     if(mode==="linear") expr=cap!=null?ownUniqueScaleStep(variable,1,amount,cap,max):"("+variable+"*"+amount+")";
     if(mode==="threshold") {
       const v=threshold?(threshold[1]==="最大"||threshold[1]==="最大値"?max:Number(threshold[1])):1;
-      let gate=threshold&&!threshold[2]?ownUniqueScaleEquality(variable,v,max):ownUniqueScaleGate(variable,v,max);
-      // 既存の共通式が扱う閾値形式と同じ式にし、二重加算を避ける。
-      if(threshold && max < v*2 && threshold[2]) gate="("+variable+"/"+v+")";
+      let gate="";
+      if (threshold && threshold[2]) gate=max < v*2 ? "("+variable+"/"+v+")" : ownUniqueScaleGate(variable,v,max);
+      else if (threshold && v===max) gate="("+variable+"/"+v+")";
+      else gate=ownUniqueScaleEquality(variable,v,max);
       expr=gate&&gate!=="0"?(amount===1?gate:gate+"*"+amount):gate;
     }
     if(!expr) return;
@@ -704,14 +705,21 @@ function resolveFormulas(state) {
   const _dmAdds = [];
   const _seenAdd = /* @__PURE__ */ new Set();
   const _pushAdd = (arr, key, frag) => { if (_seenAdd.has(key)) return; _seenAdd.add(key); arr.push(frag); };
-  const _thresholdFragment = (V, threshold, amount, buffMax) => {
+  const _thresholdFragment = (V, threshold, amount, buffMax, exact = false) => {
     const n = parseInt(threshold, 10);
     const m = parseInt(amount, 10);
     const max = parseInt(buffMax, 10);
-    if (!Number.isFinite(n) || n <= 0 || !Number.isFinite(m) || m <= 0) return "";
-    // 上限不明・上限が2N以上のバフは、商が2以上になり得るため四則演算では等価表現できない。
-    if (!Number.isFinite(max) || max <= 0 || max >= n * 2) return "";
-    return m === 1 ? `(${V}/${n})` : `(${V}/${n})*${m}`;
+    if (!Number.isFinite(n) || n <= 0 || !Number.isFinite(m) || m <= 0 || !Number.isFinite(max) || max <= 0 || n > max) return "";
+    const divisor = max + 1;
+    let gate;
+    if (exact && n === max) gate = `(${V}/${n})`;
+    else if (exact) {
+      const at = `((${V}+${divisor - n})/${divisor})`;
+      const above = `((${V}+${divisor - n - 1})/${divisor})`;
+      gate = `(${at}-${above})`;
+    } else if (max < n * 2) gate = `(${V}/${n})`;
+    else gate = `((${V}+${divisor - n})/${divisor})`;
+    return m === 1 ? gate : `${gate}*${m}`;
   };
   const _scanBuffDesc = (buffName, desc, buffMax) => {
     if (!buffName || !desc) return;
@@ -732,14 +740,14 @@ function resolveFormulas(state) {
     // 「数値がN(以上)?ならマッチ威力+M」→ 商で表現できるときだけMT/MDTへ注入
     const reMTth = /(?:\u6570\u5024|\u6570)\u304C(\d{1,2})(\u4EE5\u4E0A)?(?:\u306A\u3089|\u306A\u308B)[\u3001,]?\u30DE\u30C3\u30C1\u5A01\u529B\+?(\d{1,2})/g;
     while ((m = reMTth.exec(d)) !== null) {
-      const frag = _thresholdFragment(V, m[1], m[3], buffMax);
-      if (frag) _pushAdd(_mtAdds, "mtth:" + nm + ">=" + m[1], frag);
+      const frag = _thresholdFragment(V, m[1], m[3], buffMax, !m[2]);
+      if (frag) _pushAdd(_mtAdds, "mtth:" + nm + (m[2] ? ">=" : "=") + m[1], frag);
     }
     // 「数値がN(以上)?ならダメージ量増加+M」→ 商で表現できるときだけDMへ注入
     const reDMth = /(?:\u6570\u5024|\u6570)\u304C(\d{1,2})(\u4EE5\u4E0A)?(?:\u306A\u3089|\u306A\u308B)[\u3001,]?\u30C0\u30E1\u30FC\u30B8\u91CF\u5897\u52A0\+?(\d{1,2})/g;
     while ((m = reDMth.exec(d)) !== null) {
       const frag = _thresholdFragment(V, m[1], m[3], buffMax);
-      if (frag) _pushAdd(_dmAdds, "dmth:" + nm + ">=" + m[1], frag);
+      if (frag) _pushAdd(_dmAdds, "dmth:" + nm + (m[2] ? ">=" : "=") + m[1], frag);
     }
   };
   (state.uniqueBuffs || []).forEach((b) => _scanBuffDesc(b && b.name, b && b.desc, b && b.max));
