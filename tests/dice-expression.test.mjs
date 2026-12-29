@@ -476,7 +476,11 @@ test("最初・最後のダイス指定は該当ダイスだけに固有補正�
     dice:[{roll:"1d6",effect:""},{roll:"1d6",effect:""}]
   }];
   const formulas = generator.resolveFormulas(state);
-  assert.ok(formulas.some((f)=>f.name==="DM_S4_D2"),"最後のダイス専用DM式を作る");
+  const lastDieFormula=formulas.find((f)=>f.name==="DM_S4_D2");
+  assert.ok(lastDieFormula,"最後のダイス専用DM式を作る");
+  assert.match(lastDieFormula.expr,/血炎/);
+  assert.match(lastDieFormula.expr,/\/4/,"血炎が1以上という存在条件を計算する");
+  assert.match(lastDieFormula.expr,/\*2/,"固定された+2の威力を保持する");
   assert.equal(formulas.some((f)=>f.name==="DM_S4_D1"),false,"最初のダイスには波及しない");
 });
 
