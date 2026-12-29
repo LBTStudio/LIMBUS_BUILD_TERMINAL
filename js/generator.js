@@ -605,7 +605,8 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
     } else if(mode==="threshold"){
       const value=threshold?(threshold[1]==="最大"||threshold[1]==="最大値"?max:Number(threshold[1])):1;
       let gate="";
-      if(threshold&&threshold[2])gate=max<value*2?"("+variable+"/"+value+")":ownUniqueScaleGate(variable,value,max);
+      if(presence&&!threshold)gate=ownUniqueScaleGate(variable,1,max);
+      else if(threshold&&threshold[2])gate=max<value*2?"("+variable+"/"+value+")":ownUniqueScaleGate(variable,value,max);
       else if(threshold&&value===max)gate="("+variable+"/"+value+")";
       else gate=ownUniqueScaleEquality(variable,value,max);
       if(gate&&gate!=="0"){
