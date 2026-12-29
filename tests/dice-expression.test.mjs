@@ -736,3 +736,20 @@ test("一つの固有説明文に複数補正が読点で続いても、それ�
   assert.ok(mt.expr.includes("{指令の加護}/9"));
   assert.equal((mt.expr.match(/指令の加護/g)||[]).length,1,"前段の数値/3をマッチ威力へ再利用しない");
 });
+
+test("固有説明文でスキル名を指定した追加効果は、そのスキル専用式だけへ反映する", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"正午",max:1,initial:0,desc:"燃えたぎる一撃に下記の効果を追加\nダメージ量+5\n攻撃的中時、[振動爆発]"}];
+  state.skills=[
+    {rank:"スキル3",name:"茜さす剣",type:"斬撃",effect:"",dice:[{roll:"1d6",effect:""}]},
+    {rank:"スキル4-2",name:"燃えたぎる一撃",type:"斬撃",effect:"",dice:[{roll:"1d8",effect:""}]}
+  ];
+  const formulas=generator.resolveFormulas(state);
+  const namedSkill=formulas.find((formula)=>formula.name==="DM_S4_2");
+  assert.ok(namedSkill,"スキル名で指定された追加効果の専用式を生成する");
+  assert.match(namedSkill.expr,/正午/);
+  assert.match(namedSkill.expr,/\*5/);
+  assert.equal(formulas.some((formula)=>formula.name==="DM_S3"),false,"別スキルには適用しない");
+  assert.doesNotMatch(formulas.find((formula)=>formula.name==="DM").expr,/正午/,"全体ダメージ式にも混ぜない");
+});
