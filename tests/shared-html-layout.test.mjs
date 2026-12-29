@@ -38,10 +38,10 @@ test("共有HTMLの固有一覧には明示登録された固有だけを表示�
   assert.ok(managed.includes("煙"), "煙は汎用の自己管理ステータスとして検出される");
 
   const html = String(runtime.gen.buildShareSheetHTML(state));
-  const uniqueSection = html.match(/<section class="sec"><h2>UNIQUE[\\s\\S]*?<\\/section>/)?.[0] || "";
+  const uniqueSection = html.match(/<section class="sec"><h2>UNIQUE[\s\S]*?<\/section>/)?.[0] || "";
   assert.ok(uniqueSection, "固有一覧セクションが存在する");
   assert.match(uniqueSection, /固有登録見本/);
-  assert.doesNotMatch(uniqueSection, /<b>煙<\\/b>/);
+  assert.doesNotMatch(uniqueSection, /<b>煙<\/b>/);
   assert.doesNotMatch(uniqueSection, /自動検出/);
   assert.equal((uniqueSection.match(/class="share-unique"/g) || []).length, 1);
 });
@@ -61,7 +61,7 @@ test("固有登録がない共有HTMLでは、汎用の自己管理ステータ�
   assert.ok(managed.includes("煙"), "汎用ステータス検出自体は維持する");
 
   const html = String(runtime.gen.buildShareSheetHTML(state));
-  assert.doesNotMatch(html, /UNIQUE \\/);
+  assert.equal(html.includes("UNIQUE /"), false);
   assert.doesNotMatch(html, /class="share-unique"/);
 });
 
