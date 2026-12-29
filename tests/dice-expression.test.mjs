@@ -637,3 +637,30 @@ test("対象との速度・状態比較を含む式は自己固有値計算に�
   assert.equal(generator.collectOwnUniqueScales(state).length,0);
   assert.equal(generator.resolveFormulas(state).some((f)=>f.name==="MT_S4"),false);
 });
+
+
+test("固有欄の最大値条件は、数値が上限値と一致する場合だけ加算する", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"敵陣走破",max:5,initial:0,desc:"最大値の場合、スキル威力+1"}];
+  const parsed=generator.collectOwnUniqueScales(state);
+  assert.ok(parsed.some((entry)=>entry.buff==="敵陣走破"&&entry.kind==="skill"));
+  const formula=generator.resolveFormulas(state).find((entry)=>entry.name==="MT");
+  assert.ok(formula);
+  assert.ok(formula.expr.includes("敵陣走破"));
+  assert.ok(formula.expr.includes("/5"),"最大値5の一致条件を表す式を生成する");
+});
+
+test("固有印スキル条件は、印の付いた特定スキル式だけへ反映する", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"指令",max:9,initial:0,desc:""}];
+  state.skills=[
+    {rank:"スキル1",name:"指令の印",type:"斬撃",effect:"このスキルが指令の印スキルならスキル威力+2",dice:[{roll:"1d6",effect:""}]},
+    {rank:"スキル2",name:"通常攻撃",type:"斬撃",effect:"",dice:[{roll:"1d6",effect:""}]}
+  ];
+  const formulas=generator.resolveFormulas(state);
+  assert.match(formulas.find((entry)=>entry.name==="MT_S1").expr,/指令/);
+  assert.equal(formulas.some((entry)=>entry.name==="MT_S2"),false);
+  assert.doesNotMatch(formulas.find((entry)=>entry.name==="MT").expr,/指令/);
+});
