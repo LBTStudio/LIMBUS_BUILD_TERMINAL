@@ -6,6 +6,7 @@ import vm from "node:vm";
 function loadGenerator() {
   const context = { window: {}, console, setTimeout, clearTimeout, Blob, URL };
   context.globalThis = context;
+  context.window.DB = db;
   vm.createContext(context);
   vm.runInContext(readFileSync(new URL("../js/generator.js", import.meta.url), "utf8"), context);
   return context;
