@@ -717,3 +717,22 @@ test("一つのダイスだけに固有d値補正があっても、他ダイス�
   assert.match(palette,/S4d値/,"d2限定固有補正があってもスキル共通の既存d値変数を残す");
   assert.match(palette,/DPLUS_S4_D2/,"固有d値補正は2個目のダイスにだけ足す");
 });
+
+
+test("一つの固有説明文に複数補正が読点で続いても、それぞれの条件を独立して解析する", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{
+    name:"指令の加護",max:9,initial:0,
+    desc:"数値/3だけダメージ量増加、数値が9ならマッチ威力+1"
+  }];
+  const parsed=generator.collectOwnUniqueScales(state);
+  assert.ok(parsed.some((entry)=>entry.kind==="damage"&&entry.expr.includes("/3")));
+  assert.ok(parsed.some((entry)=>entry.kind==="match"&&entry.expr.includes("/9")));
+  const formulas=generator.resolveFormulas(state);
+  const dm=formulas.find((f)=>f.name==="DM");
+  const mt=formulas.find((f)=>f.name==="MT");
+  assert.ok(dm.expr.includes("{指令の加護}/3"));
+  assert.ok(mt.expr.includes("{指令の加護}/9"));
+  assert.equal((mt.expr.match(/指令の加護/g)||[]).length,1,"前段の数値/3をマッチ威力へ再利用しない");
+});
