@@ -576,6 +576,13 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
     const presence=effectPrefix.match(new RegExp("(?:このスキルが"+escaped+"(?:の印|の)?スキルなら|"+escaped+"(?:(?:を持つ|を保有する)?状態)?(?:があるなら|なら|の時|のとき|であれば))","u"));
     const dynamicAfterMatch=segment.match(new RegExp("(?:"+escaped+"|数値|数)([+-]\\d+)?だけ(?:増加)?","u"));
     const dynamicAfter=!!dynamicAfterMatch;
+    // 自分の速度・HP・SAN・他の一般状態など、固有ステータス以外に依存する条件は計算に混ぜない。
+    const unsupportedSelfCondition=!effectPrefix.includes(compact) && !/数値/u.test(effectPrefix)
+      && /(?:速度|HP|SAN|電圧|呼吸|火傷|破裂|出血|沈潜|振動|武装|共鳴)(?:が|は|の数|の合計|以上|以下|[/÷])/u.test(effectPrefix);
+    if(unsupportedSelfCondition)return;
+    // 効果量が別ステータス（例: 電圧/2）で決まる場合は、固有値だけで代用しない。
+    const ownRatio=new RegExp("(?:数値|数|"+escaped+")(?:の数値)?[/÷]\\d+だけ","u").test(targetText);
+    if(/[^、。()（）]+[/÷]\\d+だけ/u.test(targetText)&&!ownRatio)return;
     const dynamicBeforeMatch=effectPrefix.match(new RegExp(subject+"([+-]\\d+)だけ","u"));
     const linear=new RegExp(subject+"(?:の数|の数値)?だけ","u").test(effectPrefix) || dynamicAfter || !!dynamicBeforeMatch;
     const implicitStatic=implicit && !step && !div && !decrement && !threshold && !tableThreshold && !presence && !linear
