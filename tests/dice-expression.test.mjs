@@ -563,8 +563,8 @@ test("固有欄の静的効果は、固有値を1以上保有する条件付き�
   const mt=formulas.find((f)=>f.name==="MT");
   const dm=formulas.find((f)=>f.name==="DM");
   assert.match(mt.expr,/自家発電/);
-  assert.match(mt.expr,/\\/21/);
-  assert.match(mt.expr,/\\*2/);
+  assert.ok(mt.expr.includes("/21"));
+  assert.ok(mt.expr.includes("*2"));
   assert.match(dm.expr,/自家発電/);
 });
 
@@ -579,7 +579,9 @@ test("固有欄の段階表記1以上・指定値を、それぞれ閾値条件�
   const mt=formulas.find((f)=>f.name==="MT");
   const dm=formulas.find((f)=>f.name==="DM");
   assert.match(mt.expr,/作品名：ティビア/);
-  assert.match(mt.expr,/\\/11/);
+  assert.ok(mt.expr.includes("/11"));
   assert.match(dm.expr,/作品名：ティビア/);
-  assert.match(dm.expr,/\\(\\(\\{作品名：ティビア\\}\\+6\\)\\/11\\)/);
+  assert.ok(dm.expr.includes("{作品名：ティビア}+6"));
+  assert.ok(dm.expr.includes("{作品名：ティビア}+5"));
+  assert.ok(dm.expr.includes("*2"));
 });
