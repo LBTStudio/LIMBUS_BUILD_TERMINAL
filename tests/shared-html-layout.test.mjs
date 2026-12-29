@@ -41,6 +41,8 @@ test("共有HTMLの固有一覧には明示登録された固有だけを表示�
   const html = String(runtime.gen.buildShareSheetHTML(state));
   const uniqueSection = html.match(/<section class="sec"><h2>UNIQUE[\s\S]*?<\/section>/)?.[0] || "";
   assert.ok(uniqueSection, "固有一覧セクションが存在する");
+  assert.ok(uniqueSection.includes("UNIQUE / 固有バフ・ステータス"), "共有HTMLの見出しが正しい日本語で表示される");
+  assert.ok(uniqueSection.includes("固有バフ"), "固有の種別ラベルが正しく表示される");
   assert.match(uniqueSection, /固有登録見本/);
   assert.doesNotMatch(uniqueSection, /<b>煙<\/b>/);
   assert.doesNotMatch(uniqueSection, /自動検出/);
