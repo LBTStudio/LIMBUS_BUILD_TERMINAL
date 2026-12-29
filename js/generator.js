@@ -560,14 +560,15 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
     const targetText=text.slice(m.index,nextTarget);
     const segment=targetText.slice(m[0].length);
     const step=before.match(new RegExp("(?:消費した)?"+subject+"(?:の数値|の数)?(\\d+)(?:ごとに|ごと|につき)","u"));
+    const stepAfter=segment.match(/(?:数値|数)(\\d+)(?:ごとに|ごと|につき)(?:\\d+)?増加/u);
     const div=before.match(new RegExp(subject+"(?:の数値)?[/÷](\\d+)だけ","u"));
     const decrement=before.match(new RegExp(escaped+"-(\\d+)だけ","u"));
     const threshold=before.match(new RegExp(subject+"(?:の数値)?が(最大値|最大|\\d+)(以上)?(?:なら|の時|のとき|であれば)","u"));
     const tableThreshold=implicit?before.match(/(?:^|[・-])(\\d+)(以上)?[：:]/u):null;
     const presence=before.match(new RegExp("(?:このスキルが"+escaped+"(?:の)?スキルなら|"+escaped+"(?:(?:を持つ|を保有する)?状態)?(?:があるなら|なら|の時|のとき|であれば))","u"));
-    const linear=new RegExp(subject+"(?:の数|の数値)?だけ","u").test(before) ||
-      new RegExp(escaped+"だけ(?:増加)?","u").test(segment) || (implicit && /数値だけ(?:増加)?/u.test(segment));
-    const dynamicAfter=new RegExp(escaped+"だけ(?:増加)?","u").test(segment) || (implicit && /数値だけ(?:増加)?/u.test(segment));
+    const dynamicAfterMatch=segment.match(new RegExp("(?:"+escaped+"|数値|数)([+-]\\d+)?だけ(?:増加)?","u"));
+    const dynamicAfter=!!dynamicAfterMatch;
+    const linear=new RegExp(subject+"(?:の数|の数値)?だけ","u").test(before) || dynamicAfter;
     const implicitStatic=implicit && !step && !div && !decrement && !threshold && !tableThreshold && !presence && !linear
       && /(?:マッチ威力|スキル威力|ダイス威力|スキルd値|d値|スキルd数|d数|ダメージ量|与ダメージ量)(?:[+-]\\d+|\\d+増加|増加\\d+)/u.test(targetText);
     if(!before.includes(compact) && !(implicit && (/(?:数値|数だけ|数ごと|数につき)/u.test(before) || tableThreshold || implicitStatic)))return;
@@ -575,7 +576,7 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
     if(before.includes("消費した")&&!step&&!new RegExp(escaped+"(?:の数|の数値)?だけ","u").test(before))return;
     let mode="";
     if(decrement)mode="decrement";
-    else if(step)mode="step";
+    else if(step||stepAfter)mode="step";
     else if(div)mode="div";
     else if(threshold||tableThreshold||presence||implicitStatic)mode="threshold";
     else if(linear)mode="linear";
@@ -596,7 +597,7 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
     if(mode==="decrement"){
       exprs.push("("+variable+"-"+Number(decrement[1])+")");
     } else if(mode==="step"||mode==="div"){
-      const stride=mode==="step"?Number(step[1]):Number(div[1]);
+      const stride=mode==="step"?Number(step?step[1]:stepAfter[1]):Number(div[1]);
       if(consumeMax!=null){
         const steps=Math.floor(consumeMax/Math.max(1,stride));
         const inferredCap=cap==null?steps*Math.abs(amount):cap;
@@ -607,7 +608,10 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
         exprs.push(amount===1?"("+variable+"/"+stride+")":"(("+variable+"/"+stride+")*"+amount+")");
       }
     } else if(mode==="linear"){
-      exprs.push(cap!=null?ownUniqueScaleStep(variable,1,amount,cap,max):variable+(amount===1?"":"*"+amount));
+      if(dynamicAfter){
+        const offset=dynamicAfterMatch[1]?Number(dynamicAfterMatch[1]):0;
+        exprs.push("("+variable+(offset>0?"+"+offset:offset<0?String(offset):"")+")");
+      } else exprs.push(cap!=null?ownUniqueScaleStep(variable,1,amount,cap,max):variable+(amount===1?"":"*"+amount));
     } else if(mode==="threshold"){
       const value=threshold?(threshold[1]==="最大"||threshold[1]==="最大値"?max:Number(threshold[1])):tableThreshold?Number(tableThreshold[1]):1;
       let gate="";
