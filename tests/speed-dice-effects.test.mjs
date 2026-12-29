@@ -155,7 +155,7 @@ test("精神の常時効果は選択中の精神に限って速度ダイスへ�
   assert.equal(generator.resolvePersonaSpeedDice(notSelected).expression, "3d2");
 });
 
-test("精神の士気低下・混乱時の速度補正は切替用パラメータを介して反映する", () => {
+test("精神の士気低下時補正はSANから自動判定し、混乱時補正だけ切替パラメータを使う", () => {
   const { window } = loadGenerator();
   const generator = window.LBT_gen;
   const persona = { name: "青い砂検証", hp: 100, san: 45, speed: "3d2", unique_buffs: [] };
