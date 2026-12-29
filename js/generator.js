@@ -631,6 +631,218 @@ function hasActiveSkillDiscard(state) {
   const dump = [p.pas?.always, p.pas?.effect, ...personaExtraPassives(p).flatMap((entry) => [entry.always || "", entry.effect || ""]), ...(p.skills || []).map((sk) => (sk.effect || "") + " " + (sk.dice || []).map((d) => d.effect || "").join(" "))].join(" ");
   return SUTE_ACTIVE.test(dump);
 }
+/* 選択中の人格・精神だけから速度ダイス式を組み立てる。
+   対応範囲は d数 / d値 / 速度値の加減算、蓄積数ごとの増減、蓄積閾値、
+   固有バフ保有中のダイス式変更。出力式は四則演算と変数参照だけにする。 */
+function speedAscii(value) {
+  return String(value == null ? "" : value)
+    .replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+    .replace(/[＋]/g, "+").replace(/[−ー]/g, "-").replace(/[Ｄｄ]/g, "d")
+    .replace(/[　]/g, " ");
+}
+function speedRef(label) {
+  const value = String(label || "").trim();
+  return value && !/[{}]/.test(value) ? "{" + value + "}" : "";
+}
+function speedPresentGate(label) {
+  const ref = speedRef(label);
+  return ref ? "(1-1/(" + ref + "+1))" : "0";
+}
+function speedThresholdGate(label, threshold) {
+  const ref = speedRef(label);
+  const n = Math.max(1, Math.floor(Number(threshold) || 1));
+  return ref ? "(1-1/((" + ref + "/" + n + ")+1))" : "0";
+}
+function speedScaleByGate(gate, amount) {
+  const value = Number(amount) || 0;
+  if (!value) return "0";
+  if (!gate || gate === "1") return String(value);
+  return "(" + gate + ")*(" + value + ")";
+}
+function speedSumExpression(base, terms) {
+  const list = [String(base)].concat((terms || []).filter((term) => term && term !== "0"));
+  if (list.length === 1) return list[0];
+  if (list.every((term) => /^-?\d+$/.test(term))) {
+    return String(list.reduce((sum, term) => sum + Number(term), 0));
+  }
+  return "(" + list.join("+").replace(/\+\-/g, "-") + ")";
+}
+function speedCollectReferences(expression, target) {
+  const matches = String(expression || "").matchAll(/\{([^{}]+)\}/g);
+  for (const match of matches) if (match[1]) target.add(match[1]);
+}
+function resolvePersonaSpeedDice(state) {
+  const p = state || {};
+  const raw = speedAscii(sanitizeInline(p.speed) || "2d4");
+  const base = raw.match(/^(\d+)\s*d\s*(\d+)(?:\s*([+-])\s*(\d+))?$/i);
+  const result = {
+    base: raw, expression: raw, active: false, supported: !!base,
+    requiredLabels: [], conditionFlags: []
+  };
+  if (!base) return result;
+
+  const baseCount = Number(base[1]);
+  const baseSides = Number(base[2]);
+  const baseFlat = base[3] ? (base[3] === "-" ? -1 : 1) * Number(base[4]) : 0;
+  const countTerms = [];
+  const sideTerms = [];
+  const flatTerms = [];
+  const overrides = [];
+  const required = new Set();
+  const flags = new Set();
+  const addTerm = (target, gate, amount) => {
+    const term = speedScaleByGate(gate, amount);
+    if (term !== "0") target.push(term);
+    speedCollectReferences(term, required);
+  };
+  const addBlock = (block, baseGate, ownerBuffName) => {
+    const source = speedAscii(block);
+    if (!source) return false;
+    let found = false;
+    const lines = source.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    lines.forEach((line) => {
+      let gate = baseGate || "1";
+      let threshold = null;
+      if (ownerBuffName) {
+        let thresholdMatch = line.match(/(?:^|[・･])\s*(\d+)\s*(?:以上|[～〜~])\s*[：:]/);
+        if (!thresholdMatch) thresholdMatch = line.match(/(?:数値|値)\s*(?:が)?\s*(\d+)\s*以上/);
+        if (thresholdMatch) {
+          threshold = Number(thresholdMatch[1]);
+          gate = speedThresholdGate(ownerBuffName, threshold);
+        }
+      }
+      let working = line;
+
+      const overrideRe = /(?:速度ダイス|速度)\s*(?:が|を)?\s*(\d+)\s*d\s*(\d+)(?:\s*([+-])\s*(\d+))?\s*に変更/gi;
+      working = working.replace(overrideRe, (_all, count, sides, sign, flat) => {
+        const countValue = Number(count);
+        const sideValue = Number(sides);
+        const flatValue = flat ? (sign === "-" ? -1 : 1) * Number(flat) : 0;
+        overrides.push({ count: countValue, sides: sideValue, flat: flatValue, gate: gate });
+        speedCollectReferences(gate, required);
+        found = true;
+        return " ";
+      });
+
+      /* 「d値+N。ただし本来のd値が2なら代わりにd数+M」は、
+         本来の人格速度のd値を基準に、どちらか一方だけを適用する。 */
+      const pairRe = /速度\s*d値\s*([+-])\s*(\d+)[^\n]{0,100}?(?:本来の)?速度(?:ダイスの)?\s*d値が2なら代わりに速度\s*d数\s*([+-])\s*(\d+)/gi;
+      working = working.replace(pairRe, (_all, sideSign, sideAmount, countSign, countAmount) => {
+        const sideDelta = (sideSign === "-" ? -1 : 1) * Number(sideAmount);
+        const countDelta = (countSign === "-" ? -1 : 1) * Number(countAmount);
+        if (baseSides === 2) addTerm(countTerms, gate, countDelta);
+        else addTerm(sideTerms, gate, sideDelta);
+        found = true;
+        return " ";
+      });
+
+      const rateRe = /(?:自分の)?(.+?)\s*(\d+)\s*ごとに\s*速度\s*d値\s*([+-])\s*(\d+)/gi;
+      working = working.replace(rateRe, (_all, rawLabel, every, sign, amount) => {
+        const label = String(rawLabel || "").replace(/^(?:自分の|対象の)/, "").replace(/^[・･：:\s]+|[・･：:\s]+$/g, "").trim();
+        const ref = speedRef(label);
+        if (ref) {
+          const divisor = Math.max(1, Number(every));
+          const delta = (sign === "-" ? -1 : 1) * Number(amount);
+          addTerm(sideTerms, gate, "(" + ref + "/" + divisor + ")*(" + delta + ")");
+          required.add(label);
+          found = true;
+        }
+        return " ";
+      });
+
+      const sideRe = /速度\s*d値\s*([+-])\s*(\d+)/gi;
+      working = working.replace(sideRe, (_all, sign, amount) => {
+        addTerm(sideTerms, gate, (sign === "-" ? -1 : 1) * Number(amount));
+        found = true;
+        return " ";
+      });
+      const countRe = /速度\s*d数\s*([+-])\s*(\d+)/gi;
+      working = working.replace(countRe, (_all, sign, amount) => {
+        addTerm(countTerms, gate, (sign === "-" ? -1 : 1) * Number(amount));
+        found = true;
+        return " ";
+      });
+      const flatRe = /(?:速度値|速度補正値)\s*([+-])\s*(\d+)/gi;
+      working = working.replace(flatRe, (_all, sign, amount) => {
+        addTerm(flatTerms, gate, (sign === "-" ? -1 : 1) * Number(amount));
+        found = true;
+        return " ";
+      });
+    });
+    return found;
+  };
+
+  const personaSelected = !!p.personaSrc;
+  const ownPassiveTexts = [];
+  if (personaSelected) {
+    if (p.pas) ownPassiveTexts.push(p.pas.always || "", p.pas.effect || "");
+    personaExtraPassives(p).forEach((entry) => ownPassiveTexts.push(entry.always || "", entry.effect || ""));
+    ownPassiveTexts.forEach((text) => addBlock(text, "1", null));
+
+    (Array.isArray(p.uniqueBuffs) ? p.uniqueBuffs : []).forEach((buff) => {
+      if (!buff || isForeignTargetBuff(buff) || (buff.place || "status") === "none") return;
+      /* 敵へ付与するデバフの「速度補正値」を自分の速度へ誤適用しない。
+         自身の速度変化を示す文言（自分／自身）が無いデバフは対象側効果として扱う。 */
+      if (buff.type === "デバフ" && !/(?:自分|自身)/u.test(String(buff.desc || ""))) return;
+      const gate = speedPresentGate(buff.name);
+      addBlock(buff.desc || "", gate, buff.name);
+    });
+  }
+
+  const lockExternal = personaSelected
+    && ownPassiveTexts.join("\n").includes("速度ダイスが外部効果で変動しない");
+  const spiritSelected = !!String(p.spirit || "").trim();
+  if (spiritSelected && !lockExternal) {
+    if (addBlock(p.spiritAlways || "", "1", null)) result.active = true;
+    if (addBlock(p.spiritMorale || "", "{士気低下中}", null)) flags.add("士気低下中");
+    if (addBlock(p.spiritConfuse || "", "{混乱中}", null)) flags.add("混乱中");
+  }
+
+  const expressionCount = speedSumExpression(baseCount, countTerms);
+  const expressionSides = speedSumExpression(baseSides, sideTerms);
+  const expressionFlat = speedSumExpression(baseFlat, flatTerms);
+
+  let selectedCount = expressionCount;
+  let selectedSides = expressionSides;
+  let selectedFlat = expressionFlat;
+  if (overrides.length) {
+    const countParts = [];
+    const sideParts = [];
+    const flatParts = [];
+    const baseWeight = overrides.map((entry) => "(1-(" + entry.gate + "))").join("*");
+    countParts.push("(" + baseCount + ")*(" + baseWeight + ")");
+    sideParts.push("(" + baseSides + ")*(" + baseWeight + ")");
+    flatParts.push("(" + baseFlat + ")*(" + baseWeight + ")");
+    overrides.forEach((entry, index) => {
+      const later = overrides.slice(index + 1).map((next) => "(1-(" + next.gate + "))");
+      const weight = [entry.gate].concat(later).join("*");
+      countParts.push("(" + entry.count + ")*(" + weight + ")");
+      sideParts.push("(" + entry.sides + ")*(" + weight + ")");
+      flatParts.push("(" + entry.flat + ")*(" + weight + ")");
+    });
+    selectedCount = "(" + countParts.join("+") + ")";
+    selectedSides = "(" + sideParts.join("+") + ")";
+    selectedFlat = "(" + flatParts.join("+") + ")";
+    /* ダイス式上の補正は、選ばれたダイス構成へ上乗せする。 */
+    if (countTerms.length) selectedCount = "(" + selectedCount + "+" + countTerms.join("+") + ")";
+    if (sideTerms.length) selectedSides = "(" + selectedSides + "+" + sideTerms.join("+") + ")";
+    if (flatTerms.length) selectedFlat = "(" + selectedFlat + "+" + flatTerms.join("+") + ")";
+  }
+
+  if (countTerms.length || sideTerms.length || flatTerms.length || overrides.length) {
+    result.active = true;
+    const countStatic = /^-?\d+$/.test(selectedCount);
+    const sidesStatic = /^-?\d+$/.test(selectedSides);
+    const countPart = countStatic ? selectedCount : "(" + selectedCount + ")";
+    const sidesPart = sidesStatic ? selectedSides : "(" + selectedSides + ")";
+    result.expression = countPart + "d" + sidesPart;
+    if (!/^0$/.test(selectedFlat)) result.expression += "+" + ( /^-?\d+$/.test(selectedFlat) ? selectedFlat : "(" + selectedFlat + ")" );
+  }
+  result.requiredLabels = Array.from(required);
+  result.conditionFlags = Array.from(flags);
+  return result;
+}
+
 function buildPalette(state) {
   const p = stateWithVisibleSupports(state);
   const sanBase = p.san === "" || p.san == null ? 50 : parseInt(p.san, 10);
