@@ -170,6 +170,11 @@ test("精神の士気低下時補正はSANから自動判定し、混乱時補�
   assert.match(result.expression, /\{混乱中\}/);
   assert.equal(result.moraleConditional, true);
   assert.deepEqual(Array.from(result.conditionFlags).sort(), ["混乱中"]);
+  const moraleGate = (san) => 1 - Math.trunc((san + 45 - 11) / 46);
+  assert.equal(moraleGate(0), 1);
+  assert.equal(moraleGate(11), 1);
+  assert.equal(moraleGate(12), 0);
+  assert.equal(moraleGate(45), 0);
 
   const json = generator.buildCcfoliaJSON(state);
   assert.equal(json.data.params.some((entry) => entry.label === "士気低下中"), false, "士気低下はSANから式で自動判定する");
