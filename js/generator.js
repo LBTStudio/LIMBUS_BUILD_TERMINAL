@@ -2761,6 +2761,7 @@ window.LBT_gen = {
   openShareSheet,
   downloadShareSheet,
   resolveFormulas,
+  collectOwnUniqueScales: ownUniqueScaleCollect,
   detectMTMods,
   computeMoraleLine,
   getActiveEnhancements,
