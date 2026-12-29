@@ -459,7 +459,7 @@ test("ダイス威力の補正はd値として指定ダイスだけに反映す�
   state.uniqueBuffs = [{ name:"戦闘感覚", max:3, initial:0, desc:"" }];
   state.skills = [{
     rank:"スキル4-1",name:"火炎弾",type:"斬撃",effect:"",
-    dice:[{roll:"1d6",effect:"ダイス威力+1"} ,{roll:"1d6",effect:""}]
+    dice:[{roll:"1d6",effect:"自分の戦闘感覚1ごとにダイス威力+1"} ,{roll:"1d6",effect:""}]
   }];
   const formula = generator.resolveFormulas(state).find((f)=>f.name==="DPLUS_S4_1_D1");
   assert.ok(formula);
@@ -472,7 +472,7 @@ test("最初・最後のダイス指定は該当ダイスだけに固有補正�
   const state = createState();
   state.uniqueBuffs = [{name:"血炎",max:3,initial:0,desc:""}];
   state.skills = [{
-    rank:"スキル4",name:"血炎乱舞",type:"斬撃",effect:"自分の血炎を持つ状態なら最後のダイスのダメージ量+2",
+    rank:"スキル4",name:"血炎乱舞",type:"斬撃",effect:"自分が血炎を持つ状態なら最後のダイスのダメージ量+2",
     dice:[{roll:"1d6",effect:""},{roll:"1d6",effect:""}]
   }];
   const formulas = generator.resolveFormulas(state);
@@ -486,7 +486,7 @@ test("複数補正が同じ文章にある場合は、固有値参照の後ろ�
   state.uniqueBuffs = [{name:"生体材料",max:20,initial:0,desc:""}];
   state.skills = [{
     rank:"スキル4-1",name:"ティビア",type:"斬撃",
-    effect:"スキル威力+2、消費した生体材料3ごとにダメージ量+1（最大7）",
+    effect:"自分の生体材料を最大20まで消費し、消費した生体材料3ごとにダメージ量+1（最大7）。スキル威力+2",
     dice:[{roll:"1d8",effect:""}]
   }];
   const formulas = generator.resolveFormulas(state);
