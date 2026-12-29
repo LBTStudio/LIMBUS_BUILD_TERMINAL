@@ -631,11 +631,266 @@ function hasActiveSkillDiscard(state) {
   const dump = [p.pas?.always, p.pas?.effect, ...personaExtraPassives(p).flatMap((entry) => [entry.always || "", entry.effect || ""]), ...(p.skills || []).map((sk) => (sk.effect || "") + " " + (sk.dice || []).map((d) => d.effect || "").join(" "))].join(" ");
   return SUTE_ACTIVE.test(dump);
 }
+/* 選択中の人格・精神だけから速度ダイス式を組み立てる。
+   対応範囲は d数 / d値 / 速度値の加減算、蓄積数ごとの増減、蓄積閾値、
+   固有バフ保有中のダイス式変更。出力式は四則演算と変数参照だけにする。 */
+function speedAscii(value) {
+  return String(value == null ? "" : value)
+    .replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+    .replace(/[＋]/g, "+").replace(/[−ー]/g, "-").replace(/[Ｄｄ]/g, "d")
+    .replace(/[　]/g, " ");
+}
+function speedRef(label) {
+  const value = String(label || "").trim();
+  return value && !/[{}]/.test(value) ? "{" + value + "}" : "";
+}
+function speedPresentGate(label) {
+  const ref = speedRef(label);
+  return ref ? "(1-1/(" + ref + "+1))" : "0";
+}
+function speedThresholdGate(label, threshold) {
+  const ref = speedRef(label);
+  const n = Math.max(1, Math.floor(Number(threshold) || 1));
+  return ref ? "(1-1/((" + ref + "/" + n + ")+1))" : "0";
+}
+function speedScaleByGate(gate, amount) {
+  const raw = String(amount == null ? "0" : amount).trim();
+  if (!raw || raw === "0") return "0";
+  if (!gate || gate === "1") return raw;
+  return "(" + gate + ")*(" + raw + ")";
+}
+function speedSumExpression(base, terms) {
+  const list = [String(base)].concat((terms || []).filter((term) => term && term !== "0"));
+  if (list.length === 1) return list[0];
+  if (list.every((term) => /^-?\d+$/.test(term))) {
+    return String(list.reduce((sum, term) => sum + Number(term), 0));
+  }
+  return "(" + list.join("+").replace(/\+\-/g, "-") + ")";
+}
+function speedCollectReferences(expression, target) {
+  const matches = String(expression || "").matchAll(/\{([^{}]+)\}/g);
+  for (const match of matches) if (match[1]) target.add(match[1]);
+}
+function speedMoraleConditionGate(state) {
+  const p = state || {};
+  const rawSan = p.san === "" || p.san == null ? 50 : parseInt(p.san, 10);
+  const sanMax = (Number.isFinite(rawSan) ? rawSan : 50) + computeEnhancementBonuses(p).san;
+  const rawLine = Number(computeMoraleLine(p, sanMax));
+  if (!Number.isFinite(rawLine)) return "0";
+  const max = Math.max(0, Math.floor(sanMax));
+  const threshold = Math.max(0, Math.min(max, Math.floor(rawLine)));
+  /* SAN・最大SAN・士気低下ラインは整数。BCDICEの整数除算を使い、
+     SAN<=ラインなら1、ラインより高ければ0になる範囲内の式へ変換する。 */
+  return "(1-(({SAN}+" + max + "-" + threshold + ")/(" + (max + 1) + ")))";
+}
+function resolvePersonaSpeedDice(state) {
+  const p = state || {};
+  const raw = speedAscii(sanitizeInline(p.speed) || "2d4");
+  const base = raw.match(/^(\d+)\s*d\s*(\d+)(?:\s*([+-])\s*(\d+))?$/i);
+  const result = {
+    base: raw, expression: raw, active: false, supported: !!base,
+    requiredLabels: [], conditionFlags: [], moraleConditional: false
+  };
+  if (!base) return result;
+
+  const baseCount = Number(base[1]);
+  const baseSides = Number(base[2]);
+  const baseFlat = base[3] ? (base[3] === "-" ? -1 : 1) * Number(base[4]) : 0;
+  const countTerms = [];
+  const sideTerms = [];
+  const flatTerms = [];
+  const overrides = [];
+  const alternateModifiers = [];
+  const required = new Set();
+  const flags = new Set();
+  const addTerm = (target, gate, amount) => {
+    const term = speedScaleByGate(gate, amount);
+    if (term !== "0") target.push(term);
+    speedCollectReferences(term, required);
+  };
+  const addBlock = (block, baseGate, ownerBuffName) => {
+    const source = speedAscii(block);
+    if (!source) return false;
+    let found = false;
+    const lines = source.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    lines.forEach((line) => {
+      let gate = baseGate || "1";
+      let threshold = null;
+      if (ownerBuffName) {
+        let thresholdMatch = line.match(/(?:^|[・･])\s*(\d+)\s*(?:以上|[～〜~])\s*[：:]/);
+        if (!thresholdMatch) thresholdMatch = line.match(/(?:数値|値)\s*(?:が)?\s*(\d+)\s*以上/);
+        if (thresholdMatch) {
+          threshold = Number(thresholdMatch[1]);
+          gate = speedThresholdGate(ownerBuffName, threshold);
+        }
+      }
+      let working = line;
+      if (/(?:対象|敵|相手)の(?:現在の)?速度/u.test(line) && !/(?:自分|自身)/u.test(line)) return;
+
+      const overrideRe = /(?:速度ダイス|速度)\s*(?:が|を)?\s*(\d+)\s*d\s*(\d+)(?:\s*([+-])\s*(\d+))?\s*に変更/gi;
+      working = working.replace(overrideRe, (_all, count, sides, sign, flat) => {
+        const countValue = Number(count);
+        const sideValue = Number(sides);
+        const flatValue = flat ? (sign === "-" ? -1 : 1) * Number(flat) : 0;
+        overrides.push({ count: countValue, sides: sideValue, flat: flatValue, gate: gate });
+        speedCollectReferences(gate, required);
+        found = true;
+        return " ";
+      });
+
+      /* 「d値+N。ただし本来のd値が2なら代わりにd数+M」は、
+         本来の人格速度のd値を基準に、どちらか一方だけを適用する。 */
+      const pairRe = /速度\s*d値\s*([+-])\s*(\d+)[^\n]{0,100}?(本来の)?速度(?:ダイスの)?\s*d値が2なら代わりに速度\s*d数\s*([+-])\s*(\d+)/gi;
+      working = working.replace(pairRe, (_all, sideSign, sideAmount, originalFlag, countSign, countAmount) => {
+        const sideDelta = (sideSign === "-" ? -1 : 1) * Number(sideAmount);
+        const countDelta = (countSign === "-" ? -1 : 1) * Number(countAmount);
+        if (originalFlag) {
+          if (baseSides === 2) addTerm(countTerms, gate, countDelta);
+          else addTerm(sideTerms, gate, sideDelta);
+        } else {
+          alternateModifiers.push({ side: sideDelta, count: countDelta, gate: gate });
+          speedCollectReferences(gate, required);
+        }
+        found = true;
+        return " ";
+      });
+
+      const rateRe = /(?:自分の)?(.+?)\s*(\d+)\s*ごとに\s*速度\s*d値\s*([+-])\s*(\d+)/gi;
+      working = working.replace(rateRe, (_all, rawLabel, every, sign, amount) => {
+        const label = String(rawLabel || "").replace(/^(?:自分の|対象の)/, "").replace(/^[・･：:\s]+|[・･：:\s]+$/g, "").trim();
+        const ref = speedRef(label);
+        if (ref) {
+          const divisor = Math.max(1, Number(every));
+          const delta = (sign === "-" ? -1 : 1) * Number(amount);
+          addTerm(sideTerms, gate, "(" + ref + "/" + divisor + ")*(" + delta + ")");
+          required.add(label);
+          found = true;
+        }
+        return " ";
+      });
+
+      const sideRe = /速度\s*d値\s*([+-])\s*(\d+)/gi;
+      working = working.replace(sideRe, (_all, sign, amount) => {
+        addTerm(sideTerms, gate, (sign === "-" ? -1 : 1) * Number(amount));
+        found = true;
+        return " ";
+      });
+      const countRe = /速度\s*d数\s*([+-])\s*(\d+)/gi;
+      working = working.replace(countRe, (_all, sign, amount) => {
+        addTerm(countTerms, gate, (sign === "-" ? -1 : 1) * Number(amount));
+        found = true;
+        return " ";
+      });
+      const flatRe = /(?:速度値|速度補正値)\s*([+-])\s*(\d+)/gi;
+      working = working.replace(flatRe, (_all, sign, amount) => {
+        addTerm(flatTerms, gate, (sign === "-" ? -1 : 1) * Number(amount));
+        found = true;
+        return " ";
+      });
+    });
+    return found;
+  };
+
+  const personaSelected = !!p.personaSrc;
+  const ownPassiveTexts = [];
+  if (personaSelected) {
+    if (p.pas) ownPassiveTexts.push(p.pas.always || "", p.pas.effect || "");
+    personaExtraPassives(p).forEach((entry) => ownPassiveTexts.push(entry.always || "", entry.effect || ""));
+    ownPassiveTexts.forEach((text) => addBlock(text, "1", null));
+
+    (Array.isArray(p.uniqueBuffs) ? p.uniqueBuffs : []).forEach((buff) => {
+      if (!buff || isForeignTargetBuff(buff) || (buff.place || "status") === "none") return;
+      const description = String(buff.desc || "");
+      /* 敵へ付与するデバフの「速度補正値」を自分の速度へ誤適用しない。
+         自身の速度変化を示す文言（自分／自身）が無いデバフは対象側効果として扱う。 */
+      if (buff.type === "デバフ" && !/(?:自分|自身)/u.test(description)) return;
+      /* ランダムな分岐の説明内に速度補正が含まれる場合、保有数だけでは
+         どの枝が選ばれたか特定できないため式へ取り込まない。 */
+      if (/(?:中からランダム|ランダムに効果を適用|ランダムな効果)/u.test(description)
+        && /\[[^\]]+\]/u.test(description)) return;
+      const gate = speedPresentGate(buff.name);
+      addBlock(description, gate, buff.name);
+    });
+  }
+
+  const lockExternal = personaSelected
+    && ownPassiveTexts.join("\n").includes("速度ダイスが外部効果で変動しない");
+  const spiritSelected = !!String(p.spirit || "").trim();
+  if (spiritSelected && !lockExternal) {
+    if (addBlock(p.spiritAlways || "", "1", null)) result.active = true;
+    if (addBlock(p.spiritMorale || "", speedMoraleConditionGate(p), null)) result.moraleConditional = true;
+    if (addBlock(p.spiritConfuse || "", "{混乱中}", null)) flags.add("混乱中");
+  }
+
+  let selectedCount = String(baseCount);
+  let selectedSides = String(baseSides);
+  let selectedFlat = String(baseFlat);
+  if (overrides.length) {
+    const countParts = [];
+    const sideParts = [];
+    const flatParts = [];
+    const hasFlatOverride = baseFlat !== 0 || overrides.some((entry) => entry.flat !== 0);
+    const baseWeight = overrides.map((entry) => "(1-(" + entry.gate + "))").join("*");
+    countParts.push("(" + baseCount + ")*(" + baseWeight + ")");
+    sideParts.push("(" + baseSides + ")*(" + baseWeight + ")");
+    if (hasFlatOverride) flatParts.push("(" + baseFlat + ")*(" + baseWeight + ")");
+    overrides.forEach((entry, index) => {
+      const later = overrides.slice(index + 1).map((next) => "(1-(" + next.gate + "))");
+      const weight = [entry.gate].concat(later).join("*");
+      countParts.push("(" + entry.count + ")*(" + weight + ")");
+      sideParts.push("(" + entry.sides + ")*(" + weight + ")");
+      if (hasFlatOverride) flatParts.push("(" + entry.flat + ")*(" + weight + ")");
+    });
+    selectedCount = "(" + countParts.join("+") + ")";
+    selectedSides = "(" + sideParts.join("+") + ")";
+    selectedFlat = hasFlatOverride ? "(" + flatParts.join("+") + ")" : "0";
+  }
+  selectedCount = speedSumExpression(selectedCount, countTerms);
+  selectedSides = speedSumExpression(selectedSides, sideTerms);
+  selectedFlat = speedSumExpression(selectedFlat, flatTerms);
+
+  /* 「本来のd値」指定がない代替条件は、他の補正・変更を反映したd値が
+     ちょうど2かを四則演算だけで判定する。整数除算なので一致時だけ1になる。 */
+  const alternateCountTerms = [];
+  const alternateSideTerms = [];
+  alternateModifiers.forEach((entry) => {
+    const numericSides = /^-?\d+$/.test(selectedSides) ? Number(selectedSides) : null;
+    if (numericSides !== null) {
+      if (numericSides === 2) addTerm(alternateCountTerms, entry.gate, entry.count);
+      else addTerm(alternateSideTerms, entry.gate, entry.side);
+      return;
+    }
+    const equalsTwo = "(1/((" + selectedSides + "-2)*(" + selectedSides + "-2)+1))";
+    const hasTwo = "(" + entry.gate + ")*(" + equalsTwo + ")";
+    const lacksTwo = "(" + entry.gate + ")*(1-" + equalsTwo + ")";
+    alternateCountTerms.push("(" + hasTwo + ")*(" + entry.count + ")");
+    alternateSideTerms.push("(" + lacksTwo + ")*(" + entry.side + ")");
+    speedCollectReferences(hasTwo, required);
+    speedCollectReferences(lacksTwo, required);
+  });
+  selectedCount = speedSumExpression(selectedCount, alternateCountTerms);
+  selectedSides = speedSumExpression(selectedSides, alternateSideTerms);
+
+  if (countTerms.length || sideTerms.length || flatTerms.length || overrides.length || alternateModifiers.length) {
+    result.active = true;
+    const countStatic = /^-?\d+$/.test(selectedCount);
+    const sidesStatic = /^-?\d+$/.test(selectedSides);
+    const countPart = countStatic ? selectedCount : "(" + selectedCount + ")";
+    const sidesPart = sidesStatic ? selectedSides : "(" + selectedSides + ")";
+    result.expression = countPart + "d" + sidesPart;
+    if (!/^0$/.test(selectedFlat)) result.expression += "+" + ( /^-?\d+$/.test(selectedFlat) ? selectedFlat : "(" + selectedFlat + ")" );
+  }
+  result.requiredLabels = Array.from(required);
+  result.conditionFlags = Array.from(flags);
+  return result;
+}
+
 function buildPalette(state) {
   const p = stateWithVisibleSupports(state);
   const sanBase = p.san === "" || p.san == null ? 50 : parseInt(p.san, 10);
   const san = sanBase + computeEnhancementBonuses(p).san;
-  const speed = sanitizeInline(p.speed) || "2d4";
+  const speedInfo = resolvePersonaSpeedDice(p);
+  const speed = speedInfo.supported ? speedInfo.expression : (sanitizeInline(p.speed) || "2d4");
   const spirit = sanitizeInline(p.spirit);
   const morale = computeMoraleLine(p, san);
   const L = [];
@@ -1145,6 +1400,10 @@ function buildMemo(state) {
   const _hpV = p.hp === "" || p.hp == null ? "?" : String((parseInt(p.hp, 10) || 0) + _eb.hp);
   const _sanV = p.san === "" || p.san == null ? "?" : String((parseInt(p.san, 10) || 0) + _eb.san);
   L.push(`HP\uFF1A${_hpV}   SAN\uFF1A${_sanV}   \u901F\u5EA6\uFF1A${p.speed || "?"}${p.bullets && p.bullets !== "\xD7" ? `   \u5F3E\u4E38\uFF1A${p.bullets}` : ""}`);
+  const _speedDice = resolvePersonaSpeedDice(p);
+  if (_speedDice.active) L.push(`速度ダイス自動補正：${_speedDice.expression}（クイック／束縛は判定式で別途反映）`);
+  if (_speedDice.moraleConditional) L.push("精神の士気低下効果：SANが士気低下ライン以下なら自動適用");
+  if (_speedDice.conditionFlags.length) L.push(`精神状態パラメータ：${_speedDice.conditionFlags.join("／")}（該当時1、それ以外0）`);
   /* 士気低下ラインはSAN最大値の25%（基本ルールPDF 39頁）から決まる常用の閾値なので、
      参照元のSANと同じ場所で確認できるようにMEMOへも出力する。 */
   if (_sanV !== "?") L.push(`\u58EB\u6C17\u4F4E\u4E0B\u30E9\u30A4\u30F3\uFF1A${computeMoraleLine(p, parseInt(_sanV, 10))}`);
@@ -1476,6 +1735,15 @@ function buildCcfoliaJSON(state, opts) {
   collectSkillDiceVars(p).forEach((v) => {
     if (!v.label || v.place !== "params") return;
     addParam(v.label, "");
+  });
+  const speedInfo = resolvePersonaSpeedDice(p);
+  speedInfo.requiredLabels.forEach((label) => {
+    const normalized = normalizeLabel(label);
+    if (normalized && !statusByLabel.has(normalized) && !paramsByLabel.has(normalized)) addParam(normalized, 0);
+  });
+  speedInfo.conditionFlags.forEach((label) => {
+    const normalized = normalizeLabel(label);
+    if (normalized && !statusByLabel.has(normalized) && !paramsByLabel.has(normalized)) addParam(normalized, 0);
   });
   /* 組込式のDTは「進むべき守備」を取得したときだけ{守備威力}を参照する。
      強化が無いキャラクターに定義のないラベルを抱えさせない。
@@ -2550,6 +2818,7 @@ window.LBT_gen = {
   openShareSheet,
   downloadShareSheet,
   resolveFormulas,
+  resolvePersonaSpeedDice,
   detectMTMods,
   computeMoraleLine,
   getActiveEnhancements,
