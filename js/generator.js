@@ -613,7 +613,15 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
         exprs.push(dynamic?"("+gate+"*"+variable+")":(amount===1?gate:gate+"*"+amount));
       } else exprs.push(gate);
     }
-    const expr=exprs.filter(Boolean).join("+");
+    let expr=exprs.filter(Boolean).join("+");
+    // 複合条件（例: 固有値が10以上かつ3ごと）では、段階補正にも閾値条件を掛ける。
+    if(expr && mode!=="threshold" && threshold && max){
+      const conditionValue=threshold[1]==="最大"||threshold[1]==="最大値"?max:Number(threshold[1]);
+      const conditionGate=threshold[2]
+        ? (max<conditionValue*2 ? "("+variable+"/"+conditionValue+")" : ownUniqueScaleGate(variable,conditionValue,max))
+        : (conditionValue===max ? "("+variable+"/"+conditionValue+")" : ownUniqueScaleEquality(variable,conditionValue,max));
+      if(conditionGate&&conditionGate!=="0")expr="("+expr+"*"+conditionGate+")";
+    }
     if(!expr)return;
     const scope={
       key:rank&&!explicit?rank.key:"",
@@ -640,9 +648,18 @@ function ownUniqueScaleCollect(state) {
   const buffs=(Array.isArray(state && state.uniqueBuffs)?state.uniqueBuffs:[])
     .filter((b)=>b && b.name && (b.place||"status")==="status" && b.noST!==true);
   const out=[];
-  const scan=(text,skill,die,implicit=false)=>ownUniqueScaleClauses(text).forEach((clause)=>buffs.forEach((buff)=>{
-    out.push(...ownUniqueScaleParse(buff,clause,skill,die,implicit));
-  }));
+  const scan=(text,skill,die,implicit=false)=>ownUniqueScaleClauses(text).forEach((clause)=>{
+    const compact=clause.replace(/\s/g,"");
+    const candidates=buffs.filter((buff)=>compact.includes(String(buff.name||"").replace(/\s/g,"")));
+    const longest=candidates.reduce((maxName,buff)=>Math.max(maxName,String(buff.name||"").replace(/\s/g,"").length),0);
+    candidates.forEach((buff)=>{
+      const name=String(buff.name||"").replace(/\s/g,"");
+      // 「指令の印」を参照する文から、接頭辞だけ一致する「指令」を重複適用しない。
+      if(name.length<longest && candidates.some((other)=>String(other.name||"").replace(/\s/g,"").length>name.length
+        && String(other.name||"").replace(/\s/g,"").includes(name)))return;
+      out.push(...ownUniqueScaleParse(buff,clause,skill,die,implicit));
+    });
+  });
   // 装備中人格の固有欄・パッシブ・戦術スキルだけを走査する。サポート／E.G.O／他人格は含めない。
   buffs.forEach((buff)=>scan(buff.desc,null,null,true));
   scan(state && state.pas && state.pas.always,null,null);
