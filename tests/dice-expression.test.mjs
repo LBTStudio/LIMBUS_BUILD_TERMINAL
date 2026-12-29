@@ -753,3 +753,15 @@ test("固有説明文でスキル名を指定した追加効果は、そのス�
   assert.equal(formulas.some((formula)=>formula.name==="DM_S3"),false,"別スキルには適用しない");
   assert.doesNotMatch(formulas.find((formula)=>formula.name==="DM").expr,/正午/,"全体ダメージ式にも混ぜない");
 });
+
+test("敵の印という名前の固有状態も、自分の値なら外部対象と誤認しない", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"敵の印",max:3,initial:0,desc:""}];
+  state.skills=[{rank:"スキル2",name:"敵の印を使う",type:"斬撃",effect:"自分の敵の印1ごとにスキル威力+1",dice:[{roll:"1d6",effect:""}]}];
+  const parsed=generator.collectOwnUniqueScales(state);
+  assert.ok(parsed.some((entry)=>entry.buff==="敵の印"&&entry.kind==="skill"));
+  const formula=generator.resolveFormulas(state).find((entry)=>entry.name==="MT_S2");
+  assert.ok(formula);
+  assert.match(formula.expr,/敵の印/);
+});
