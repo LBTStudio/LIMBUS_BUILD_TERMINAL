@@ -664,3 +664,38 @@ test("固有印スキル条件は、印の付いた特定スキル式だけへ�
   assert.equal(formulas.some((entry)=>entry.name==="MT_S2"),false);
   assert.doesNotMatch(formulas.find((entry)=>entry.name==="MT").expr,/指令/);
 });
+
+
+test("固有値に固定値を足した自己補正を、指定された派生スキルだけへ反映する", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"戦闘感覚",max:3,initial:0,desc:"S4-2、S0-2のダメージ量が数値+1だけ増加"}];
+  state.skills=[
+    {rank:"スキル4-2",name:"派生攻撃",type:"斬撃",effect:"",dice:[{roll:"1d6",effect:""}]},
+    {rank:"スキル4-1",name:"別派生",type:"斬撃",effect:"",dice:[{roll:"1d6",effect:""}]},
+    {rank:"スキル0-2",name:"基本派生",type:"斬撃",effect:"",dice:[{roll:"1d6",effect:""}]}
+  ];
+  const formulas=generator.resolveFormulas(state);
+  const first=formulas.find((f)=>f.name==="DM_S4_2");
+  const second=formulas.find((f)=>f.name==="DM_S0_2");
+  assert.ok(first);
+  assert.ok(second);
+  assert.ok(first.expr.includes("{戦闘感覚}+1"));
+  assert.ok(second.expr.includes("{戦闘感覚}+1"));
+  assert.equal(formulas.some((f)=>f.name==="DM_S4_1"),false);
+});
+
+test("属性別の自己固有ダメージ補正は同属性スキルにだけ適用する", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"憤怒加護",max:3,initial:0,desc:"数値だけ憤怒ダメージ量増加"}];
+  state.skills=[
+    {rank:"スキル1",name:"憤怒攻撃",type:"斬撃",sin:"憤怒",effect:"",dice:[{roll:"1d6",effect:""}]},
+    {rank:"スキル2",name:"色欲攻撃",type:"斬撃",sin:"色欲",effect:"",dice:[{roll:"1d6",effect:""}]}
+  ];
+  const formulas=generator.resolveFormulas(state);
+  const rage=formulas.find((f)=>f.name==="DM_S1");
+  assert.ok(rage);
+  assert.ok(rage.expr.includes("{憤怒加護}"));
+  assert.equal(formulas.some((f)=>f.name==="DM_S2"),false);
+});
