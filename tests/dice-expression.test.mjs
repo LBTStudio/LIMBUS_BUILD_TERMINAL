@@ -616,6 +616,7 @@ test("固有説明文の複数ランク表記S1S2は両スキルだけへ適用�
     const dm = formulas.find((formula) => formula.name === "DM_S"+rank);
     assert.ok(dm, "S"+rank+"にダメージ式を生成する");
     assert.match(dm.expr,/演技集中/);
+    assert.match(dm.expr,/演技集中\\/1/,"固有値の数値が1ごとの倍率として式に入る");
   }
   assert.ok(formulas.some((formula) => formula.name === "MT_S3" && formula.expr.includes("演技集中")));
   assert.ok(formulas.some((formula) => formula.name === "DM_S3" && formula.expr.includes("演技集中")));
