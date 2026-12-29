@@ -1676,28 +1676,24 @@ function buildShareSheetHTML(state) {
         </article>
       `).join("")}
     </details></section>` : "";
-  const _shareAuto = (window.LBT_getStateSelfManagedStatusEntries ? window.LBT_getStateSelfManagedStatusEntries(p) : [])
-    .map((entry) => entry.label)
-    .filter((kw) => !(p.uniqueBuffs || []).some((u) => (u.name || "") === kw) && !(p.customStatuses || []).some((c) => (c.label || "") === kw));
-  const uniqueHTML = ((p.uniqueBuffs || []).length || _shareAuto.length) ? `
-    <section class="sec"><h2>UNIQUE / \u56FA\u6709\u30D0\u30D5\u30FB\u30B9\u30C6\u30FC\u30BF\u30B9</h2>
-      <div class="panel">${p.uniqueBuffs.map((u) => `
+  /* 共有HTMLの固有一覧には、人格ビルドの固有欄へ明示登録されたものだけを載せる。
+     パッシブ／スキル本文から自動検出する汎用の自己管理ステータスは、CCFOLIAの
+     status/params 出力用であり、固有一覧へ混ぜない。 */
+  /* 共有HTMLの固有一覧には、人格ビルドの固有欄へ明示登録されたものだけを載せる。
+     パッシブ／スキル本文から自動検出する汎用の自己管理ステータスは、CCFOLIAの
+     status/params 出力用であり、固有一覧へ混ぜない。 */
+  const uniqueBuffs = Array.isArray(p.uniqueBuffs) ? p.uniqueBuffs : [];
+  const uniqueHTML = uniqueBuffs.length ? `
+    <section class="sec"><h2>UNIQUE / 固有バフ・ステータス</h2>
+      <div class="panel">${uniqueBuffs.map((u) => `
         <div class="share-unique">
           <div class="u-head">
             <b>${esc(u.name)}</b>
-            <span class="u-type u-${esc(u.type || "\u56FA\u6709\u30D0\u30D5")}">${esc(u.type || "\u56FA\u6709\u30D0\u30D5")}</span>
-            <span class="u-val">\u521D\u671F ${esc(u.initial ?? 0)}</span>
-            ${u.max !== void 0 && u.max !== "" ? `<span class="u-val">\u6700\u5927 ${esc(u.max)}</span>` : ""}
+            <span class="u-type u-${esc(u.type || "固有バフ")}">${esc(u.type || "固有バフ")}</span>
+            <span class="u-val">初期 ${esc(u.initial ?? 0)}</span>
+            ${u.max !== void 0 && u.max !== "" ? `<span class="u-val">最大 ${esc(u.max)}</span>` : ""}
           </div>
           ${u.desc ? `<div class="eff">${nl(u.desc)}</div>` : ""}
-        </div>`).join("")}
-        ${_shareAuto.map((kw) => `
-        <div class="share-unique">
-          <div class="u-head">
-            <b>${esc(kw)}</b>
-            <span class="u-type">\u81EA\u52D5\u691C\u51FA</span>
-          </div>
-          <div class="eff">\u4EBA\u683C\u306E\u52B9\u679C\u30C6\u30AD\u30B9\u30C8\u304B\u3089\u691C\u51FA\u3055\u308C\u305F\u81EA\u5DF1\u7BA1\u7406\u30B9\u30C6\u30FC\u30BF\u30B9\u3002JSON\u51FA\u529B\u306E\u30B9\u30C6\u30FC\u30BF\u30B9\u306B\u3082\u542B\u307E\u308C\u307E\u3059\u3002</div>
         </div>`).join("")}
       </div>
     </section>` : "";
