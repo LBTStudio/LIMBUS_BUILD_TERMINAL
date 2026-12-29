@@ -585,3 +585,40 @@ test("固有欄の段階表記1以上・指定値を、それぞれ閾値条件�
   assert.ok(dm.expr.includes("{作品名：ティビア}+5"));
   assert.ok(dm.expr.includes("*2"));
 });
+
+test("固有説明文のS1・S2指定と句点後の補正を各スキル式へ継承する", () => {
+  const generator = loadGenerator();
+  const state = createState();
+  state.uniqueBuffs = [{ name:"狙撃姿勢", max:1, initial:0, desc:"S1：スキル威力+1。ダメージ量+2\nS2：スキル威力+1。ダメージ量+4" }];
+  state.skills = [1,2,3].map((rank) => ({ rank:"スキル"+rank, name:"狙撃"+rank, type:"貫通", effect:"", dice:[{roll:"1d6",effect:""}] }));
+  const formulas = generator.resolveFormulas(state);
+  for (const rank of [1,2]) {
+    const mt = formulas.find((formula) => formula.name === "MT_S"+rank);
+    const dm = formulas.find((formula) => formula.name === "DM_S"+rank);
+    assert.ok(mt, "S"+rank+"のスキル威力式を生成する");
+    assert.ok(dm, "S"+rank+"の句点後ダメージ式を生成する");
+    assert.match(mt.expr,/狙撃姿勢/);
+    assert.match(dm.expr,/狙撃姿勢/);
+    assert.match(dm.expr,rank===1?/\\*2/:/\\*4/);
+  }
+  assert.equal(formulas.some((formula) => formula.name === "MT_S3" || formula.name === "DM_S3"), false, "指定されていないS3へ固有補正を広げない");
+  assert.doesNotMatch(formulas.find((formula) => formula.name === "MT").expr,/狙撃姿勢/,"スキル限定の固有効果を共通マッチ式へ混ぜない");
+  assert.doesNotMatch(formulas.find((formula) => formula.name === "DM").expr,/狙撃姿勢/,"スキル限定の固有効果を共通ダメージ式へ混ぜない");
+});
+
+test("固有説明文の複数ランク表記S1S2は両スキルだけへ適用する", () => {
+  const generator = loadGenerator();
+  const state = createState();
+  state.uniqueBuffs = [{ name:"演技集中", max:3, initial:0, desc:"S1S2のダメージ量が数値1ごとに1増加\nS3のスキル威力+1。数値1ごとにダメージ量+1（最大3）" }];
+  state.skills = [1,2,3,4].map((rank) => ({ rank:"スキル"+rank, name:"演技"+rank, type:"斬撃", effect:"", dice:[{roll:"1d6",effect:""}] }));
+  const formulas = generator.resolveFormulas(state);
+  for (const rank of [1,2]) {
+    const dm = formulas.find((formula) => formula.name === "DM_S"+rank);
+    assert.ok(dm, "S"+rank+"にダメージ式を生成する");
+    assert.match(dm.expr,/演技集中/);
+  }
+  assert.ok(formulas.some((formula) => formula.name === "MT_S3" && formula.expr.includes("演技集中")));
+  assert.ok(formulas.some((formula) => formula.name === "DM_S3" && formula.expr.includes("演技集中")));
+  assert.equal(formulas.some((formula) => formula.name === "DM_S4"), false, "指定されていないS4には適用しない");
+  assert.doesNotMatch(formulas.find((formula) => formula.name === "DM").expr,/演技集中/,"複数ランク指定を共通式に漏らさない");
+});
