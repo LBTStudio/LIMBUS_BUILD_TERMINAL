@@ -556,24 +556,26 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
     // 外部対象条件より後ろにある補正は自己完結できないため計算しない。
     const before=text.slice(0,m.index);
     if(externalRe.test(before))return;
+    const previousTarget=index>0?targets[index-1]:null;
+    const effectPrefix=text.slice(previousTarget?previousTarget.index+previousTarget[0].length:0,m.index);
     const nextTarget=index+1<targets.length?targets[index+1].index:text.length;
     const targetText=text.slice(m.index,nextTarget);
     const segment=targetText.slice(m[0].length);
-    const step=before.match(new RegExp("(?:消費した)?"+subject+"(?:の数値|の数)?(\\d+)(?:ごとに|ごと|につき)","u"));
+    const step=effectPrefix.match(new RegExp("(?:消費した)?"+subject+"(?:の数値|の数)?(\\d+)(?:ごとに|ごと|につき)","u"));
     const stepAfter=segment.match(/(?:数値|数)(\\d+)(?:ごとに|ごと|につき)(?:\\d+)?増加/u);
-    const div=before.match(new RegExp(subject+"(?:の数値)?[/÷](\\d+)だけ","u"));
-    const decrement=before.match(new RegExp(subject+"-(\\d+)だけ","u"));
-    const threshold=before.match(new RegExp(subject+"(?:の数値)?が(最大値|最大|\\d+)(以上)?(?:なら|の時|のとき|であれば)","u"))
-      || (implicit && /(?:数値)?(?:が)?最大値(?:の場合|なら|の時|のとき)/u.test(before) ? ["", "最大値", ""] : null);
-    const tableThreshold=implicit?before.match(/(?:^|[・-])(\\d+)(以上)?[：:]/u):null;
-    const presence=before.match(new RegExp("(?:このスキルが"+escaped+"(?:の印|の)?スキルなら|"+escaped+"(?:(?:を持つ|を保有する)?状態)?(?:があるなら|なら|の時|のとき|であれば))","u"));
+    const div=effectPrefix.match(new RegExp(subject+"(?:の数値)?[/÷](\\d+)だけ","u"));
+    const decrement=effectPrefix.match(new RegExp(subject+"-(\\d+)だけ","u"));
+    const threshold=effectPrefix.match(new RegExp(subject+"(?:の数値)?が(最大値|最大|\\d+)(以上)?(?:なら|の時|のとき|であれば)","u"))
+      || (implicit && /(?:数値)?(?:が)?最大値(?:の場合|なら|の時|のとき)/u.test(effectPrefix) ? ["", "最大値", ""] : null);
+    const tableThreshold=implicit?effectPrefix.match(/(?:^|[・-])(\\d+)(以上)?[：:]/u):null;
+    const presence=effectPrefix.match(new RegExp("(?:このスキルが"+escaped+"(?:の印|の)?スキルなら|"+escaped+"(?:(?:を持つ|を保有する)?状態)?(?:があるなら|なら|の時|のとき|であれば))","u"));
     const dynamicAfterMatch=segment.match(new RegExp("(?:"+escaped+"|数値|数)([+-]\\d+)?だけ(?:増加)?","u"));
     const dynamicAfter=!!dynamicAfterMatch;
-    const dynamicBeforeMatch=before.match(new RegExp(subject+"([+-]\\d+)だけ","u"));
-    const linear=new RegExp(subject+"(?:の数|の数値)?だけ","u").test(before) || dynamicAfter || !!dynamicBeforeMatch;
+    const dynamicBeforeMatch=effectPrefix.match(new RegExp(subject+"([+-]\\d+)だけ","u"));
+    const linear=new RegExp(subject+"(?:の数|の数値)?だけ","u").test(effectPrefix) || dynamicAfter || !!dynamicBeforeMatch;
     const implicitStatic=implicit && !step && !div && !decrement && !threshold && !tableThreshold && !presence && !linear
       && /(?:マッチ威力|スキル威力|ダイス威力|スキルd値|d値|スキルd数|d数|ダメージ量|与ダメージ量)(?:[+-]\\d+|\\d+増加|増加\\d+)/u.test(targetText);
-    if(!before.includes(compact) && !(implicit && (/(?:数値|数だけ|数ごと|数につき)/u.test(before) || tableThreshold || implicitStatic)))return;
+    if(!before.includes(compact) && !(implicit && (/(?:数値|数だけ|数ごと|数につき)/u.test(effectPrefix) || tableThreshold || implicitStatic)))return;
     // 「過熱燃料状態なら消費した燃料Nごと」のように、別資源の消費量を参照する文は自己固有だけでは計算できない。
     if(before.includes("消費した")&&!step&&!new RegExp(escaped+"(?:の数|の数値)?だけ","u").test(before))return;
     let mode="";
