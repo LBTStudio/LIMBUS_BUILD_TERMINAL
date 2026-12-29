@@ -699,3 +699,21 @@ test("属性別の自己固有ダメージ補正は同属性スキルにだけ�
   assert.ok(rage.expr.includes("{憤怒加護}"));
   assert.equal(formulas.some((f)=>f.name==="DM_S2"),false);
 });
+
+
+test("一つのダイスだけに固有d値補正があっても、他ダイスの既存d値自動検出を維持する", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"デリバリーキャリア",max:99,initial:0,desc:""}];
+  state.skills=[{
+    rank:"スキル4",name:"複合d値検証",type:"斬撃",
+    effect:"このスキルのd値+1",
+    dice:[
+      {roll:"1d6",effect:""},
+      {roll:"1d6",effect:"自分のデリバリーキャリア10ごとにスキルd値+1"}
+    ]
+  }];
+  const palette=generator.buildPalette(state);
+  assert.match(palette,/S4d値/,"d2限定固有補正があってもスキル共通の既存d値変数を残す");
+  assert.match(palette,/DPLUS_S4_D2/,"固有d値補正は2個目のダイスにだけ足す");
+});
