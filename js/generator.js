@@ -651,20 +651,21 @@ function ownUniqueScaleCollect(state) {
   const buffs=(Array.isArray(state && state.uniqueBuffs)?state.uniqueBuffs:[])
     .filter((b)=>b && b.name && (b.place||"status")==="status" && b.noST!==true);
   const out=[];
-  const scan=(text,skill,die,implicit=false)=>ownUniqueScaleClauses(text).forEach((clause)=>{
+  const scan=(text,skill,die,implicit=false,implicitOwner=null)=>ownUniqueScaleClauses(text).forEach((clause)=>{
     const compact=clause.replace(/\s/g,"");
-    const candidates=buffs.filter((buff)=>compact.includes(String(buff.name||"").replace(/\s/g,"")));
+    // 固有欄の「数値」は、その説明文の所有者自身の値を指す。
+    const candidates=implicitOwner?[implicitOwner]:buffs.filter((buff)=>compact.includes(String(buff.name||"").replace(/\s/g,"")));
     const longest=candidates.reduce((maxName,buff)=>Math.max(maxName,String(buff.name||"").replace(/\s/g,"").length),0);
     candidates.forEach((buff)=>{
       const name=String(buff.name||"").replace(/\s/g,"");
       // 「指令の印」を参照する文から、接頭辞だけ一致する「指令」を重複適用しない。
-      if(name.length<longest && candidates.some((other)=>String(other.name||"").replace(/\s/g,"").length>name.length
+      if(!implicitOwner&&name.length<longest && candidates.some((other)=>String(other.name||"").replace(/\s/g,"").length>name.length
         && String(other.name||"").replace(/\s/g,"").includes(name)))return;
       out.push(...ownUniqueScaleParse(buff,clause,skill,die,implicit));
     });
   });
   // 装備中人格の固有欄・パッシブ・戦術スキルだけを走査する。サポート／E.G.O／他人格は含めない。
-  buffs.forEach((buff)=>scan(buff.desc,null,null,true));
+  buffs.forEach((buff)=>scan(buff.desc,null,null,true,buff));
   scan(state && state.pas && state.pas.always,null,null);
   scan(state && state.pas && state.pas.effect,null,null);
   personaExtraPassives(state||{}).forEach((passive)=>{
