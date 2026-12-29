@@ -539,33 +539,41 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
   const text=String(clause || "").replace(/\s/g,"");
   if(!compact || (!text.includes(compact) && !(implicit && /(?:数値|数だけ|数ごと|数につき)/u.test(text)))) return [];
   if(sourceSkill && !ownUniqueScaleRank(sourceSkill)) return [];
-  // 外部の対象・敵・味方や被ダメージ条件は、自分の式だけでは計算できないため除外する。
-  if(/(?:対象(?:の|に|が|へ|から|を)|敵(?:の|に|が|へ|から|全体|討伐)|味方(?:の|に|が|へ|全体)|相手(?:の|に|が|へ|から)|被ダメージ|受ける|次のR|攻撃後|R終了時|HPダメージ|固定ダメージ|SAN|クリティカル|％|%)/u.test(text)) return [];
   const escaped=compact.replace(/[.*+?^$()|[\]\\]/g,"\\$&");
   const subject="(?:"+escaped+"|数値|数)";
   const step=text.match(new RegExp(subject+"(?:の数値|の数)?(\\d+)(?:ごとに|ごと|につき)","u"));
   const div=text.match(new RegExp(subject+"(?:の数値)?[/÷](\\d+)だけ","u"));
   const threshold=text.match(new RegExp(subject+"(?:の数値)?が(最大値|最大|\\d+)(以上)?(?:なら|の時|のとき|であれば)","u"));
-  const presence=text.match(new RegExp(escaped+"があるなら","u"));
+  const presence=text.match(new RegExp(escaped+"(?:状態)?(?:がある(?:なら|場合)?|が存在する(?:なら|場合)?|を持っている(?:なら|場合)?|を持つ(?:なら|場合)?|を得ている(?:なら|場合)?|状態(?:なら|の場合|の時|のとき)|なら|の場合|の時|のとき|であれば)","u"));
+  const offset=text.match(new RegExp(subject+"([+-])(\\d+)だけ","u"));
   const linear=new RegExp(subject+"(?:の数|の数値)?だけ","u").test(text);
-  const capMatch=text.match(/[（(](?:最大|上限)(\d+)[）)]/u);
+  const capMatch=text.match(/[（(](?:最大|上限)(\\d+)[）)]/u);
   const rawMax=Number(buff.max), max=Number.isFinite(rawMax)&&rawMax>0?Math.floor(rawMax):0;
   const cap=capMatch?Number(capMatch[1]):null;
   let mode="";
-  if(step) mode="step"; else if(div) mode="div"; else if(threshold||presence) mode="threshold"; else if(linear) mode="linear";
+  if(step) mode="step";
+  else if(div) mode="div";
+  else if(threshold||presence) mode="threshold";
+  else if(offset) mode="offset";
+  else if(linear) mode="linear";
   if(!mode || (mode==="threshold" && !max) || (cap!=null && !max)) return [];
-  const variable="{"+name+"}";
-  const targets=Array.from(text.matchAll(/(マッチ威力|スキル威力|ダイス威力|スキルd値|d値|スキルd数|d数|ダメージ量|与ダメージ量)/gu));
+  const targets=Array.from(text.matchAll(/(マッチ威力|スキル威力|ダイス威力|スキルd値|d値|スキルd数|d数|与ダメージ量|ダメージ量)/gu));
   if(!targets.length) return [];
   const rank=ownUniqueScaleRank(sourceSkill);
-  const rankTokens=Array.from(text.matchAll(/S(\d+)(?:-(\d+))?/gu));
+  const rankTokens=Array.from(text.matchAll(/S(\\d+)(?:-(\\d+))?/gu));
   const explicit=rankTokens.length ? {slot:Number(rankTokens[0][1]),sub:rankTokens[0][2]==null?null:Number(rankTokens[0][2])} : null;
   const output=[];
-  targets.forEach((m,i)=>{
-    const segment=text.slice(m.index,i+1<targets.length?targets[i+1].index:text.length);
-    const sign=segment.match(/([+-])(\d+)/u);
-    const inc=segment.match(/(?:増加|減少)(\d+)/u);
-    const numBeforeInc=segment.match(/(?:威力|d値|d数|ダメージ量)(?:が)?(\d+)(?:増加|減少)/u);
+  const externalPrefix=/(?:対象(?:の|に|が|へ|から|を)|敵(?:の|に|が|へ|から|全体|討伐)|味方(?:の|に|が|へ|全体)|相手(?:の|に|が|へ|から)|被ダメージ|受ける|次のR|攻撃後|R終了時|HPダメージ|固定ダメージ|SAN|クリティカル|％|%)/u;
+  targets.forEach((m,index)=>{
+    const prefix=text.slice(0,m.index);
+    // 外部対象の状態や次ラウンド・被ダメージ条件は自己完結できないため除外。
+    if(externalPrefix.test(prefix)) return;
+    // 破裂・振動など、通常のダメージ量式に加算できない別種ダメージは混同しない。
+    if(/(?:破裂爆発|振動爆発|爆発|HP|固定)ダメージ(?:量)?$/u.test(prefix)) return;
+    const segment=text.slice(m.index,index+1<targets.length?targets[index+1].index:text.length);
+    const sign=segment.match(/([+-])(\\d+)/u);
+    const inc=segment.match(/(?:増加|減少)(\\d+)/u);
+    const numBeforeInc=segment.match(/(?:威力|d値|d数|ダメージ量)(?:が)?(\\d+)(?:増加|減少)/u);
     const amount=sign?Number(sign[2])*(sign[1]==="-"?-1:1):inc?Number(inc[1])*(/減少/u.test(segment)?-1:1):numBeforeInc?Number(numBeforeInc[1])*(/減少/u.test(segment)?-1:1):1;
     let expr="";
     if(mode==="step") {
@@ -575,6 +583,10 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
     if(mode==="div") {
       if(cap!=null) expr=ownUniqueScaleStep(variable,Number(div[1]),amount,cap,max);
       else expr=amount===1?"("+variable+"/"+Number(div[1])+")":"(("+variable+"/"+Number(div[1])+")*"+amount+")";
+    }
+    if(mode==="offset") {
+      const base=offset[1]==="-"?"("+variable+"-"+Number(offset[2])+")":"("+variable+"+"+Number(offset[2])+")";
+      expr=amount===1?base:"("+base+"*"+amount+")";
     }
     if(mode==="linear") expr=cap!=null?ownUniqueScaleStep(variable,1,amount,cap,max):"("+variable+"*"+amount+")";
     if(mode==="threshold") {
