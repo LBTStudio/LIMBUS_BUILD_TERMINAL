@@ -149,13 +149,13 @@ test("固有バフ名を分子にしたスケーリング記述はそのバフ�
   assert.match(dm.expr, /\(\{指令の加護\}\/3\)/);
 });
 
-test("上限が閾値の2倍以上ある固有バフは、商が過大になるため閾値条件を式へ変換しない", () => {
+test("上限が閾値の2倍以上ある固有バフも、比較条件を過大計上せず式へ変換する", () => {
   const generator = loadGenerator();
   const state = createState();
   state.uniqueBuffs = [{ name: "呼吸加護", max: 20, desc: "数値が3以上ならマッチ威力+1" }];
 
   const mt = generator.resolveFormulas(state).find((formula) => formula.name === "MT");
-  assert.doesNotMatch(mt.expr, /呼吸加護/);
+  assert.match(mt.expr, /\(\(\{呼吸加護\}\+18\)\/21\)/);
 });
 
 
