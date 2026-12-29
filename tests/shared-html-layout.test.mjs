@@ -15,6 +15,56 @@ function sampleShareHtml() {
   return String(runtime.gen.buildShareSheetHTML(state));
 }
 
+test("共有HTMLの固有一覧には明示登録された固有だけを表示し、自動検出ステータスを混ぜない", () => {
+  const persona = runtime.db.normal_personas[0];
+  const state = equipPersona(runtime, "n", persona);
+  state.skills = [{
+    rank: "S1",
+    name: "自己管理ステータス検証",
+    effect: "使用時：自分の煙4を得る",
+    dice: []
+  }];
+  state.uniqueBuffs = [{
+    id: "share-explicit-unique",
+    name: "固有登録見本",
+    type: "固有バフ",
+    initial: 0,
+    max: 3,
+    desc: "固有として明示登録した効果。",
+    place: "status"
+  }];
+
+  const managed = runtime.context.window.LBT_getStateSelfManagedStatusEntries(state).map((entry) => entry.label);
+  assert.ok(managed.includes("煙"), "煙は汎用の自己管理ステータスとして検出される");
+
+  const html = String(runtime.gen.buildShareSheetHTML(state));
+  const uniqueSection = html.match(/<section class="sec"><h2>UNIQUE[\\s\\S]*?<\\/section>/)?.[0] || "";
+  assert.ok(uniqueSection, "固有一覧セクションが存在する");
+  assert.match(uniqueSection, /固有登録見本/);
+  assert.doesNotMatch(uniqueSection, /<b>煙<\\/b>/);
+  assert.doesNotMatch(uniqueSection, /自動検出/);
+  assert.equal((uniqueSection.match(/class="share-unique"/g) || []).length, 1);
+});
+
+test("固有登録がない共有HTMLでは、汎用の自己管理ステータスだけで固有一覧を生成しない", () => {
+  const persona = runtime.db.normal_personas[0];
+  const state = equipPersona(runtime, "n", persona);
+  state.skills = [{
+    rank: "S1",
+    name: "自己管理ステータス検証",
+    effect: "使用時：自分の煙4を得る",
+    dice: []
+  }];
+  state.uniqueBuffs = [];
+
+  const managed = runtime.context.window.LBT_getStateSelfManagedStatusEntries(state).map((entry) => entry.label);
+  assert.ok(managed.includes("煙"), "汎用ステータス検出自体は維持する");
+
+  const html = String(runtime.gen.buildShareSheetHTML(state));
+  assert.doesNotMatch(html, /UNIQUE \\/);
+  assert.doesNotMatch(html, /class="share-unique"/);
+});
+
 test("共有HTMLの本文とダイス効果は読みやすい文字サイズ・行間を持つ", () => {
   const html = sampleShareHtml();
   assert.match(html, /\.eff\{font-size:13\.5px;color:var\(--tx2\);line-height:1\.8;margin-top:6px\}/);
