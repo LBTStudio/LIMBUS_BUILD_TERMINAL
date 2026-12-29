@@ -562,7 +562,7 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
     const div=before.match(new RegExp(subject+"(?:の数値)?[/÷](\\d+)だけ","u"));
     const decrement=before.match(new RegExp(escaped+"-(\\d+)だけ","u"));
     const threshold=before.match(new RegExp(subject+"(?:の数値)?が(最大値|最大|\\d+)(以上)?(?:なら|の時|のとき|であれば)","u"));
-    const presence=before.match(new RegExp("(?:このスキルが)?"+escaped+"(?:状態)?(?:があるなら|なら|の時|のとき|であれば)|このスキルが"+escaped+"(?:の)?スキルなら","u"));
+    const presence=before.match(new RegExp("(?:このスキルが"+escaped+"(?:の)?スキルなら|"+escaped+"(?:(?:を持つ|を保有する)?状態)?(?:があるなら|なら|の時|のとき|であれば))","u"));
     const linear=new RegExp(subject+"(?:の数|の数値)?だけ","u").test(before) ||
       new RegExp(escaped+"だけ(?:増加)?","u").test(segment);
     const dynamicAfter=new RegExp(escaped+"だけ(?:増加)?","u").test(segment);
