@@ -188,14 +188,14 @@ test("精神の「d値が2なら代わりにd数」条件は、変更後のd値�
   });
   const result = generator.resolvePersonaSpeedDice(state);
   assert.match(result.expression, /\{変更状態\}/);
-  assert.match(result.expression, /\{士気低下中\}/);
+  assert.match(result.expression, /\{SAN\}/);
   assert.match(result.expression, /1\/\(/);
 });
 
 test("ランダム分岐のうち一つにだけ書かれた速度補正は、枝を特定できないため自動適用しない", () => {
   const { window } = loadGenerator();
   const generator = window.LBT_gen;
-  const persona = db.normal_personas.find((entry) => entry.name === "デッドラビッツ ボス");
+  const persona = [...db.normal_personas, ...db.tokui_personas].find((entry) => entry.name === "デッドラビッツ ボス");
   assert.ok(persona);
   const result = generator.resolvePersonaSpeedDice(createState(persona));
   assert.equal(result.active, false);
