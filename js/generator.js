@@ -681,7 +681,7 @@ function speedMoraleConditionGate(state) {
   const threshold = Math.max(0, Math.min(max, Math.floor(rawLine)));
   /* SAN・最大SAN・士気低下ラインは整数。BCDICEの整数除算を使い、
      SAN<=ラインなら1、ラインより高ければ0になる範囲内の式へ変換する。 */
-  return "((" + max + "+" + threshold + "+1-{SAN})/(" + (max + 1) + "))";
+  return "(1-(({SAN}+" + max + "-" + threshold + ")/(" + (max + 1) + ")))";
 }
 function resolvePersonaSpeedDice(state) {
   const p = state || {};
