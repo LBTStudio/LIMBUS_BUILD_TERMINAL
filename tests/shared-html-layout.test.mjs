@@ -48,7 +48,8 @@ test("共有HTMLの固有一覧には明示登録された固有だけを表示�
 });
 
 test("固有登録がない共有HTMLでは、汎用の自己管理ステータスだけで固有一覧を生成しない", () => {
-  const persona = runtime.db.normal_personas[0];
+  const persona = runtime.db.normal_personas.find((entry) => entry.name === "歯車の教団信者");
+  assert.ok(persona, "速度補正の蓄積で煙を参照する人格が存在する");
   const state = equipPersona(runtime, "n", persona);
   state.skills = [{
     rank: "S1",
