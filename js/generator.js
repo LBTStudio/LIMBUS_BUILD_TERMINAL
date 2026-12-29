@@ -788,11 +788,16 @@ function resolvePersonaSpeedDice(state) {
 
     (Array.isArray(p.uniqueBuffs) ? p.uniqueBuffs : []).forEach((buff) => {
       if (!buff || isForeignTargetBuff(buff) || (buff.place || "status") === "none") return;
+      const description = String(buff.desc || "");
       /* 敵へ付与するデバフの「速度補正値」を自分の速度へ誤適用しない。
          自身の速度変化を示す文言（自分／自身）が無いデバフは対象側効果として扱う。 */
-      if (buff.type === "デバフ" && !/(?:自分|自身)/u.test(String(buff.desc || ""))) return;
+      if (buff.type === "デバフ" && !/(?:自分|自身)/u.test(description)) return;
+      /* ランダムな分岐の説明内に速度補正が含まれる場合、保有数だけでは
+         どの枝が選ばれたか特定できないため式へ取り込まない。 */
+      if (/(?:中からランダム|ランダムに効果を適用|ランダムな効果)/u.test(description)
+        && /\[[^\]]+\]/u.test(description)) return;
       const gate = speedPresentGate(buff.name);
-      addBlock(buff.desc || "", gate, buff.name);
+      addBlock(description, gate, buff.name);
     });
   }
 
