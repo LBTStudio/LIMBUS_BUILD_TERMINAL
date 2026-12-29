@@ -535,3 +535,21 @@ test("外部対象の条件の後ろにある自己固有名があっても攻�
   const formulas = generator.resolveFormulas(state);
   assert.equal(formulas.some((entry)=>entry.name==="DM_S4"),false);
 });
+
+
+test("固有欄の「数値」は、その説明文の所有者自身の値として自動計算する", () => {
+  const generator = loadGenerator();
+  const state = createState();
+  state.uniqueBuffs = [{
+    name:"指令の加護",max:9,initial:0,
+    desc:"数値/3だけダメージ量増加。数値が9ならマッチ威力+1"
+  }];
+  const parsed=generator.collectOwnUniqueScales(state);
+  assert.ok(parsed.some((entry)=>entry.buff==="指令の加護"&&entry.kind==="damage"));
+  assert.ok(parsed.some((entry)=>entry.buff==="指令の加護"&&entry.kind==="match"));
+  const formulas=generator.resolveFormulas(state);
+  const damage=formulas.find((f)=>f.name==="DM");
+  const match=formulas.find((f)=>f.name==="MT");
+  assert.equal((damage.expr.match(/\{指令の加護\}\/3/g)||[]).length,1,"既存共通解析と重複して加算しない");
+  assert.match(match.expr,/\{指令の加護\}/);
+});
