@@ -622,3 +622,17 @@ test("固有説明文の複数ランク表記S1S2は両スキルだけへ適用�
   assert.equal(formulas.some((formula) => formula.name === "DM_S4"), false, "指定されていないS4には適用しない");
   assert.doesNotMatch(formulas.find((formula) => formula.name === "DM").expr,/演技集中/,"複数ランク指定を共通式に漏らさない");
 });
+
+
+test("対象との速度・状態比較を含む式は自己固有値計算に使わない", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"探求した知識",max:4,initial:0,desc:""}];
+  state.skills=[{
+    rank:"スキル4",name:"対象比較",type:"斬撃",
+    effect:"自分の探求した知識が対象より高ければスキル威力+2",
+    dice:[{roll:"1d6",effect:""}]
+  }];
+  assert.equal(generator.collectOwnUniqueScales(state).length,0);
+  assert.equal(generator.resolveFormulas(state).some((f)=>f.name==="MT_S4"),false);
+});
