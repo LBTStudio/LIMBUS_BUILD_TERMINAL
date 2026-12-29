@@ -191,6 +191,16 @@ test("精神の「d値が2なら代わりにd数」条件は、変更後のd値�
   assert.match(result.expression, /1\/\(/);
 });
 
+test("ランダム分岐のうち一つにだけ書かれた速度補正は、枝を特定できないため自動適用しない", () => {
+  const { window } = loadGenerator();
+  const generator = window.LBT_gen;
+  const persona = db.normal_personas.find((entry) => entry.name === "デッドラビッツ ボス");
+  assert.ok(persona);
+  const result = generator.resolvePersonaSpeedDice(createState(persona));
+  assert.equal(result.active, false);
+  assert.equal(result.expression, persona.speed);
+});
+
 test("サポートパッシブ・E.G.O・未選択人格の効果を速度ダイスへ混入させない", () => {
   const { window } = loadGenerator();
   const generator = window.LBT_gen;
