@@ -510,7 +510,7 @@ function ownUniqueScaleRank(skill) {
 }
 function ownUniqueScaleClauses(text) {
   return String(text || "").replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0)-0xFEE0))
-    .replace(/[＋]/g,"+").replace(/[－−―ー]/g,"-").split(/[。\n；;]/u).map((v)=>v.trim()).filter(Boolean);
+    .replace(/[＋]/g,"+").replace(/[－−―]/g,"-").split(/[。\n；;]/u).map((v)=>v.trim()).filter(Boolean);
 }
 function ownUniqueScaleGate(variable, threshold, max) {
   const n=Math.floor(Number(threshold));
@@ -621,23 +621,6 @@ function ownUniqueScaleCollect(state) {
     (Array.isArray(skill && skill.dice)?skill.dice:[]).forEach((die,index)=>scan(die && die.effect,skill,index+1));
   });
   return out.filter((v,i,a)=>a.findIndex((x)=>x.buff===v.buff&&x.kind===v.kind&&x.expr===v.expr&&JSON.stringify(x.scope)===JSON.stringify(v.scope))===i);
-}
-function inspectOwnUniqueScaleInputs(state) {
-  const rawBuffs = Array.isArray(state && state.uniqueBuffs) ? state.uniqueBuffs : null;
-  const skills = Array.isArray(state && state.skills) ? state.skills : null;
-  const eligible = (rawBuffs || []).filter((buff) => buff && buff.name && (buff.place || "status") === "status" && buff.noST !== true);
-  const sources = [];
-  if (state && state.pas) sources.push({ source:"passive", text:state.pas.effect || "" });
-  (skills || []).forEach((skill, index) => {
-    sources.push({ source:"skill:"+index, rank:skill && skill.rank, text:skill && skill.effect || "" });
-    (Array.isArray(skill && skill.dice) ? skill.dice : []).forEach((die, dieIndex) => sources.push({ source:"die:"+index+":"+dieIndex, text:die && die.effect || "" }));
-  });
-  const clauses = sources.map((entry) => ({ ...entry, clauses:ownUniqueScaleClauses(entry.text) }));
-  const probes = clauses.flatMap((entry) => entry.clauses.flatMap((clause) => eligible.map((buff) => ({
-    source:entry.source, buff:buff.name, clause, contains:clause.replace(/\s/g,"").includes(String(buff.name).replace(/\s/g,"")),
-    parsed:ownUniqueScaleParse(buff,clause,entry.rank ? {rank:entry.rank} : null,entry.source.startsWith("die:") ? Number(entry.source.split(":")[2])+1 : null,false)
-  }))));
-  return { rawArray:Array.isArray(state && state.uniqueBuffs), skillArray:Array.isArray(state && state.skills), buffs:rawBuffs && rawBuffs.map((buff)=>({name:buff && buff.name,place:buff && buff.place,noST:buff && buff.noST})), eligible:eligible.map((buff)=>buff.name), clauses, probes };
 }
 
 function ownUniqueScaleResolve(state, base) {
@@ -2780,7 +2763,6 @@ window.LBT_gen = {
   downloadShareSheet,
   resolveFormulas,
   collectOwnUniqueScales: ownUniqueScaleCollect,
-  inspectOwnUniqueScaleInputs,
   detectMTMods,
   computeMoraleLine,
   getActiveEnhancements,
