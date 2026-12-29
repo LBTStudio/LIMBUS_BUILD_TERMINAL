@@ -405,3 +405,20 @@ test("装備中人格のパッシブが参照する自己固有値は共通式�
   const safe = generator.resolveFormulas(state);
   assert.match(safe.find((formula) => formula.name === "DM").expr, /巳腕/);
 });
+
+
+test("敵という文字を含む固有名称でも、自分の固有として参照していれば適用する", () => {
+  const generator = loadGenerator();
+  const state = createState();
+  state.uniqueBuffs = [{ name:"敵陣走破", max:5, initial:0, desc:"" }];
+  state.skills = [{
+    rank:"スキル3", name:"月刀撃", type:"斬撃",
+    effect:"自分の敵陣走破の数だけダメージ量+1（最大5）",
+    dice:[{ roll:"1d6", effect:"" }]
+  }];
+
+  const formulas = generator.resolveFormulas(state);
+  const scopedDamage = formulas.find((formula) => formula.name === "DM_S3");
+  assert.ok(scopedDamage, "自分の敵陣走破を参照したスキルには専用式ができる");
+  assert.match(scopedDamage.expr, /敵陣走破/);
+});
