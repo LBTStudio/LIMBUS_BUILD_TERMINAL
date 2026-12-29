@@ -567,6 +567,8 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
       new RegExp(escaped+"だけ(?:増加)?","u").test(segment);
     const dynamicAfter=new RegExp(escaped+"だけ(?:増加)?","u").test(segment);
     if(!before.includes(compact) && !(implicit && /(?:数値|数だけ|数ごと|数につき)/u.test(before)))return;
+    // 「過熱燃料状態なら消費した燃料Nごと」のように、別資源の消費量を参照する文は自己固有だけでは計算できない。
+    if(before.includes("消費した")&&!step&&!new RegExp(escaped+"(?:の数|の数値)?だけ","u").test(before))return;
     let mode="";
     if(decrement)mode="decrement";
     else if(step)mode="step";
