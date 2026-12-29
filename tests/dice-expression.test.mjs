@@ -349,9 +349,9 @@ test("自分の固有値を参照するスキル効果は、そのスキル専�
     "参照していない別スキルへ補正を広げない");
 
   const palette = generator.buildPalette(state);
-  assert.match(palette, /\\{MT_S1\\} スキル1：マッチ/);
-  assert.match(palette, /\\{DM_S1\\} スキル1：ダメージ/);
-  assert.match(palette, /\\{MT\\} スキル2：マッチ/);
+  assert.match(palette, /\{MT_S1\} 1：マッチ/);
+  assert.match(palette, /\{DM_S1\} 1：ダメージ/);
+  assert.match(palette, /\{MT\} 2：マッチ/);
 });
 
 test("固有値を参照するダイス本文のd値補正は指定ダイスだけへ反映する", () => {
@@ -373,8 +373,8 @@ test("固有値を参照するダイス本文のd値補正は指定ダイスだ�
     "1個目のダイスには適用しない");
 
   const palette = generator.buildPalette(state);
-  assert.match(palette, /1d\\(8\\+\\{DPLUS_S4_D2\\}-/);
-  assert.doesNotMatch(palette, /1d\\(8\\+\\{DPLUS_S4_D1\\}-/);
+  assert.match(palette, /1d\(8\+\{DPLUS_S4_D2\}-/);
+  assert.doesNotMatch(palette, /1d\(8\+\{DPLUS_S4_D1\}-/);
 });
 
 test("敵・味方・対象など外部の固有状態は自分の攻撃式へ取り込まない", () => {
