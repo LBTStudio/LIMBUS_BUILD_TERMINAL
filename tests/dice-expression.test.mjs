@@ -326,3 +326,82 @@ test("設定画面の組込式と生成器の DEF_FMLS が一致する", () => {
   assert.deepEqual(grab(os, "const DEFAULT_FMLs = ["), grab(fs, "const DEF_FMLS = ["));
 });
 
+
+
+test("自分の固有値を参照するスキル効果は、そのスキル専用の代入式へ反映する", () => {
+  const generator = loadGenerator();
+  const state = createState();
+  state.uniqueBuffs = [{ name:"あなたの盾", max:10, initial:0, desc:"" }];
+  state.skills = [
+    { rank:"スキル1", name:"盾を用いる一撃", type:"斬撃", effect:"自分のあなたの盾が5以上ならスキル威力+2", dice:[{ roll:"1d6", effect:"" }] },
+    { rank:"スキル2", name:"通常攻撃", type:"斬撃", effect:"", dice:[{ roll:"1d6", effect:"" }] }
+  ];
+
+  const formulas = generator.resolveFormulas(state);
+  const skillOneMatch = formulas.find((formula) => formula.name === "MT_S1");
+  const skillOneDamage = formulas.find((formula) => formula.name === "DM_S1");
+
+  assert.ok(skillOneMatch, "参照したスキルには専用マッチ式を生成する");
+  assert.ok(skillOneDamage, "参照したスキルには専用ダメージ式を生成する");
+  assert.match(skillOneMatch.expr, /あなたの盾/);
+  assert.match(skillOneDamage.expr, /あなたの盾/);
+  assert.equal(formulas.some((formula) => formula.name === "MT_S2"), false,
+    "参照していない別スキルへ補正を広げない");
+
+  const palette = generator.buildPalette(state);
+  assert.match(palette, /\\{MT_S1\\} スキル1：マッチ/);
+  assert.match(palette, /\\{DM_S1\\} スキル1：ダメージ/);
+  assert.match(palette, /\\{MT\\} スキル2：マッチ/);
+});
+
+test("固有値を参照するダイス本文のd値補正は指定ダイスだけへ反映する", () => {
+  const generator = loadGenerator();
+  const state = createState();
+  state.uniqueBuffs = [{ name:"デリバリーキャリア", max:99, initial:0, desc:"" }];
+  state.skills = [{
+    rank:"スキル4", name:"配達補助", type:"斬撃", effect:"",
+    dice:[
+      { roll:"1d8", effect:"" },
+      { roll:"1d8", effect:"自分のデリバリーキャリア10ごとにスキルd値+1" }
+    ]
+  }];
+
+  const formulas = generator.resolveFormulas(state);
+  assert.ok(formulas.some((formula) => formula.name === "DPLUS_S4_D2"),
+    "2個目のダイス用d値式を作る");
+  assert.equal(formulas.some((formula) => formula.name === "DPLUS_S4_D1"), false,
+    "1個目のダイスには適用しない");
+
+  const palette = generator.buildPalette(state);
+  assert.match(palette, /1d\\(8\\+\\{DPLUS_S4_D2\\}-/);
+  assert.doesNotMatch(palette, /1d\\(8\\+\\{DPLUS_S4_D1\\}-/);
+});
+
+test("敵・味方・対象など外部の固有状態は自分の攻撃式へ取り込まない", () => {
+  const generator = loadGenerator();
+  const state = createState();
+  state.uniqueBuffs = [{ name:"あなたの盾", max:10, initial:0, desc:"" }];
+  state.skills = [
+    { rank:"スキル1", name:"対象状態参照", type:"斬撃", effect:"対象のあなたの盾が5以上ならスキル威力+2", dice:[{ roll:"1d6", effect:"" }] },
+    { rank:"スキル2", name:"敵状態参照", type:"斬撃", effect:"敵のあなたの盾が5以上ならダメージ量+3", dice:[{ roll:"1d6", effect:"" }] }
+  ];
+  state.supports = [{ name:"支援効果", effect:"自分のあなたの盾が5以上ならスキル威力+9" }];
+
+  const formulas = generator.resolveFormulas(state);
+  assert.equal(formulas.some((formula) => /^(?:MT|DM)_S[12]$/.test(formula.name)), false);
+  assert.doesNotMatch(formulas.find((formula) => formula.name === "DM").expr, /あなたの盾/);
+});
+
+test("装備中人格のパッシブが参照する自己固有値は共通式へ反映する", () => {
+  const generator = loadGenerator();
+  const state = createState();
+  state.uniqueBuffs = [{ name:"巳腕", max:3, initial:0, desc:"" }];
+  state.pas.effect = "対象に呪殺【毒】があるなら、自分の巳腕1ごとにダメージ量+1";
+  // 対象側の状態条件が混在する文は外部条件を含むため、本人の共通式へ入れない。
+  const unsafe = generator.resolveFormulas(state);
+  assert.doesNotMatch(unsafe.find((formula) => formula.name === "DM").expr, /巳腕/);
+
+  state.pas.effect = "自分の巳腕1ごとにダメージ量+1";
+  const safe = generator.resolveFormulas(state);
+  assert.match(safe.find((formula) => formula.name === "DM").expr, /巳腕/);
+});
