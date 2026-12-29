@@ -523,11 +523,12 @@ function ownUniqueScaleEquality(variable, threshold, max) {
   const a=ownUniqueScaleGate(variable,threshold,max), b=ownUniqueScaleGate(variable,Number(threshold)+1,max);
   return !a || a==="0" ? a : b && b!=="0" ? "("+a+"-"+b+")" : a;
 }
-function ownUniqueScaleStep(variable, step, amount, cap, max) {
+function ownUniqueScaleStep(variable, step, amount, cap, max, sourceMax=max) {
   const stride=Math.max(1,Math.floor(Number(step)||1)), unit=Math.abs(Number(amount)), limit=Math.floor(Number(cap));
-  if (!max || !unit || !limit) return "0";
+  const upper=Math.min(max,Math.max(0,Number(sourceMax)||0));
+  if (!max || !unit || !limit || !upper) return "0";
   const terms=[];
-  for(let n=1;n*stride<=max && (n-1)*unit<limit;n++){
+  for(let n=1;n*stride<=upper && (n-1)*unit<limit;n++){
     const delta=Math.min(n*unit,limit)-Math.min((n-1)*unit,limit);
     const gate=ownUniqueScaleGate(variable,n*stride,max);
     if(delta && gate && gate!=="0") terms.push((amount<0?"-":"")+delta+"*"+gate);
@@ -536,79 +537,101 @@ function ownUniqueScaleStep(variable, step, amount, cap, max) {
 }
 function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=false) {
   const name=String(buff && buff.name || "").trim(), compact=name.replace(/\s/g,"");
-  const text=String(clause || "").replace(/\s/g,"");
+  let text=String(clause || "").replace(/\s/g,"");
   if(!compact || (!text.includes(compact) && !(implicit && /(?:数値|数だけ|数ごと|数につき)/u.test(text)))) return [];
   if(sourceSkill && !ownUniqueScaleRank(sourceSkill)) return [];
+  const externalRe=/(?:対象(?:の|に|が|へ|から|を)|敵(?:の|に|が|へ|から|全体|討伐)|味方(?:の|に|が|へ|全体)|相手(?:の|に|が|へ|から)|メインターゲット|サブターゲット|全対象|被ダメージ|受ける|次のR|次R|前のR|前R|攻撃後|R終了時|HPダメージ|固定ダメージ|SAN|クリティカル|破裂爆発|振動爆発|爆発ダメージ量|％|%)/u;
   const escaped=compact.replace(/[.*+?^$()|[\]\\]/g,"\\$&");
   const subject="(?:"+escaped+"|数値|数)";
-  const step=text.match(new RegExp(subject+"(?:の数値|の数)?(\\d+)(?:ごとに|ごと|につき)","u"));
-  const div=text.match(new RegExp(subject+"(?:の数値)?[/÷](\\d+)だけ","u"));
-  const threshold=text.match(new RegExp(subject+"(?:の数値)?が(最大値|最大|\\d+)(以上)?(?:なら|の時|のとき|であれば)","u"));
-  const presence=text.match(new RegExp(escaped+"(?:状態)?(?:がある(?:なら|場合)?|が存在する(?:なら|場合)?|を持っている(?:なら|場合)?|を持つ(?:なら|場合)?|を得ている(?:なら|場合)?|状態(?:なら|の場合|の時|のとき)|なら|の場合|の時|のとき|であれば)","u"));
-  const offset=text.match(new RegExp(subject+"([+-])(\\d+)だけ","u"));
-  const linear=new RegExp(subject+"(?:の数|の数値)?だけ","u").test(text);
-  const capMatch=text.match(/[（(](?:最大|上限)(\\d+)[）)]/u);
+  const targetRe=/(マッチ威力|スキル威力|ダイス威力|スキルd値|d値|スキルd数|d数|ダメージ量|与ダメージ量)/gu;
+  const targets=Array.from(text.matchAll(targetRe));
+  if(!targets.length)return [];
   const rawMax=Number(buff.max), max=Number.isFinite(rawMax)&&rawMax>0?Math.floor(rawMax):0;
-  const cap=capMatch?Number(capMatch[1]):null;
-  let mode="";
-  if(step) mode="step";
-  else if(div) mode="div";
-  else if(threshold||presence) mode="threshold";
-  else if(offset) mode="offset";
-  else if(linear) mode="linear";
-  if(!mode || (mode==="threshold" && !max) || (cap!=null && !max)) return [];
-  const targets=Array.from(text.matchAll(/(マッチ威力|スキル威力|ダイス威力|スキルd値|d値|スキルd数|d数|与ダメージ量|ダメージ量)/gu));
-  if(!targets.length) return [];
   const rank=ownUniqueScaleRank(sourceSkill);
-  const rankTokens=Array.from(text.matchAll(/S(\\d+)(?:-(\\d+))?/gu));
-  const explicit=rankTokens.length ? {slot:Number(rankTokens[0][1]),sub:rankTokens[0][2]==null?null:Number(rankTokens[0][2])} : null;
+  const rankTokens=Array.from(text.matchAll(/S(\d+)(?:-(\d+))?/gu));
+  const explicit=rankTokens.length?{slot:Number(rankTokens[0][1]),sub:rankTokens[0][2]==null?null:Number(rankTokens[0][2])}:null;
   const output=[];
-  const externalPrefix=/(?:対象(?:の|に|が|へ|から|を)|敵(?:の|に|が|へ|から|全体|討伐)|味方(?:の|に|が|へ|全体)|相手(?:の|に|が|へ|から)|被ダメージ|受ける|次のR|攻撃後|R終了時|HPダメージ|固定ダメージ|SAN|クリティカル|％|%)/u;
   targets.forEach((m,index)=>{
-    const prefix=text.slice(0,m.index);
-    // 外部対象の状態や次ラウンド・被ダメージ条件は自己完結できないため除外。
-    if(externalPrefix.test(prefix)) return;
-    // 破裂・振動など、通常のダメージ量式に加算できない別種ダメージは混同しない。
-    if(/(?:破裂爆発|振動爆発|爆発|HP|固定)ダメージ(?:量)?$/u.test(prefix)) return;
-    const segment=text.slice(m.index,index+1<targets.length?targets[index+1].index:text.length);
-    const sign=segment.match(/([+-])(\\d+)/u);
-    const inc=segment.match(/(?:増加|減少)(\\d+)/u);
-    const numBeforeInc=segment.match(/(?:威力|d値|d数|ダメージ量)(?:が)?(\\d+)(?:増加|減少)/u);
-    const amount=sign?Number(sign[2])*(sign[1]==="-"?-1:1):inc?Number(inc[1])*(/減少/u.test(segment)?-1:1):numBeforeInc?Number(numBeforeInc[1])*(/減少/u.test(segment)?-1:1):1;
-    let expr="";
-    if(mode==="step") {
-      if(cap!=null) expr=ownUniqueScaleStep(variable,Number(step[1]),amount,cap,max);
-      else expr=amount===1?"("+variable+"/"+Number(step[1])+")":"(("+variable+"/"+Number(step[1])+")*"+amount+")";
-    }
-    if(mode==="div") {
-      if(cap!=null) expr=ownUniqueScaleStep(variable,Number(div[1]),amount,cap,max);
-      else expr=amount===1?"("+variable+"/"+Number(div[1])+")":"(("+variable+"/"+Number(div[1])+")*"+amount+")";
-    }
-    if(mode==="offset") {
-      const base=offset[1]==="-"?"("+variable+"-"+Number(offset[2])+")":"("+variable+"+"+Number(offset[2])+")";
-      expr=amount===1?base:"("+base+"*"+amount+")";
-    }
-    if(mode==="linear") expr=cap!=null?ownUniqueScaleStep(variable,1,amount,cap,max):"("+variable+"*"+amount+")";
-    if(mode==="threshold") {
-      const v=threshold?(threshold[1]==="最大"||threshold[1]==="最大値"?max:Number(threshold[1])):1;
+    // 外部対象条件より後ろにある補正は自己完結できないため計算しない。
+    const before=text.slice(0,m.index);
+    if(externalRe.test(before))return;
+    const nextTarget=index+1<targets.length?targets[index+1].index:text.length;
+    const targetText=text.slice(m.index,nextTarget);
+    const segment=targetText.slice(m[0].length);
+    const step=before.match(new RegExp("(?:消費した)?"+subject+"(?:の数値|の数)?(\\d+)(?:ごとに|ごと|につき)","u"));
+    const div=before.match(new RegExp(subject+"(?:の数値)?[/÷](\\d+)だけ","u"));
+    const decrement=before.match(new RegExp(escaped+"-(\\d+)だけ","u"));
+    const threshold=before.match(new RegExp(subject+"(?:の数値)?が(最大値|最大|\\d+)(以上)?(?:なら|の時|のとき|であれば)","u"));
+    const presence=before.match(new RegExp("(?:このスキルが)?"+escaped+"(?:状態)?(?:があるなら|なら|の時|のとき|であれば)|このスキルが"+escaped+"(?:の)?スキルなら","u"));
+    const linear=new RegExp(subject+"(?:の数|の数値)?だけ","u").test(before) ||
+      new RegExp(escaped+"だけ(?:増加)?","u").test(segment);
+    const dynamicAfter=new RegExp(escaped+"だけ(?:増加)?","u").test(segment);
+    if(!before.includes(compact) && !(implicit && /(?:数値|数だけ|数ごと|数につき)/u.test(before)))return;
+    let mode="";
+    if(decrement)mode="decrement";
+    else if(step)mode="step";
+    else if(div)mode="div";
+    else if(threshold||presence)mode="threshold";
+    else if(linear)mode="linear";
+    if(!mode || (mode==="threshold" && !max))return;
+    const capMatch=targetText.match(/[（(](?:最大|上限)(\d+)[）)]/u);
+    const cap=capMatch?Number(capMatch[1]):null;
+    if(cap!=null&&!max)return;
+    const consumeMaxMatch=before.match(new RegExp(escaped+"を?最大(\\d+)(?:まで)?消費","u"));
+    const consumeMax=consumeMaxMatch?Number(consumeMaxMatch[1]):null;
+    const variable="{"+name+"}";
+    const sign=segment.match(/([+-])(\d+)/u);
+    const inc=segment.match(/(?:増加|減少)(\d+)/u);
+    const numBeforeInc=targetText.match(/(?:威力|d値|d数|ダメージ量)(?:が)?(\d+)(?:増加|減少)/u);
+    const amount=sign?Number(sign[2])*(sign[1]==="-"?-1:1):
+      inc?Number(inc[1])*(/減少/u.test(segment)?-1:1):
+      numBeforeInc?Number(numBeforeInc[1])*(/減少/u.test(targetText)?-1:1):1;
+    const exprs=[];
+    if(mode==="decrement"){
+      exprs.push("("+variable+"-"+Number(decrement[1])+")");
+    } else if(mode==="step"||mode==="div"){
+      const stride=mode==="step"?Number(step[1]):Number(div[1]);
+      if(consumeMax!=null){
+        const steps=Math.floor(consumeMax/Math.max(1,stride));
+        const inferredCap=cap==null?steps*Math.abs(amount):cap;
+        exprs.push(ownUniqueScaleStep(variable,stride,amount,inferredCap,max,consumeMax));
+      } else if(cap!=null){
+        exprs.push(ownUniqueScaleStep(variable,stride,amount,cap,max));
+      } else {
+        exprs.push(amount===1?"("+variable+"/"+stride+")":"(("+variable+"/"+stride+")*"+amount+")");
+      }
+    } else if(mode==="linear"){
+      exprs.push(cap!=null?ownUniqueScaleStep(variable,1,amount,cap,max):variable+(amount===1?"":"*"+amount));
+    } else if(mode==="threshold"){
+      const value=threshold?(threshold[1]==="最大"||threshold[1]==="最大値"?max:Number(threshold[1])):1;
       let gate="";
-      if (threshold && threshold[2]) gate=max < v*2 ? "("+variable+"/"+v+")" : ownUniqueScaleGate(variable,v,max);
-      else if (threshold && v===max) gate="("+variable+"/"+v+")";
-      else gate=ownUniqueScaleEquality(variable,v,max);
-      expr=gate&&gate!=="0"?(amount===1?gate:gate+"*"+amount):gate;
+      if(threshold&&threshold[2])gate=max<value*2?"("+variable+"/"+value+")":ownUniqueScaleGate(variable,value,max);
+      else if(threshold&&value===max)gate="("+variable+"/"+value+")";
+      else gate=ownUniqueScaleEquality(variable,value,max);
+      if(gate&&gate!=="0"){
+        const dynamic=dynamicAfter;
+        exprs.push(dynamic?"("+gate+"*"+variable+")":(amount===1?gate:gate+"*"+amount));
+      } else exprs.push(gate);
     }
-    if(!expr) return;
+    const expr=exprs.filter(Boolean).join("+");
+    if(!expr)return;
     const scope={
       key:rank&&!explicit?rank.key:"",
       slot:explicit?explicit.slot:null,
       sub:explicit?explicit.sub:null,
       die:sourceDie||null,
+      first:/最初のダイス/u.test(text),
       last:/最後のダイス/u.test(text),
+      dieEffectContains:/火傷を付与するダイス/u.test(text)?"火傷":/銃撃ダイス/u.test(text)?"銃撃":/弾丸を消費するダイス/u.test(text)?"弾丸":"",
       basic:/基本(?:攻撃)?スキル/u.test(text),
       sin:["憤怒","怠惰","傲慢","暴食","色欲","憂鬱","嫉妬"].find((v)=>text.includes(v+"属性のスキル"))||"",
       type:["斬撃","貫通","打撃","銃撃"].find((v)=>text.includes(v+"スキル"))||""
     };
-    const kind=/マッチ威力/u.test(m[1])?"match":/(?:スキル威力|ダイス威力)/u.test(m[1])?"skill":/(?:スキルd値|d値)/u.test(m[1])?"dPlus":/(?:スキルd数|d数)/u.test(m[1])?"dCnt":"damage";
+    const kind=/マッチ威力/u.test(m[1])?"match":
+      /(?:スキル威力)/u.test(m[1])?"skill":
+      /ダイス威力/u.test(m[1])?"dPlus":
+      /(?:スキルd値|d値)/u.test(m[1])?"dPlus":
+      /(?:スキルd数|d数)/u.test(m[1])?"dCnt":"damage";
     output.push({buff:name,kind,expr,scope});
   });
   return output;
@@ -637,7 +660,7 @@ function ownUniqueScaleCollect(state) {
 
 function ownUniqueScaleResolve(state, base) {
   const mods=ownUniqueScaleCollect(state||{}), formulas=base.map((v)=>({...v})), byName=new Map(formulas.map((v)=>[v.name,v]));
-  const global=(m)=>!m.scope.key&&m.scope.slot==null&&!m.scope.basic&&!m.scope.die&&!m.scope.last&&!m.scope.sin&&!m.scope.type;
+  const global=(m)=>!m.scope.key&&m.scope.slot==null&&!m.scope.basic&&!m.scope.die&&!m.scope.first&&!m.scope.last&&!m.scope.dieEffectContains&&!m.scope.sin&&!m.scope.type;
   const globalMods=mods.filter(global);
   const add=(formula,expr)=>{if(formula&&!formula.expr.includes(expr))formula.expr+="+"+expr;};
   globalMods.forEach((m)=>{
@@ -673,10 +696,10 @@ function ownUniqueScaleResolve(state, base) {
     };
     // 全体パッシブ由来のd値／d数補正は各スキルへ個別変数として反映する。
     addSet(globalMods.filter((m)=>m.kind==="dPlus"||m.kind==="dCnt"), "");
-    addSet(applicable.filter((m)=>!m.scope.die&&!m.scope.last), "");
+    addSet(applicable.filter((m)=>!m.scope.die&&!m.scope.first&&!m.scope.last&&!m.scope.dieEffectContains), "");
     dice.forEach((die,index)=>{
       const n=index+1;
-      addSet(applicable.filter((m)=>(m.scope.die===n||m.scope.last&&n===dice.length)), "_D"+n);
+      addSet(applicable.filter((m)=>(m.scope.die===n||m.scope.first&&n===1||m.scope.last&&n===dice.length||m.scope.dieEffectContains&&(String(die.effect||"").includes(m.scope.dieEffectContains)||m.scope.dieEffectContains==="銃撃"&&String(skill.type||"").includes("銃撃")))), "_D"+n);
     });
   });
   return Array.from(byName.values());
