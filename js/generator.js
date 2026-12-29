@@ -833,25 +833,25 @@ function resolvePersonaSpeedDice(state) {
 
   /* 「本来のd値」指定がない代替条件は、他の補正・変更を反映したd値が
      ちょうど2かを四則演算だけで判定する。整数除算なので一致時だけ1になる。 */
+  const alternateCountTerms = [];
+  const alternateSideTerms = [];
   alternateModifiers.forEach((entry) => {
     const numericSides = /^-?\d+$/.test(selectedSides) ? Number(selectedSides) : null;
     if (numericSides !== null) {
-      if (numericSides === 2) addTerm(countTerms, entry.gate, entry.count);
-      else addTerm(sideTerms, entry.gate, entry.side);
+      if (numericSides === 2) addTerm(alternateCountTerms, entry.gate, entry.count);
+      else addTerm(alternateSideTerms, entry.gate, entry.side);
       return;
     }
     const equalsTwo = "(1/((" + selectedSides + "-2)*(" + selectedSides + "-2)+1))";
     const hasTwo = "(" + entry.gate + ")*(" + equalsTwo + ")";
     const lacksTwo = "(" + entry.gate + ")*(1-" + equalsTwo + ")";
-    countTerms.push("(" + hasTwo + ")*(" + entry.count + ")");
-    sideTerms.push("(" + lacksTwo + ")*(" + entry.side + ")");
+    alternateCountTerms.push("(" + hasTwo + ")*(" + entry.count + ")");
+    alternateSideTerms.push("(" + lacksTwo + ")*(" + entry.side + ")");
     speedCollectReferences(hasTwo, required);
     speedCollectReferences(lacksTwo, required);
   });
-  if (alternateModifiers.length) {
-    selectedCount = speedSumExpression(selectedCount, countTerms.slice(countTerms.length - alternateModifiers.length));
-    selectedSides = speedSumExpression(selectedSides, sideTerms.slice(sideTerms.length - alternateModifiers.length));
-  }
+  selectedCount = speedSumExpression(selectedCount, alternateCountTerms);
+  selectedSides = speedSumExpression(selectedSides, alternateSideTerms);
 
   if (countTerms.length || sideTerms.length || flatTerms.length || overrides.length || alternateModifiers.length) {
     result.active = true;
