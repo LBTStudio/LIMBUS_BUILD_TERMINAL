@@ -495,3 +495,39 @@ test("複数補正が同じ文章にある場合は、固有値参照の後ろ�
   assert.ok(damage,"固有値参照が付いているダメージ補正は対象スキルだけに作る");
   assert.match(damage.expr,/生体材料/);
 });
+
+
+test("このスキルが固有フラグ付きスキルなら、同名接頭辞の別固有を重複適用しない", () => {
+  const generator = loadGenerator();
+  const state = createState();
+  state.uniqueBuffs = [
+    { name:"指令", max:1, initial:0, desc:"" },
+    { name:"指令の印", max:1, initial:0, desc:"" }
+  ];
+  state.skills = [{
+    rank:"スキル4",name:"指令の印の一撃",type:"斬撃",
+    effect:"このスキルが指令の印スキルならスキル威力+2",
+    dice:[{roll:"1d6",effect:""}]
+  }];
+  const parsed = generator.collectOwnUniqueScales(state);
+  assert.equal(parsed.filter((entry)=>entry.kind==="skill").length,1);
+  assert.equal(parsed[0].buff,"指令の印");
+  const formula = generator.resolveFormulas(state).find((entry)=>entry.name==="MT_S4");
+  assert.ok(formula);
+  assert.match(formula.expr,/指令の印/);
+});
+
+test("外部対象の条件の後ろにある自己固有名があっても攻撃式へ混入しない", () => {
+  const generator = loadGenerator();
+  const state = createState();
+  state.uniqueBuffs = [{name:"生体材料",max:20,initial:0,desc:""}];
+  state.skills = [{
+    rank:"スキル4",name:"外部条件の後ろの自己固有",type:"斬撃",
+    effect:"対象の出血が6以上なら、自分の生体材料3ごとにダメージ量+1",
+    dice:[{roll:"1d6",effect:""}]
+  }];
+  const parsed = generator.collectOwnUniqueScales(state);
+  assert.equal(parsed.length,0);
+  const formulas = generator.resolveFormulas(state);
+  assert.equal(formulas.some((entry)=>entry.name==="DM_S4"),false);
+});
