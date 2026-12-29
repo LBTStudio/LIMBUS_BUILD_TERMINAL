@@ -367,7 +367,7 @@ test("固有値を参照するダイス本文のd値補正は指定ダイスだ�
   }];
 
   const parsed = generator.collectOwnUniqueScales(state);
-  assert.ok(parsed.some((entry) => entry.kind === "dPlus" && entry.buff === "デリバリーキャリア" && entry.scope.die === 2), "2個目のダイス効果をパーサーが取得する");
+  assert.ok(parsed.some((entry) => entry.kind === "dPlus" && entry.buff === "デリバリーキャリア" && entry.scope.die === 2), "2個目のダイス効果をパーサーが取得する: " + JSON.stringify(parsed));
   const formulas = generator.resolveFormulas(state);
   assert.ok(formulas.some((formula) => formula.name === "DPLUS_S4_D2"),
     "2個目のダイス用d値式を作る");
@@ -405,7 +405,7 @@ test("装備中人格のパッシブが参照する自己固有値は共通式�
 
   state.pas.effect = "自分の巳腕1ごとにダメージ量+1";
   const parsed = generator.collectOwnUniqueScales(state);
-  assert.ok(parsed.some((entry) => entry.buff === "巳腕" && entry.kind === "damage"), "自己固有を参照するパッシブを抽出する");
+  assert.ok(parsed.some((entry) => entry.buff === "巳腕" && entry.kind === "damage"), "自己固有を参照するパッシブを抽出する: " + JSON.stringify(parsed));
   const safe = generator.resolveFormulas(state);
   assert.match(safe.find((formula) => formula.name === "DM").expr, /巳腕/);
 });
@@ -422,7 +422,7 @@ test("敵という文字を含む固有名称でも、自分の固有として�
   }];
 
   const parsed = generator.collectOwnUniqueScales(state);
-  assert.ok(parsed.some((entry) => entry.buff === "敵陣走破" && entry.kind === "damage"), "名称に敵を含む自己固有を外部対象として誤除外しない");
+  assert.ok(parsed.some((entry) => entry.buff === "敵陣走破" && entry.kind === "damage"), "名称に敵を含む自己固有を外部対象として誤除外しない: " + JSON.stringify(parsed));
   const formulas = generator.resolveFormulas(state);
   const scopedDamage = formulas.find((formula) => formula.name === "DM_S3");
   assert.ok(scopedDamage, "自分の敵陣走破を参照したスキルには専用式ができる");
