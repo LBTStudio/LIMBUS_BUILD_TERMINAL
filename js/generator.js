@@ -582,7 +582,7 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
       let gate=threshold&&!threshold[2]?ownUniqueScaleEquality(variable,v,max):ownUniqueScaleGate(variable,v,max);
       // 既存の共通式が扱う閾値形式と同じ式にし、二重加算を避ける。
       if(threshold && max < v*2 && threshold[2]) gate="("+variable+"/"+v+")";
-      expr=gate&&gate!=="0"?"("+gate+"*"+amount+")":gate;
+      expr=gate&&gate!=="0"?(amount===1?gate:gate+"*"+amount):gate;
     }
     if(!expr) return;
     const scope={
@@ -999,8 +999,8 @@ function buildPalette(state) {
       const hasPerDiceCnt = (sk.dice || []).some((d) => d.dCnt);
       const auto = detectSkillDiceVariance(sk);
       const uniqueRank = ownUniqueScaleRank(sk);
-      const uniqueDPlus = !!uniqueRank && resolvedFormulaNames.has("DPLUS_" + uniqueRank.key);
-      const uniqueDCnt = !!uniqueRank && resolvedFormulaNames.has("DCNT_" + uniqueRank.key);
+      const uniqueDPlus = !!uniqueRank && [...resolvedFormulaNames].some((name) => name === "DPLUS_" + uniqueRank.key || name.startsWith("DPLUS_" + uniqueRank.key + "_D"));
+      const uniqueDCnt = !!uniqueRank && [...resolvedFormulaNames].some((name) => name === "DCNT_" + uniqueRank.key || name.startsWith("DCNT_" + uniqueRank.key + "_D"));
       const skDPlusVar = !hasPerDicePlus && auto.dPlus && !uniqueDPlus ? sk.dPlusLabel || autoDiceVarName(`S${rn}d値`) : null;
       const skDCntVar = !hasPerDiceCnt && auto.dCnt && !uniqueDCnt ? sk.dCntLabel || autoDiceVarName(`S${rn}d数`) : null;
       const headParts = [`戦術${rn}：${name}`, `${typ}${sin ? "：" + sin : ""}${aoe ? "　広域：" + aoe : ""}`];
