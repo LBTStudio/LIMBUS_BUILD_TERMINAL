@@ -548,7 +548,7 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
   const threshold=text.match(new RegExp(subject+"(?:の数値)?が(最大値|最大|\\d+)(以上)?(?:なら|の時|のとき|であれば)","u"));
   const presence=text.match(new RegExp(escaped+"があるなら","u"));
   const linear=new RegExp(subject+"(?:の数|の数値)?だけ","u").test(text);
-  const capMatch=text.match(/[（(](?:最大|上限)(\\d+)[）)]/u);
+  const capMatch=text.match(/[（(](?:最大|上限)(\d+)[）)]/u);
   const rawMax=Number(buff.max), max=Number.isFinite(rawMax)&&rawMax>0?Math.floor(rawMax):0;
   const cap=capMatch?Number(capMatch[1]):null;
   let mode="";
@@ -558,14 +558,14 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
   const targets=Array.from(text.matchAll(/(マッチ威力|スキル威力|ダイス威力|スキルd値|d値|スキルd数|d数|ダメージ量|与ダメージ量)/gu));
   if(!targets.length) return [];
   const rank=ownUniqueScaleRank(sourceSkill);
-  const rankTokens=Array.from(text.matchAll(/S(\\d+)(?:-(\\d+))?/gu));
+  const rankTokens=Array.from(text.matchAll(/S(\d+)(?:-(\d+))?/gu));
   const explicit=rankTokens.length ? {slot:Number(rankTokens[0][1]),sub:rankTokens[0][2]==null?null:Number(rankTokens[0][2])} : null;
   const output=[];
   targets.forEach((m,i)=>{
     const segment=text.slice(m.index,i+1<targets.length?targets[i+1].index:text.length);
-    const sign=segment.match(/([+-])(\\d+)/u);
-    const inc=segment.match(/(?:増加|減少)(\\d+)/u);
-    const numBeforeInc=segment.match(/(?:威力|d値|d数|ダメージ量)(?:が)?(\\d+)(?:増加|減少)/u);
+    const sign=segment.match(/([+-])(\d+)/u);
+    const inc=segment.match(/(?:増加|減少)(\d+)/u);
+    const numBeforeInc=segment.match(/(?:威力|d値|d数|ダメージ量)(?:が)?(\d+)(?:増加|減少)/u);
     const amount=sign?Number(sign[2])*(sign[1]==="-"?-1:1):inc?Number(inc[1])*(/減少/u.test(segment)?-1:1):numBeforeInc?Number(numBeforeInc[1])*(/減少/u.test(segment)?-1:1):1;
     let expr="";
     if(mode==="step") {
