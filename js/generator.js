@@ -562,14 +562,15 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
     const step=before.match(new RegExp("(?:消費した)?"+subject+"(?:の数値|の数)?(\\d+)(?:ごとに|ごと|につき)","u"));
     const stepAfter=segment.match(/(?:数値|数)(\\d+)(?:ごとに|ごと|につき)(?:\\d+)?増加/u);
     const div=before.match(new RegExp(subject+"(?:の数値)?[/÷](\\d+)だけ","u"));
-    const decrement=before.match(new RegExp(escaped+"-(\\d+)だけ","u"));
+    const decrement=before.match(new RegExp(subject+"-(\\d+)だけ","u"));
     const threshold=before.match(new RegExp(subject+"(?:の数値)?が(最大値|最大|\\d+)(以上)?(?:なら|の時|のとき|であれば)","u"))
       || (implicit && /(?:数値)?(?:が)?最大値(?:の場合|なら|の時|のとき)/u.test(before) ? ["", "最大値", ""] : null);
     const tableThreshold=implicit?before.match(/(?:^|[・-])(\\d+)(以上)?[：:]/u):null;
     const presence=before.match(new RegExp("(?:このスキルが"+escaped+"(?:の印|の)?スキルなら|"+escaped+"(?:(?:を持つ|を保有する)?状態)?(?:があるなら|なら|の時|のとき|であれば))","u"));
     const dynamicAfterMatch=segment.match(new RegExp("(?:"+escaped+"|数値|数)([+-]\\d+)?だけ(?:増加)?","u"));
     const dynamicAfter=!!dynamicAfterMatch;
-    const linear=new RegExp(subject+"(?:の数|の数値)?だけ","u").test(before) || dynamicAfter;
+    const dynamicBeforeMatch=before.match(new RegExp(subject+"([+-]\\d+)だけ","u"));
+    const linear=new RegExp(subject+"(?:の数|の数値)?だけ","u").test(before) || dynamicAfter || !!dynamicBeforeMatch;
     const implicitStatic=implicit && !step && !div && !decrement && !threshold && !tableThreshold && !presence && !linear
       && /(?:マッチ威力|スキル威力|ダイス威力|スキルd値|d値|スキルd数|d数|ダメージ量|与ダメージ量)(?:[+-]\\d+|\\d+増加|増加\\d+)/u.test(targetText);
     if(!before.includes(compact) && !(implicit && (/(?:数値|数だけ|数ごと|数につき)/u.test(before) || tableThreshold || implicitStatic)))return;
@@ -609,8 +610,9 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
         exprs.push(amount===1?"("+variable+"/"+stride+")":"(("+variable+"/"+stride+")*"+amount+")");
       }
     } else if(mode==="linear"){
-      if(dynamicAfter){
-        const offset=dynamicAfterMatch[1]?Number(dynamicAfterMatch[1]):0;
+      if(dynamicAfter||dynamicBeforeMatch){
+        const rawOffset=dynamicAfterMatch && dynamicAfterMatch[1] ? dynamicAfterMatch[1] : dynamicBeforeMatch ? dynamicBeforeMatch[1] : "";
+        const offset=rawOffset?Number(rawOffset):0;
         exprs.push("("+variable+(offset>0?"+"+offset:offset<0?String(offset):"")+")");
       } else exprs.push(cap!=null?ownUniqueScaleStep(variable,1,amount,cap,max):variable+(amount===1?"":"*"+amount));
     } else if(mode==="threshold"){
@@ -621,8 +623,12 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
       else if((threshold||tableThreshold)&&value===max)gate="("+variable+"/"+value+")";
       else gate=ownUniqueScaleEquality(variable,value,max);
       if(gate&&gate!=="0"){
-        const dynamic=dynamicAfter;
-        exprs.push(dynamic?"("+gate+"*"+variable+")":(amount===1?gate:gate+"*"+amount));
+        if(dynamicAfter||dynamicBeforeMatch){
+          const rawOffset=dynamicAfterMatch && dynamicAfterMatch[1] ? dynamicAfterMatch[1] : dynamicBeforeMatch ? dynamicBeforeMatch[1] : "";
+          const offset=rawOffset?Number(rawOffset):0;
+          const scaled=variable+(offset>0?"+"+offset:offset<0?String(offset):"");
+          exprs.push("("+gate+"*("+scaled+"))");
+        } else exprs.push(amount===1?gate:gate+"*"+amount);
       } else exprs.push(gate);
     }
     let expr=exprs.filter(Boolean).join("+");
@@ -645,8 +651,8 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
       last:/最後のダイス/u.test(text),
       dieEffectContains:/火傷を付与するダイス/u.test(text)?"火傷":/銃撃ダイス/u.test(text)?"銃撃":/弾丸を消費するダイス/u.test(text)?"弾丸":"",
       basic:/基本(?:攻撃)?スキル/u.test(text),
-      sin:["憤怒","怠惰","傲慢","暴食","色欲","憂鬱","嫉妬"].find((v)=>text.includes(v+"属性のスキル"))||"",
-      type:["斬撃","貫通","打撃","銃撃"].find((v)=>text.includes(v+"スキル"))||""
+      sin:["憤怒","怠惰","傲慢","暴食","色欲","憂鬱","嫉妬"].find((v)=>text.includes(v+"属性のスキル")||text.includes(v+"ダメージ量"))||"",
+      type:["斬撃","貫通","打撃","銃撃"].find((v)=>text.includes(v+"スキル")||text.includes(v+"ダメージ量"))||""
     };
     const kind=/マッチ威力/u.test(m[1])?"match":
       /(?:スキル威力)/u.test(m[1])?"skill":
