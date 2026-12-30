@@ -1174,7 +1174,9 @@ test("鴻園の家主ユサの旧版＋同期MAX版を一括貼り付けても�
   assert.doesNotMatch(uniqueByName.get("破釜沈船").desc, /天命|人格コンセプト|カタログスペック/);
   assert.doesNotMatch(uniqueByName.get("意に従い、斬り伏せます。").desc, /人格コンセプト|カタログスペック/);
   assert.ok(result.persona.skills.some((skill) => skill.dice.some((die) => die.effect.includes("[破裂爆発]"))), "実データの角括弧キーワードは保持する");
+  assert.equal(result.persona.skills.at(-1).dice[0].effect, "", "【固有】見出しが最後のダイス効果へ混入している");
   const serialized = JSON.stringify(result.persona);
+  assert.doesNotMatch(serialized, /【固有】/, "固有セクション見出しがスキル本文へ混入している");
   assert.doesNotMatch(serialized, /\x60{3,}/, "コードフェンスが構造データへ混入している");
   assert.doesNotMatch(serialized, /\[[a-z]\]/, "脚注参照が構造データへ残っている");
   assert.ok(result.warnings.some((warning) => warning.includes("最後に記載された版")), "複数版を分離した警告がない");
