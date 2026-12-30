@@ -4161,7 +4161,7 @@ function acquireStorageLease(key, busyCode = "account-lock-busy") {
       return null;
     }
   }
-  const marker = \`${Date.now()}|\${"1wegjfhsvst"}\`;
+  const marker = String(Date.now()) + "|" + Math.random().toString(36).slice(2);
   if (!writeStorageRaw(key, marker)) return null;
   if (readStorageRaw(key) !== marker) {
     const previous = getStorageDiagnostic();
