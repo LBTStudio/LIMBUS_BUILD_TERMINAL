@@ -846,7 +846,7 @@ test("固有欄の「20以上なら」は固有値20以上の条件として解�
   const generator=loadGenerator();
   const state=createState();
   state.uniqueBuffs=[{
-    name:"デリバリーキャリア",max:99,initial:0,
+    name:"デリバリーキャリア",max:20,initial:0,
     desc:"20以上ならマッチ威力増加1、斬撃ダメージ量増加2を得る"
   }];
   state.skills=[
