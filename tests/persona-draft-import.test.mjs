@@ -1149,3 +1149,44 @@ test("共有リンク由来の閲覧状態は人格・スキル・その他の�
   assert.match(personaCodex, /hasSavedBuild && canManageImportedBuild/);
   assert.match(personaCodex, /importSourceKind: draftResult\.source\?\.kind \|\| null/);
 });
+
+
+const yusaDraftVersions = readFileSync(new URL("./fixtures/yusa-persona-draft-versions.txt", import.meta.url), "utf8");
+
+test("鴻園の家主ユサの旧版＋同期MAX版を一括貼り付けても最新版だけを完全に解析する", () => {
+  const result = loadParser()(yusaDraftVersions);
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.equal(result.persona.name, "鴻園の家主 ユサ");
+  assert.equal(result.persona.hp, 145);
+  assert.equal(result.persona.san, 60);
+  assert.equal(result.persona.speed, "3d2+1");
+  assert.equal(result.persona.skills.length, 9);
+  assert.deepEqual(
+    result.persona.skills.map((skill) => skill.rank),
+    ["スキル0", "スキル1", "スキル1-2", "スキル2", "スキル3", "スキル4", "スキル4-2", "スキル4-3", "スキル特殊"]
+  );
+  assert.equal(result.persona.unique_buffs.length, 8);
+  const uniqueByName = new Map(result.persona.unique_buffs.map((entry) => [entry.name, entry]));
+  assert.deepEqual([...uniqueByName.keys()], [
+    "鴻園を統べる者", "所属-ユサ", "天涯剣", "佩剣", "尊ぶべき命", "破釜沈船", "天命", "意に従い、斬り伏せます。"
+  ]);
+  assert.equal(uniqueByName.get("天命").desc, "命令された黒獣は戦術スキル4を使用し、自身と同一のキャラクターへ一方攻撃を行う。");
+  assert.doesNotMatch(uniqueByName.get("破釜沈船").desc, /天命|人格コンセプト|カタログスペック/);
+  assert.doesNotMatch(uniqueByName.get("意に従い、斬り伏せます。").desc, /人格コンセプト|カタログスペック/);
+  assert.ok(result.persona.skills.some((skill) => skill.dice.some((die) => die.effect.includes("[破裂爆発]"))), "実データの角括弧キーワードは保持する");
+  const serialized = JSON.stringify(result.persona);
+  assert.doesNotMatch(serialized, /\x60{3,}/, "コードフェンスが構造データへ混入している");
+  assert.doesNotMatch(serialized, /\[[a-z]\]/, "脚注参照が構造データへ残っている");
+  assert.ok(result.warnings.some((warning) => warning.includes("最後に記載された版")), "複数版を分離した警告がない");
+});
+
+test("MAX版だけを貼り付けても脚注・コードフェンス・固有境界を正しく処理する", () => {
+  const marker = "人格名：鴻園の家主 ユサ";
+  const start = yusaDraftVersions.lastIndexOf(marker);
+  assert.ok(start > 0, "添付データにMAX版の開始位置がない");
+  const result = loadParser()(yusaDraftVersions.slice(start));
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.equal(result.persona.hp, 145);
+  assert.equal(result.persona.unique_buffs.length, 8);
+  assert.equal(result.persona.unique_buffs.find((entry) => entry.name === "天命").desc.includes("戦術スキル4を使用"), true);
+});
