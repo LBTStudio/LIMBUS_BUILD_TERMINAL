@@ -110,20 +110,30 @@
     const editorialStart = lines.findIndex((line) =>
       /^(?:人格コンセプトとして|カタログスペック|パッシブ\s*\d*\s*コンセプト|S\s*\d+(?:[-－ー]\d+)?\s*コンセプト|援護防御コンセプト)/.test(forMatch(line))
     );
-    if (editorialStart >= 0) {
-      const definitions = [];
-      for (let index = editorialStart; index < lines.length; index += 1) {
-        const match = lines[index].match(/^\[([a-z])\]\s*\S/u);
-        if (match) definitions.push({ index, key: match[1] });
-      }
-      const keys = new Set(definitions.map((entry) => entry.key));
-      if (keys.size) {
-        const firstDefinition = Math.min(...definitions.map((entry) => entry.index));
-        lines = lines.slice(0, firstDefinition).map((line) =>
-          line.replace(/\[([a-z])\]/g, (token, key) => keys.has(key) ? "" : token)
-        );
-        warnings.push("対応する脚注定義を確認したため、本文中の脚注参照と脚注説明を取り除きました。固有キーワードの角括弧は保持しています。");
-      }
+    const definitionSearchStart = editorialStart >= 0 ? editorialStart : Math.max(0, lines.length - 40);
+    const definitions = [];
+    for (let index = definitionSearchStart; index < lines.length; index += 1) {
+      const match = lines[index].match(/^\[([a-z])\]\s*\S/u);
+      if (match) definitions.push({ index, key: match[1] });
+    }
+    const definedKeys = new Set(definitions.map((entry) => entry.key));
+    const inlineKeys = new Set();
+    for (const line of lines) {
+      for (const match of line.matchAll(/\[([a-z])\]/g)) inlineKeys.add(match[1]);
+    }
+    // 脚注一覧が貼り付け範囲外でも、複数種類の単文字参照が本文に集中する場合は脚注群と判定する。
+    // 単独の[a]等は固有名の可能性があるため、この推定だけでは削除しない。
+    const keys = definedKeys.size ? definedKeys : (inlineKeys.size >= 3 ? inlineKeys : new Set());
+    if (keys.size) {
+      const firstDefinition = definitions.length
+        ? Math.min(...definitions.map((entry) => entry.index))
+        : lines.length;
+      lines = lines.slice(0, firstDefinition).map((line) =>
+        line.replace(/\[([a-z])\]/g, (token, key) => keys.has(key) ? "" : token)
+      );
+      warnings.push(definedKeys.size
+        ? "対応する脚注定義を確認したため、本文中の脚注参照と脚注説明を取り除きました。固有キーワードの角括弧は保持しています。"
+        : "複数種類の単文字注釈を検出したため脚注参照を取り除きました。実データの角括弧キーワードは保持しています。");
     }
     return { lines, warnings, error: "" };
   };
