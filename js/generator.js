@@ -568,11 +568,17 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
     const rankTokens=localRankTokens.length?localRankTokens:Array.from(scopePrefix.matchAll(/S(\d+)(?:-(\d+))?/gu));
     const explicitRanks=rankTokens.map((token)=>({slot:Number(token[1]),sub:token[2]==null?null:Number(token[2])}));
     const explicit=explicitRanks.length===1?explicitRanks[0]:null;
-    const lastIndexFor=(terms)=>Math.max(-1,...terms.map((term)=>scopePrefix.lastIndexOf(term)));
-    const scopedType=["斬撃","貫通","打撃","銃撃"].map((value)=>({value,index:lastIndexFor([value+"スキル",value+"ダメージ量",value+"威力"])}))
+    const lastIndexFor=(source,terms)=>Math.max(-1,...terms.map((term)=>source.lastIndexOf(term)));
+    const localType=["斬撃","貫通","打撃","銃撃"].map((value)=>({value,index:lastIndexFor(localPrefix,[value+"スキル",value+"ダメージ量",value+"威力"])}))
       .filter((item)=>item.index>=0).sort((a,b)=>b.index-a.index)[0]?.value||"";
-    const scopedSin=["憤怒","怠惰","傲慢","暴食","色欲","憂鬱","嫉妬"].map((value)=>({value,index:lastIndexFor([value+"属性のスキル",value+"ダメージ量"])}))
+    const sharedType=["斬撃","貫通","打撃","銃撃"].map((value)=>({value,index:lastIndexFor(inheritedPrefix,[value+"属性のスキル",value+"スキル"])}))
       .filter((item)=>item.index>=0).sort((a,b)=>b.index-a.index)[0]?.value||"";
+    const scopedType=localType||sharedType;
+    const localSin=["憤怒","怠惰","傲慢","暴食","色欲","憂鬱","嫉妬"].map((value)=>({value,index:lastIndexFor(localPrefix,[value+"属性のスキル",value+"ダメージ量"])}))
+      .filter((item)=>item.index>=0).sort((a,b)=>b.index-a.index)[0]?.value||"";
+    const sharedSin=["憤怒","怠惰","傲慢","暴食","色欲","憂鬱","嫉妬"].map((value)=>({value,index:lastIndexFor(inheritedPrefix,[value+"属性のスキル"])}))
+      .filter((item)=>item.index>=0).sort((a,b)=>b.index-a.index)[0]?.value||"";
+    const scopedSin=localSin||sharedSin;
     const step=effectPrefix.match(new RegExp("(?:消費した)?"+subject+"(?:の数値|の数)?(\\d+)(?:ごとに|ごと|につき)","u"));
     const stepAfter=segment.match(/(?:数値|数)(\d+)(?:ごとに|ごと|につき)(?:\d+)?増加/u);
     const div=effectPrefix.match(new RegExp(subject+"(?:の数値)?[/÷](\\d+)だけ","u"));
