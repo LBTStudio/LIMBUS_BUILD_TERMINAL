@@ -820,11 +820,20 @@ test("固有欄の「20以上なら」は固有値20以上の条件として解�
     name:"デリバリーキャリア",max:99,initial:0,
     desc:"20以上ならマッチ威力増加1、斬撃ダメージ量増加2を得る"
   }];
+  state.skills=[
+    {rank:"スキル1",name:"一閃",type:"斬撃",effect:"",dice:[{roll:"1d6",effect:""}]},
+    {rank:"スキル2",name:"貫通突き",type:"貫通",effect:"",dice:[{roll:"1d6",effect:""}]}
+  ];
   const parsed=generator.collectOwnUniqueScales(state);
-  assert.ok(parsed.some((entry)=>entry.kind==="match"&&entry.expr.includes("/100")));
-  assert.ok(parsed.some((entry)=>entry.kind==="damage"&&entry.expr.includes("/100")));
-  assert.ok(parsed.every((entry)=>entry.scope.type==="斬撃"||entry.kind==="match"));
+  const matchBonus=parsed.find((entry)=>entry.kind==="match");
+  const slashDamage=parsed.find((entry)=>entry.kind==="damage");
+  assert.ok(matchBonus&&matchBonus.expr.includes("/100"));
+  assert.equal(matchBonus.scope.type,"","斬撃ダメージ量の属性指定をマッチ威力へ漏らさない");
+  assert.ok(slashDamage&&slashDamage.expr.includes("/100"));
+  assert.equal(slashDamage.scope.type,"斬撃");
   const formulas=generator.resolveFormulas(state);
   assert.ok(formulas.find((entry)=>entry.name==="MT").expr.includes("デリバリーキャリア"));
-  assert.ok(formulas.find((entry)=>entry.name==="DM").expr.includes("デリバリーキャリア"));
+  assert.ok(formulas.find((entry)=>entry.name==="DM_S1").expr.includes("デリバリーキャリア"));
+  assert.equal(formulas.some((entry)=>entry.name==="DM_S2"),false,"斬撃ダメージ補正を貫通スキルへ適用しない");
+  assert.doesNotMatch(formulas.find((entry)=>entry.name==="DM").expr,/デリバリーキャリア/);
 });
