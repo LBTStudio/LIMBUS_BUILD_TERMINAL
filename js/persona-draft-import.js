@@ -61,17 +61,72 @@
     const match = wrapped.map(([pattern]) => raw.match(pattern)).find(Boolean);
     return clean(match ? match[1] : raw);
   };
+  const stripPersonaNameMetadata = (value) => clean(value)
+    .replace(/\s+(?:RANK|LANK|ランク)\s*[:：]?\s*(?:MAX\b|[0-9]{1,3})(?=\s|$)[\s\S]*$/i, "")
+    .replace(/\s+同期(?:元|先)\s*[:：][\s\S]*$/i, "")
+    .trim();
   const personaNameFromLine = (line) => {
-    const raw = clean(line).replace(/^`{3,}\s*|\s*`{3,}$/g, "").trim();
+    const raw = clean(line).replace(/^\x60{3,}\s*|\s*\x60{3,}$/g, "").trim();
     const normalized = forMatch(line);
     const labeled = normalized.match(/^(?:人格\s*(?:名|名称)?|名称)\s*:\s*(.+)$/i);
     const labeledRaw = raw.match(/^(?:人格\s*(?:名|名称)?|名称)\s*[:：]\s*(.+)$/i);
-    if (labeled) return { value: stripPersonaQuotes(labeledRaw ? labeledRaw[1] : labeled[1]), labeled: true };
-    const quoted = raw.match(/^[「『\"]\s*([^」』\"]+?)\s*[」』\"]/);
-    if (quoted) return stripPersonaQuotes(quoted[1]);
+    if (labeled) return { value: stripPersonaNameMetadata(stripPersonaQuotes(labeledRaw ? labeledRaw[1] : labeled[1])), labeled: true };
+    const quoted = raw.match(/^[「『"]\s*([^」』"]+?)\s*[」』"]/);
+    if (quoted) return stripPersonaNameMetadata(stripPersonaQuotes(quoted[1]));
     return "";
   };
   const findLastSyncDraftStart = (lines) => lines.reduce((found, line, index) => /同期\s*(?:MAX)?\s*草案/i.test(forMatch(line)) ? index : found, -1);
+  const stripDraftCodeFence = (raw) => {
+    const line = clean(raw);
+    if (/^\x60{3,}(?:[A-Za-z0-9_-]+)?\s*$/.test(line)) return "";
+    return line.replace(/^\x60{3,}\s*/, "").replace(/\s*\x60{3,}\s*$/, "").trim();
+  };
+  const preparePersonaDraftLines = (sourceLines) => {
+    let lines = (sourceLines || []).map(stripDraftCodeFence);
+    const warnings = [];
+
+    // 同名人格の旧版と最新版を同時に貼った場合、最後の版だけを解析する。
+    const nameStarts = [];
+    lines.forEach((line, index) => {
+      const found = personaNameFromLine(line);
+      if (found && typeof found === "object" && found.labeled && found.value) {
+        nameStarts.push({ index, name: forMatch(found.value).replace(/[\s　]/g, "") });
+      }
+    });
+    if (nameStarts.length > 1) {
+      const names = new Set(nameStarts.map((entry) => entry.name));
+      if (names.size !== 1) {
+        return {
+          lines, warnings,
+          error: "複数の異なる人格データが含まれています。人格ごとに分けて貼り付けてください。混在を防ぐため解析を中止しました。"
+        };
+      }
+      lines = lines.slice(nameStarts[nameStarts.length - 1].index);
+      warnings.push("同名人格の複数版を検出したため、最後に記載された版だけを解析しました。旧版と最新版の内容は混ぜていません。");
+    }
+
+    // [a] 等は末尾に対応する脚注定義がある場合だけ脚注として取り除く。
+    // [破裂爆発]・[天命]・[所属-ユサ] 等の実データ名は変更しない。
+    const editorialStart = lines.findIndex((line) =>
+      /^(?:人格コンセプトとして|カタログスペック|パッシブ\s*\d*\s*コンセプト|S\s*\d+(?:[-－ー]\d+)?\s*コンセプト|援護防御コンセプト)/.test(forMatch(line))
+    );
+    if (editorialStart >= 0) {
+      const definitions = [];
+      for (let index = editorialStart; index < lines.length; index += 1) {
+        const match = lines[index].match(/^\[([a-z])\]\s*\S/u);
+        if (match) definitions.push({ index, key: match[1] });
+      }
+      const keys = new Set(definitions.map((entry) => entry.key));
+      if (keys.size) {
+        const firstDefinition = Math.min(...definitions.map((entry) => entry.index));
+        lines = lines.slice(0, firstDefinition).map((line) =>
+          line.replace(/\[([a-z])\]/g, (token, key) => keys.has(key) ? "" : token)
+        );
+        warnings.push("対応する脚注定義を確認したため、本文中の脚注参照と脚注説明を取り除きました。固有キーワードの角括弧は保持しています。");
+      }
+    }
+    return { lines, warnings, error: "" };
+  };
   const normalizeRank = (raw, fallback) => {
     const rank = toHalfWidth(raw).replace(/\s+/g, "");
     return rank ? `スキル${rank}` : `スキル${fallback}`;
@@ -233,6 +288,10 @@
       const line = clean(lines[index]);
       const normalized = forMatch(line);
       if (!line || /^外付け補正/.test(line)) continue;
+      if (/^(?:人格コンセプトとして|カタログスペック|パッシブ\s*\d*\s*コンセプト|S\s*\d+(?:[-－ー]\d+)?\s*コンセプト|援護防御コンセプト)/.test(normalized)) {
+        push();
+        break;
+      }
       const title = sectionTitle(line);
       if (/固有/.test(title) || /^(固有(?:-|$)|固有-同期MAX)/.test(normalized)) {
         push();
@@ -622,7 +681,10 @@
     const errors = [];
     const warnings = [];
     if (original.length < 8) return { ok: false, errors: ["草案テキストを貼り付けてください。"], warnings, persona: null };
-    const allLines = linesOf(original);
+    const prepared = preparePersonaDraftLines(linesOf(original));
+    warnings.push(...prepared.warnings);
+    if (prepared.error) return { ok: false, errors: [prepared.error], warnings, persona: null };
+    const allLines = prepared.lines;
     const syncStart = findLastSyncDraftStart(allLines);
     const lines = syncStart >= 0 ? allLines.slice(syncStart + 1) : allLines;
     const text = lines.map(forMatch).join("\n");
