@@ -889,3 +889,38 @@ test("属性限定の固有値倍率は旧式の共通注入へ漏らさず、�
   assert.equal(formulas.some((f)=>f.name==="DM_S2"),false);
   assert.doesNotMatch(formulas.find((f)=>f.name==="DM").expr,/戦闘感覚/,"共通DMへ漏らさない");
 });
+
+
+test("一つの固有説明文にS1とS2の補正が続く場合、それぞれのスキル式だけへ振り分ける", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"固有値",max:10,initial:0,desc:"S1のダメージ量+1、S2のダメージ量+2"}];
+  state.skills=[
+    {rank:"スキル1",name:"一閃",type:"斬撃",effect:"",dice:[{roll:"1d6",effect:""}]},
+    {rank:"スキル2",name:"二閃",type:"斬撃",effect:"",dice:[{roll:"1d6",effect:""}]},
+    {rank:"スキル3",name:"三閃",type:"斬撃",effect:"",dice:[{roll:"1d6",effect:""}]}
+  ];
+  const formulas=generator.resolveFormulas(state);
+  assert.ok(formulas.find((f)=>f.name==="DM_S1")?.expr.includes("固有値"));
+  assert.ok(formulas.find((f)=>f.name==="DM_S2")?.expr.includes("固有値"));
+  assert.equal(formulas.some((f)=>f.name==="DM_S3"),false);
+  assert.equal((formulas.find((f)=>f.name==="DM_S1").expr.match(/固有値/g)||[]).length,1);
+  assert.equal((formulas.find((f)=>f.name==="DM_S2").expr.match(/固有値/g)||[]).length,1);
+  assert.doesNotMatch(formulas.find((f)=>f.name==="DM").expr,/固有値/);
+});
+
+test("一つの固有説明文に斬撃・貫通ダメージ補正が続く場合、各属性の式だけへ振り分ける", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"固有値",max:10,initial:0,desc:"斬撃ダメージ量+1、貫通ダメージ量+2"}];
+  state.skills=[
+    {rank:"スキル1",name:"一閃",type:"斬撃",effect:"",dice:[{roll:"1d6",effect:""}]},
+    {rank:"スキル2",name:"穿つ",type:"貫通",effect:"",dice:[{roll:"1d6",effect:""}]}
+  ];
+  const formulas=generator.resolveFormulas(state);
+  assert.ok(formulas.find((f)=>f.name==="DM_S1")?.expr.includes("固有値"));
+  assert.ok(formulas.find((f)=>f.name==="DM_S2")?.expr.includes("固有値"));
+  assert.match(formulas.find((f)=>f.name==="DM_S1").expr,/\\*1/);
+  assert.match(formulas.find((f)=>f.name==="DM_S2").expr,/\\*2/);
+  assert.doesNotMatch(formulas.find((f)=>f.name==="DM").expr,/固有値/);
+});
