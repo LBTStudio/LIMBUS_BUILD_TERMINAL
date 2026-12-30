@@ -1115,3 +1115,14 @@ test("上限99で10ごとの段階式を安全に表現できない場合は該�
     "長大または不安定な補間式を近似で代入しない");
   assert.equal(generator.resolveFormulas(state).some((entry)=>entry.name==="DPLUS_S4_D1"),false);
 });
+
+
+test("上限24の段階補正は整数の各値で厳密な段階数を返す", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"二十四段階",max:24,desc:"数値5ごとにダメージ量+3（最大9）"}];
+  const parsed=generator.collectOwnUniqueScales(state).find((entry)=>entry.buff==="二十四段階"&&entry.kind==="damage");
+  assert.ok(parsed);
+  const evaluate=new Function("x","return "+parsed.expr.replaceAll("{二十四段階}","x"));
+  for(let value=0;value<=24;value++)assertNear(evaluate(value),Math.min(Math.floor(value/5)*3,9),"固有値="+value);
+});
