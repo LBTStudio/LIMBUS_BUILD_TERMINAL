@@ -14,12 +14,26 @@ test("端末内自動保存は成功と失敗を区別し、保存不能時に�
   assert.match(state, /phase: "error", savedAt: null, error:/);
   assert.match(state, /saveStatus/);
   assert.match(app, /const saveStateLabel = saveStatus\.phase/);
-  assert.match(app, /backup\.textContent = "\\u4F5C\\u696D\\u72B6\\u614B\\u3092\\u4FDD\\u5B58"/);
+  assert.match(app, /backup\.textContent = "作業状態をJSONへ退避"/);
   assert.match(app, /anchor\.dataset\.autosave = saveStateLabel/);
   assert.match(app, /anchor\.dataset\.autosaveState = saveStatus\.phase/);
   assert.ok(app.includes("anchor.setAttribute") && app.includes("${QUICK_SEARCH_SHORTCUT}") && app.includes("saveStateLabel"), "検索ボタンの読み上げ名にOS別キーと保存状態を含める");
   assert.ok(app.indexOf("const saveStateLabel") < app.indexOf("window.App = App;"), "自動保存状態の副作用はAppコンポーネント内に置く");
   assert.match(app, /return \(\) => indicator\.remove\(\);/);
+});
+
+test("自動保存エラーは原因別診断・安全な限定再試行・JSON退避を表示する", () => {
+  assert.match(state, /STORAGE_DIAGNOSTIC_GUIDES/);
+  assert.match(state, /function recordStorageDiagnostic/);
+  assert.match(state, /function classifyStorageException/);
+  assert.match(state, /retryAttempt < 2/);
+  assert.match(state, /diagnostic\.retryable === true/);
+  assert.match(state, /window\.LBT_storageDiagnostics/);
+  assert.match(app, /autosave-diagnostic-panel/);
+  assert.match(app, /技術的な原因・診断コード/);
+  assert.match(app, /作業状態をJSONへ退避/);
+  assert.match(app, /protectUnsavedWork/);
+  assert.match(app, /retrySave\(\)/);
 });
 
 test("保存導線の用語を統一し、部分復元前に適用範囲を要約する", () => {
@@ -241,4 +255,10 @@ test("検索ショートカットはOSごとにCtrl+K／⌘Kを表示し、両�
   assert.ok(app.includes('React.createElement("kbd", null, QUICK_SEARCH_SHORTCUT)'));
   assert.ok(app.includes("e.ctrlKey || e.metaKey"));
   assert.ok(app.includes("${QUICK_SEARCH_SHORTCUT}"));
+});
+
+
+test("保存待ち・再試行中もページ離脱前に未保存警告を出す", () => {
+  assert.match(app, /\["error", "saving", "retrying"\]\.includes\(saveStatus\.phase\)/);
+  assert.match(app, /protectUnsavedWork/);
 });

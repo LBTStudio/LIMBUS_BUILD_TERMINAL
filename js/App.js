@@ -2138,7 +2138,7 @@ const RailNavigation = ({ sections, current, dispatch, onOpenUtilities, onOpenIm
       }, h("span", { className: "rail-icon" }, h(Icon, { name: "upload", size: 18 })), h("span", { className: "rail-label" }, "データ取り込み")) : null
     )),
     h("div", { className: "rail-foot" },
-      h("div", null, "状態：", h("span", { className: "rail-save-state" + (saveStatus?.phase === "error" ? " is-error" : "") }, saveStatus?.phase === "saved" ? "自動保存済み" : saveStatus?.phase === "error" ? "保存を確認" : "自動保存中")),
+      h("div", null, "状態：", h("span", { className: "rail-save-state" + (saveStatus?.phase === "error" ? " is-error" : "") }, saveStatus?.phase === "saved" ? "自動保存済み" : saveStatus?.phase === "error" ? "保存を確認" : saveStatus?.phase === "retrying" ? "保存を再試行中" : "自動保存中")),
       h("small", null, "誤操作は上部の元に戻すで戻せます。"),
       h("button", { type: "button", className: "rail-foot-action", onClick: onOpenUtilities, "aria-haspopup": "dialog" }, "保存・共有を開く"))
   );
@@ -2261,7 +2261,7 @@ const HomeLauncher = ({
         h("div", { className: "btype-home-context" },
           h("span", null, "対象 ", h("strong", null, charName || "キャラクター名未設定")),
           h("span", { className: "btype-home-save", "data-save-state": saveStatus?.phase || "saving" },
-            saveStatus?.phase === "saved" ? "自動保存済み" : saveStatus?.phase === "error" ? "保存状態を確認" : "自動保存中"
+            saveStatus?.phase === "saved" ? "自動保存済み" : saveStatus?.phase === "error" ? "保存状態を確認" : saveStatus?.phase === "retrying" ? "保存を再試行中" : "自動保存中"
           )
         ),
         h("button", {
@@ -2474,7 +2474,7 @@ const ImportRouterDialog = ({ onClose, onSelect }) => {
 
 const App = () => {
   const [importRouterOpen, setImportRouterOpen] = React.useState(false);
-  const [state, dispatch, { undo, redo, canUndo, canRedo, saveStatus, resetHistory }] = useAppState();
+  const [state, dispatch, { undo, redo, canUndo, canRedo, saveStatus, retrySave, resetHistory }] = useAppState();
   const latestStateRef = React.useRef(state);
   latestStateRef.current = state;
   const [cpOpen, setCpOpen] = React.useState(false);
@@ -2605,34 +2605,158 @@ const App = () => {
   };
   const selectedImportGroups = importData ? IMPORT_GROUPS.filter((g) => importSel[g.key] && g.fields.some((f) => f in importData)) : [];
   const selectedImportLabel = selectedImportGroups.length ? selectedImportGroups.map((g) => g.label).join("\u30FB") : "\u9078\u629E\u306A\u3057";
-  const saveStateLabel = saveStatus.phase === "error" ? "\u7AEF\u672B\u5185\u4FDD\u5B58\u4E0D\u53EF" : saveStatus.phase === "saved" ? "\u7AEF\u672B\u5185\u306B\u81EA\u52D5\u4FDD\u5B58\u6E08\u307F" : "\u7AEF\u672B\u5185\u3078\u81EA\u52D5\u4FDD\u5B58\u4E2D";
+  const saveDiagnostic = saveStatus.diagnostic
+    || window.LBT_storageDiagnostics?.getLast?.()
+    || window.__LBT_STORAGE_DIAGNOSTIC__
+    || null;
+  const saveStateLabel = saveStatus.phase === "error" ? "端末内保存不可"
+    : saveStatus.phase === "saved" ? "端末内に自動保存済み"
+    : saveStatus.phase === "retrying" ? "端末内保存を再試行中"
+    : saveStatus.phase === "idle" ? "アカウント選択後に保存"
+    : "端末内へ自動保存中";
   React.useEffect(() => {
     const host = document.querySelector(".topbar");
     const anchor = host?.querySelector(".topbar-search");
     if (!host || !anchor) return;
     anchor.dataset.autosave = saveStateLabel;
     anchor.dataset.autosaveState = saveStatus.phase;
-    anchor.setAttribute("aria-label", `\u30AF\u30A4\u30C3\u30AF\u691C\u7D22 ${QUICK_SEARCH_SHORTCUT}\u3002${saveStateLabel}`);
-    const indicator = document.getElementById("lbt-autosave-status") || document.createElement("div");
+    anchor.setAttribute("aria-label", `クイック検索 ${QUICK_SEARCH_SHORTCUT}。保存状態：${saveStateLabel}`);
+    const indicator = document.getElementById("lbt-autosave-status") || document.createElement("section");
     indicator.id = "lbt-autosave-status";
     indicator.className = `topbar-save-state is-${saveStatus.phase}`;
-    indicator.setAttribute("role", "status");
+    indicator.setAttribute("role", saveStatus.phase === "error" ? "alert" : "status");
+    indicator.setAttribute("aria-live", saveStatus.phase === "error" ? "assertive" : "polite");
     indicator.setAttribute("aria-atomic", "true");
-    indicator.title = saveStatus.phase === "saved" && saveStatus.savedAt ? `\u7AEF\u672B\u5185\u4FDD\u5B58: ${new Date(saveStatus.savedAt).toLocaleTimeString()}` : saveStateLabel;
+    indicator.title = saveStatus.phase === "saved" && saveStatus.savedAt
+      ? `端末内保存：${new Date(saveStatus.savedAt).toLocaleTimeString()}` : saveStateLabel;
+    indicator.replaceChildren();
+
     const label = document.createElement("span");
+    label.className = "autosave-status-label";
     label.textContent = saveStateLabel;
-    indicator.replaceChildren(label);
+    indicator.appendChild(label);
+
     if (saveStatus.phase === "error") {
+      const diagnostic = saveDiagnostic || {
+        code: "save-failed",
+        title: "自動保存に失敗しました",
+        message: "失敗箇所の詳細を取得できませんでした。現在の作業状態をJSONへ退避してください。",
+        action: "他のタブを閉じ、保存先の容量とサイトデータへのアクセスを確認してください。",
+        retryable: false,
+        at: Date.now()
+      };
+      const panel = document.createElement("div");
+      panel.className = "autosave-diagnostic-panel";
+
+      const heading = document.createElement("strong");
+      heading.className = "autosave-diagnostic-title";
+      heading.textContent = diagnostic.title || "自動保存に失敗しました";
+      panel.appendChild(heading);
+
+      const message = document.createElement("p");
+      message.className = "autosave-diagnostic-message";
+      message.textContent = diagnostic.message || "保存処理が完了しませんでした。";
+      panel.appendChild(message);
+
+      const action = document.createElement("p");
+      action.className = "autosave-diagnostic-action";
+      action.textContent = "対処： " + (diagnostic.action || "JSONへ退避してから再読み込みしてください。");
+      panel.appendChild(action);
+
+      const actions = document.createElement("div");
+      actions.className = "autosave-diagnostic-actions";
+
       const backup = document.createElement("button");
       backup.type = "button";
-      backup.textContent = "\u4F5C\u696D\u72B6\u614B\u3092\u4FDD\u5B58";
-      backup.title = "\u73FE\u5728\u306E\u4F5C\u696D\u72B6\u614B\u3092\u30D5\u30A1\u30A4\u30EB\u3068\u3057\u3066\u4FDD\u5B58";
+      backup.className = "autosave-diagnostic-primary";
+      backup.textContent = "作業状態をJSONへ退避";
+      backup.title = "現在の作業状態をファイルとして保存";
       backup.onclick = () => exportState(state);
-      indicator.appendChild(backup);
+      actions.appendChild(backup);
+
+      if (diagnostic.retryable === true) {
+        const retry = document.createElement("button");
+        retry.type = "button";
+        retry.textContent = "再試行";
+        retry.title = "最新の作業状態を安全確認付きで再保存";
+        retry.onclick = () => retrySave();
+        actions.appendChild(retry);
+      }
+
+      const copy = document.createElement("button");
+      copy.type = "button";
+      copy.textContent = "診断情報をコピー";
+      copy.title = "作業データを含まない原因情報をコピー";
+      copy.onclick = async () => {
+        const report = [
+          "LIMBUS BUILD TERMINAL 自動保存診断",
+          "code: " + String(diagnostic.code || "unknown"),
+          "category: " + String(diagnostic.category || "unknown"),
+          "operation: " + String(diagnostic.operation || "unknown"),
+          "scope: " + String(diagnostic.scope || "unknown"),
+          "time: " + new Date(diagnostic.at || Date.now()).toISOString(),
+          "error: " + String(diagnostic.errorName || "") + " " + String(diagnostic.errorMessage || ""),
+          "cause: " + String(diagnostic.causeCode || ""),
+          "appVersion: " + String(window.LBT_VERSION || "unknown")
+        ].join("\n");
+        try {
+          if (!navigator.clipboard?.writeText) throw new Error("clipboard-unavailable");
+          await navigator.clipboard.writeText(report);
+          copy.textContent = "コピーしました";
+        } catch (_) {
+          copy.textContent = "コピー不可（詳細を展開）";
+        }
+      };
+      actions.appendChild(copy);
+      panel.appendChild(actions);
+
+      const details = document.createElement("details");
+      details.className = "autosave-diagnostic-details";
+      const summary = document.createElement("summary");
+      summary.textContent = "技術的な原因・診断コード";
+      details.appendChild(summary);
+      const technical = document.createElement("dl");
+      technical.className = "autosave-diagnostic-technical";
+      const fields = [
+        ["診断コード", diagnostic.code],
+        ["処理", diagnostic.operation],
+        ["対象", diagnostic.scope],
+        ["ブラウザー例外", diagnostic.errorName],
+        ["例外メッセージ", diagnostic.errorMessage],
+        ["関連する原因", diagnostic.causeCode],
+        ["発生時刻", diagnostic.at ? new Date(diagnostic.at).toLocaleString() : ""]
+      ];
+      fields.forEach(([name, value]) => {
+        if (!value) return;
+        const term = document.createElement("dt");
+        term.textContent = name;
+        const description = document.createElement("dd");
+        description.textContent = String(value);
+        technical.append(term, description);
+      });
+      details.appendChild(technical);
+      panel.appendChild(details);
+      indicator.appendChild(panel);
     }
-    anchor.insertAdjacentElement("afterend", indicator);
+
+    if (saveStatus.phase === "error") {
+      host.insertAdjacentElement("afterend", indicator);
+    } else {
+      anchor.insertAdjacentElement("afterend", indicator);
+    }
     return () => indicator.remove();
-  }, [saveStatus.phase, saveStatus.savedAt, saveStateLabel, state]);
+  }, [saveStatus.phase, saveStatus.savedAt, saveStateLabel, saveDiagnostic, retrySave, state]);
+
+  React.useEffect(() => {
+    if (!["error", "saving", "retrying"].includes(saveStatus.phase)) return;
+    const protectUnsavedWork = (event) => {
+      event.preventDefault();
+      event.returnValue = "";
+      return "";
+    };
+    window.addEventListener("beforeunload", protectUnsavedWork);
+    return () => window.removeEventListener("beforeunload", protectUnsavedWork);
+  }, [saveStatus.phase]);
   React.useEffect(() => {
     const onKey = (e) => {
       const isCtrl = e.ctrlKey || e.metaKey;
@@ -2819,7 +2943,7 @@ const App = () => {
   const utilityActions = [
     { key: "undo", icon: "undo", label: "元に戻す", note: "直前の編集を取り消します。", onClick: undo },
     { key: "redo", icon: "redo", label: "やり直す", note: "取り消した編集をもう一度適用します。", onClick: redo },
-    { key: "work", icon: "download", scope: "このビルド", label: "現在の作業状態を保存", note: saveStatus.phase === "error" ? "端末内自動保存が使えません。作業を失わないよう、ファイルとして保存してください。" : "端末内には自動保存されています。別端末への移動・長期保管にはファイルとして保存してください。", onClick: () => exportState(state) },
+    { key: "work", icon: "download", scope: "このビルド", label: "現在の作業状態を保存", note: saveStatus.phase === "error" ? "保存エラー：" + (saveDiagnostic?.title || "原因を確認してください。") + " JSONへ退避してください。" : "端末内には自動保存されています。別端末への移動・長期保管にはファイルとして保存してください。", onClick: () => exportState(state) },
     { key: "library", icon: "archive", scope: "所持データ", label: "所持ライブラリを保存", note: "所持人格・E.G.O・保存済みビルドを書き出して、別端末へ引き継ぎます。", tone: "is-library-save", onClick: () => exportRoster(state) },
     { key: "import", icon: "upload", label: "保存データを読み込む", note: "読み込む範囲を確認して、現在の作業へ適用します。", onClick: () => fileRef.current?.click() },
     { key: "preview", icon: "eye", label: previewOpen ? "プレビューを閉じる" : "プレビューを開く", note: "メモ、パレット、JSONの出力結果を確認します。", onClick: togglePreview },
