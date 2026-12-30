@@ -4142,15 +4142,36 @@ function saveActiveAccountState(state, accountId) {
   }
   return true;
 }
-function acquireStorageLease(key) {
+function acquireStorageLease(key, busyCode = "account-lock-busy") {
   const existing = readStorageRaw(key);
   if (existing) {
     const lockedAt = Number(String(existing).split("|")[0]) || 0;
-    if (!lockedAt || Date.now() - lockedAt < 30000) return null;
-    removeStorageRaw(key);
+    if (!lockedAt || Date.now() - lockedAt < 30000) {
+      recordStorageDiagnostic(busyCode, {
+        operation: "acquire-lock",
+        scope: storageScopeForKey(key)
+      });
+      return null;
+    }
+    if (!removeStorageRaw(key)) {
+      recordStorageDiagnostic("account-lock-failed", {
+        operation: "reclaim-expired-lock",
+        scope: storageScopeForKey(key)
+      });
+      return null;
+    }
   }
-  const marker = `${Date.now()}|${Math.random().toString(36).slice(2)}`;
-  if (!writeStorageRaw(key, marker) || readStorageRaw(key) !== marker) return null;
+  const marker = \`${Date.now()}|\${"1wegjfhsvst"}\`;
+  if (!writeStorageRaw(key, marker)) return null;
+  if (readStorageRaw(key) !== marker) {
+    const previous = getStorageDiagnostic();
+    recordStorageDiagnostic("storage-readback-mismatch", {
+      operation: "verify-lock",
+      scope: storageScopeForKey(key),
+      causeCode: previous?.code || ""
+    });
+    return null;
+  }
   return marker;
 }
 function withAccountIndexWriteLockAsync(operation) {
