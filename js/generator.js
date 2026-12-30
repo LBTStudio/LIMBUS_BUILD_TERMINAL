@@ -556,7 +556,7 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
     // 外部対象条件より後ろにある補正は自己完結できないため計算しない。
     const before=text.slice(0,m.index);
     // 固有名自体に「敵の」「対象の」等が含まれても、所有者自身の状態名を外部対象と誤認しない。
-    const externalProbe=before.replace(new RegExp(escaped,"gu"),"");
+    const externalProbe=text.replace(new RegExp(escaped,"gu"),"");
     if(externalRe.test(externalProbe))return;
     const previousTarget=index>0?targets[index-1]:null;
     const localPrefix=text.slice(previousTarget?previousTarget.index+previousTarget[0].length:0,m.index);
@@ -666,7 +666,7 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
       dieEffectContains:/火傷を付与するダイス/u.test(text)?"火傷":/銃撃ダイス/u.test(text)?"銃撃":/弾丸を消費するダイス/u.test(text)?"弾丸":"",
       basic:/基本(?:攻撃)?スキル/u.test(text),
       sin:["憤怒","怠惰","傲慢","暴食","色欲","憂鬱","嫉妬"].find((v)=>text.includes(v+"属性のスキル")||text.includes(v+"ダメージ量"))||"",
-      type:["斬撃","貫通","打撃","銃撃"].find((v)=>text.includes(v+"スキル")||text.includes(v+"ダメージ量"))||""
+      type:["斬撃","貫通","打撃","銃撃"].find((v)=>text.includes(v+"スキル")||text.includes(v+"ダメージ量")||text.includes(v+"威力"))||""
     };
     const kind=/マッチ威力/u.test(m[1])?"match":
       /(?:スキル威力)/u.test(m[1])?"skill":
