@@ -512,9 +512,24 @@ function ownUniqueScaleClauses(text) {
   return String(text || "").replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0)-0xFEE0))
     .replace(/[＋]/g,"+").replace(/[－−―]/g,"-").split(/[。\n；;]/u).map((v)=>v.trim()).filter(Boolean);
 }
-const OWN_UNIQUE_MAX_EXACT_RANGE = 32;
+const OWN_UNIQUE_MAX_EXACT_RANGE = 24;
 const OWN_UNIQUE_MAX_LARGE_RANGE = 120;
 const OWN_UNIQUE_MAX_LAGRANGE_TERMS = 4;
+function ownUniqueScaleNewton(variable, values) {
+  let row=values.map((value)=>Number(value));
+  const coefficients=[];
+  while(row.length){
+    coefficients.push(row[0]);
+    const next=[];
+    for(let index=0;index<row.length-1;index++)next.push(row[index+1]-row[index]);
+    row=next;
+  }
+  let inner=String(coefficients[coefficients.length-1]||0);
+  for(let order=coefficients.length-2;order>=1;order--){
+    inner="("+coefficients[order]+"+("+variable+"-"+order+")/"+(order+1)+"*"+inner+")";
+  }
+  return "("+coefficients[0]+"+"+variable+"*("+inner+"))";
+}
 function ownUniqueScaleLagrangeNode(variable, node, max) {
   const factors=[];
   for(let value=0;value<=max;value++){
@@ -525,16 +540,17 @@ function ownUniqueScaleLagrangeNode(variable, node, max) {
   return factors.length ? "("+factors.join("*")+")" : "1";
 }
 function ownUniqueScaleGate(variable, threshold, max) {
-  const n=Math.floor(Number(threshold)), upper=Math.floor(Number(max));
+  const n=Math.floor(Number(threshold)),upper=Math.floor(Number(max));
   if(!Number.isFinite(n)||!Number.isFinite(upper)||upper<=0)return "";
   if(n<=0)return "1";
   if(n>upper)return "0";
-  // CCFOLIA向けの整数閾値判定。有限範囲のLagrange補間で、整数入力に対して厳密に0/1を返す。
-  // 中間域の高次数式は長さと数値安定性が悪化するため、誤計算せず未対応として返す。
-  const lowerCount=n, upperCount=upper-n+1;
-  const terms=Math.min(lowerCount,upperCount);
-  if(upper>OWN_UNIQUE_MAX_EXACT_RANGE &&
-    (upper>OWN_UNIQUE_MAX_LARGE_RANGE || terms>OWN_UNIQUE_MAX_LAGRANGE_TERMS))return "";
+  if(upper<=OWN_UNIQUE_MAX_EXACT_RANGE){
+    const values=Array.from({length:upper+1},(_,value)=>value>=n?1:0);
+    return ownUniqueScaleNewton(variable,values);
+  }
+  // 高次数の中間閾値は巨大・不安定な式になるため、端点から4段階以内だけ補間する。
+  const lowerCount=n,upperCount=upper-n+1,terms=Math.min(lowerCount,upperCount);
+  if(upper>OWN_UNIQUE_MAX_LARGE_RANGE||terms>OWN_UNIQUE_MAX_LAGRANGE_TERMS)return "";
   if(lowerCount<=upperCount){
     const excluded=[];
     for(let node=0;node<n;node++)excluded.push(ownUniqueScaleLagrangeNode(variable,node,upper));
@@ -557,6 +573,13 @@ function ownUniqueScaleStep(variable, step, amount, cap, max, sourceMax=max) {
   const stride=Math.max(1,Math.floor(Number(step)||1)),unit=Math.abs(Number(amount)),limit=Math.floor(Number(cap));
   const upper=Math.min(max,Math.max(0,Number(sourceMax)||0));
   if(!max||!unit||!limit||!upper)return "0";
+  if(max<=OWN_UNIQUE_MAX_EXACT_RANGE){
+    const values=Array.from({length:max+1},(_,value)=>{
+      const steps=Math.floor(Math.min(value,upper)/stride);
+      return Math.sign(Number(amount))*Math.min(steps*unit,limit);
+    });
+    return ownUniqueScaleNewton(variable,values);
+  }
   const terms=[];
   for(let n=1;n*stride<=upper&&(n-1)*unit<limit;n++){
     const delta=Math.min(n*unit,limit)-Math.min((n-1)*unit,limit);
