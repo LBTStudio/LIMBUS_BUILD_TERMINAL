@@ -3769,21 +3769,48 @@ function accountsIndexRawIsUsable(raw) {
   return true;
 }
 function writeAccountsIndex(accounts) {
+  const readSequence = STORAGE_READ_FAILURE_SEQUENCE;
   const existing = readStorageRaw(ACCOUNTS_INDEX_KEY);
+  if (STORAGE_READ_FAILURE_SEQUENCE !== readSequence) {
+    blockSaveForLoadFailure(null, "storage-read-failed");
+    return false;
+  }
   /* 不正な索引を再構築で置き換える場合も、原文を確保できることが先。
      ここを唯一の書き込み境界にして、別の呼び出し元からの上書きも防ぐ。 */
   if (existing != null && !accountsIndexRawIsUsable(existing)
     && !preserveUnreadable(ACCOUNTS_INDEX_KEY, existing)) return false;
+  if (STORAGE_READ_FAILURE_SEQUENCE !== readSequence) {
+    blockSaveForLoadFailure(null, "storage-read-failed");
+    return false;
+  }
   const serialized = JSON.stringify({ version: 1, accounts });
   if (!writeStorageRaw(ACCOUNTS_INDEX_KEY, serialized)) return false;
-  return readStorageRaw(ACCOUNTS_INDEX_KEY) === serialized;
+  const readback = readStorageRaw(ACCOUNTS_INDEX_KEY);
+  if (STORAGE_READ_FAILURE_SEQUENCE !== readSequence) {
+    /* The write may have reached storage even though verification could not read it.
+       Restore the exact old index bytes (or absence) before reporting the failed write. */
+    if (existing == null) removeStorageRaw(ACCOUNTS_INDEX_KEY);
+    else writeStorageRaw(ACCOUNTS_INDEX_KEY, existing);
+    blockSaveForLoadFailure(null, "storage-read-failed");
+    return false;
+  }
+  return readback === serialized;
 }
 function readAccountsIndex() {
+  const readSequence = STORAGE_READ_FAILURE_SEQUENCE;
+  const failClosed = () => {
+    blockSaveForLoadFailure(null, "storage-read-failed");
+    return { version: 1, accounts: [], readFailed: true };
+  };
+  const readFailed = () => STORAGE_READ_FAILURE_SEQUENCE !== readSequence;
   const raw = readStorageRaw(ACCOUNTS_INDEX_KEY);
+  if (readFailed()) return failClosed();
   if (raw == null) {
     // 索引キー自体が消えても、保存本体が残っていれば復旧できるようにする。
     const recovered = recoverAccountsFromStorage();
+    if (readFailed()) return failClosed();
     if (recovered.length) writeAccountsIndex(recovered);
+    if (readFailed()) return failClosed();
     return { version: 1, accounts: recovered };
   }
   let parsed = null;
@@ -3791,8 +3818,10 @@ function readAccountsIndex() {
     parsed = JSON.parse(raw);
   } catch (_) {
     const recovered = recoverAccountsFromStorage();
+    if (readFailed()) return failClosed();
     if (recovered.length) writeAccountsIndex(recovered);
     else preserveUnreadable(ACCOUNTS_INDEX_KEY, raw);
+    if (readFailed()) return failClosed();
     return { version: 1, accounts: recovered };
   }
   const list = Array.isArray(parsed?.accounts) ? parsed.accounts : Array.isArray(parsed) ? parsed : null;
@@ -3800,8 +3829,10 @@ function readAccountsIndex() {
     // {} や accounts が文字列になったセーブ、あるいは空索引に見えるのに
     // 本体だけ残っている状態を「初回訪問」と誤認しない。
     const recovered = recoverAccountsFromStorage();
+    if (readFailed()) return failClosed();
     if (recovered.length) writeAccountsIndex(recovered);
     else if (!list) preserveUnreadable(ACCOUNTS_INDEX_KEY, raw);
+    if (readFailed()) return failClosed();
     return { version: 1, accounts: recovered };
   }
   /* The index is a lookup table, so one ID may refer to exactly one account blob.
@@ -3828,18 +3859,22 @@ function readAccountsIndex() {
         ...recovered.filter((entry) => !knownIds.has(entry.id))
       ];
       writeAccountsIndex(merged);
+      if (readFailed()) return failClosed();
       return { version: 1, accounts: merged };
     }
     preserveUnreadable(ACCOUNTS_INDEX_KEY, raw);
+    if (readFailed()) return failClosed();
   }
   /* A valid index can still be stale after another tab wrote a body but failed
      before its index update. Reattach every surviving primary body on read. */
   const recovered = recoverAccountsFromStorage();
+  if (readFailed()) return failClosed();
   const knownIds = new Set(accounts.map((entry) => entry.id));
   const missing = recovered.filter((entry) => !knownIds.has(entry.id));
   if (missing.length) {
     const merged = [...accounts, ...missing];
     writeAccountsIndex(merged);
+    if (readFailed()) return failClosed();
     return { version: 1, accounts: merged };
   }
   return { version: 1, accounts };
@@ -3883,6 +3918,7 @@ function migrateLegacyAccounts() {
   const storage = lbtStorage();
   if (!storage) return { accounts: [], activeId: null };
   const index = readAccountsIndex();
+  if (index.readFailed) return { accounts: [], activeId: null, readFailed: true };
   if (index.accounts.length) {
     let activeId = readStorageRaw(ACCOUNT_ACTIVE_KEY);
     if (!activeId || !index.accounts.some((entry) => entry.id === activeId)) {
@@ -4355,6 +4391,7 @@ function initialFreeSpirits() {
 
 function createAccount(name, purpose) {
   const index = readAccountsIndex();
+  if (index.readFailed) return null;
   const now = Date.now();
   const id = newAccountId(index.accounts);
   if (!id) return null;
@@ -4376,6 +4413,7 @@ function createAccount(name, purpose) {
      作成開始時に読んだ index をそのまま書くと、後から完了したタブが先に作られた
      別アカウントの索引エントリを消してしまう。索引書き込み直前の最新版へ追加する。 */
   const latestIndex = readAccountsIndex();
+  if (latestIndex.readFailed) return null;
   /* 索引自体がまだ無い初回環境では、上で書いた自分の本体を readAccountsIndex()
      が孤立本体として復旧し、同じIDを返すことがある。その行だけは作成競合では
      ないので除いて、フォームから入力された正式な名前・用途を持つ account を足す。 */
@@ -4388,7 +4426,7 @@ function createAccount(name, purpose) {
 }
 function updateAccount(id, patch) {
   const index = readAccountsIndex();
-  if (!index.accounts.some((entry) => entry.id === id)) return false;
+  if (index.readFailed || !index.accounts.some((entry) => entry.id === id)) return false;
   /* フォーム値を先に確定し、その間に別タブが作成したアカウントを
      書き戻し前の索引再読込で取り込む。開始時の一覧で全索引を上書きしない。 */
   const requestedName = patch?.name;
@@ -4396,7 +4434,7 @@ function updateAccount(id, patch) {
   const requestedPurpose = patch?.purpose;
   const hasPurpose = requestedPurpose !== void 0;
   const latestIndex = readAccountsIndex();
-  if (!latestIndex.accounts.some((entry) => entry.id === id)) return false;
+  if (latestIndex.readFailed || !latestIndex.accounts.some((entry) => entry.id === id)) return false;
   const accounts = latestIndex.accounts.map((entry) => entry.id === id ? {
     ...entry,
     name: hasName ? normalizeAccountName(requestedName, entry.name) : entry.name,
@@ -4407,7 +4445,7 @@ function updateAccount(id, patch) {
 }
 function switchAccount(id) {
   const index = readAccountsIndex();
-  if (!index.accounts.some((entry) => entry.id === id)) return false;
+  if (index.readFailed || !index.accounts.some((entry) => entry.id === id)) return false;
   return writeStorageRaw(ACCOUNT_ACTIVE_KEY, id);
 }
 /* ---- 削除のごみ箱（2026-12-08: 削除のUndo対応） ----
@@ -4482,6 +4520,7 @@ function undoDeleteAccount() {
      metadata is allowed to move. The source trash remains available on failure. */
   if (readStorageRaw(bodyKey) !== stateRaw) return false;
   const index = readAccountsIndex();
+  if (index.readFailed) return false;
   let accounts = index.accounts;
   const at = accounts.findIndex((entry) => entry.id === meta.id);
   if (at < 0) {
@@ -4514,7 +4553,9 @@ function undoDeleteAccount() {
 function restoreAccountIndexAfterFailedDelete(entry, originalPosition) {
   /* 失敗後のロールバックも元の索引スナップショットで上書きしない。
      削除処理中に別タブが作成したアカウントを取り込み、対象だけ復元する。 */
-  const latest = readAccountsIndex().accounts;
+  const latestIndex = readAccountsIndex();
+  if (latestIndex.readFailed) return false;
+  const latest = latestIndex.accounts;
   if (latest.some((candidate) => candidate.id === entry.id)) return writeAccountsIndex(latest);
   const restored = [...latest];
   restored.splice(Math.max(0, Math.min(originalPosition, restored.length)), 0, entry);
@@ -4522,7 +4563,7 @@ function restoreAccountIndexAfterFailedDelete(entry, originalPosition) {
 }
 function deleteAccount(id) {
   const index = readAccountsIndex();
-  if (index.accounts.length <= 1) return false;
+  if (index.readFailed || index.accounts.length <= 1) return false;
   const originalPosition = index.accounts.findIndex((entry) => entry.id === id);
   if (originalPosition < 0) return false;
   const originalEntry = index.accounts[originalPosition];
@@ -4530,8 +4571,13 @@ function deleteAccount(id) {
   if (!initialNext.length) return false;
 
   const storageKey = ACCOUNT_PREFIX + id;
+  const snapshotReadAt = STORAGE_READ_FAILURE_SEQUENCE;
   const previousState = readStorageRaw(storageKey);
   const previousActiveId = readStorageRaw(ACCOUNT_ACTIVE_KEY);
+  if (STORAGE_READ_FAILURE_SEQUENCE !== snapshotReadAt) {
+    blockSaveForLoadFailure(id, "storage-read-failed");
+    return false;
+  }
   const wasActive = previousActiveId === id;
   /* 削除が失敗したときに active ID を戻せるよう、先に選択先を切り替える。 */
   if (wasActive && !writeStorageRaw(ACCOUNT_ACTIVE_KEY, initialNext[0].id)) return false;
@@ -4539,6 +4585,10 @@ function deleteAccount(id) {
   /* 切替の間に別タブで作成・削除が終わり得る。削除前に必ず最新索引を読み直し、
      その時点で存在する他のアカウントを維持したまま対象だけを外す。 */
   const latestIndex = readAccountsIndex();
+  if (latestIndex.readFailed) {
+    if (wasActive && previousActiveId) writeStorageRaw(ACCOUNT_ACTIVE_KEY, previousActiveId);
+    return false;
+  }
   if (!latestIndex.accounts.some((entry) => entry.id === id)) {
     if (wasActive) {
       const active = latestIndex.accounts.find((entry) => entry.id === readStorageRaw(ACCOUNT_ACTIVE_KEY));
@@ -4564,7 +4614,14 @@ function deleteAccount(id) {
   }
   /* 直近1件のごみ箱を先に空ける。空けられない場合は削除を中断する
      （保持件数を超えないため。失敗時に元に戻せる状態を壊さない）。 */
+  const trashReadAt = STORAGE_READ_FAILURE_SEQUENCE;
   const existingTrash = readAccountTrash();
+  if (STORAGE_READ_FAILURE_SEQUENCE !== trashReadAt) {
+    restoreAccountIndexAfterFailedDelete(originalEntry, originalPosition);
+    if (wasActive && previousActiveId) writeStorageRaw(ACCOUNT_ACTIVE_KEY, previousActiveId);
+    blockSaveForLoadFailure(id, "storage-read-failed");
+    return false;
+  }
   if (existingTrash && !purgeTrashedAccount()) {
     restoreAccountIndexAfterFailedDelete(originalEntry, originalPosition);
     if (wasActive) writeStorageRaw(ACCOUNT_ACTIVE_KEY, previousActiveId);

@@ -172,3 +172,28 @@ test("アカウント世代の読み取り失敗では空世代と誤認せず�
   assert.equal(accounts.getStorageDiagnostic()?.code, "storage-read-failed");
   assert.equal(storage.getItem(bodyKey), originalBody);
 });
+
+
+test("アカウント索引の読み取り失敗を未作成扱いせず、索引と保存本体を変更しない", () => {
+  const storage = createStorage({ [LEGACY_KEY]: legacyState() });
+  const accounts = loadAccounts(storage);
+  const activeId = accounts.getActiveId();
+  const indexKey = "lbt_accounts_index";
+  const bodyKey = ACCOUNT_PREFIX + activeId;
+  const originalIndex = storage.getItem(indexKey);
+  const originalBody = storage.getItem(bodyKey);
+  const normalGetItem = storage.getItem.bind(storage);
+  let failOnce = true;
+  storage.getItem = (key) => {
+    if (String(key) === indexKey && failOnce) {
+      failOnce = false;
+      throw new Error("injected index read failure");
+    }
+    return normalGetItem(key);
+  };
+
+  assert.equal(accounts.saveActive({ schemaVersion: 5, charName: "index read failure" }, activeId), false);
+  assert.equal(accounts.getStorageDiagnostic()?.code, "storage-read-failed");
+  assert.equal(storage.getItem(indexKey), originalIndex);
+  assert.equal(storage.getItem(bodyKey), originalBody);
+});
