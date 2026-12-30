@@ -860,6 +860,12 @@ test("固有欄の「20以上なら」は固有値20以上の条件として解�
   assert.equal(matchBonus.scope.type,"","斬撃ダメージ量の属性指定をマッチ威力へ漏らさない");
   assert.ok(slashDamage&&slashDamage.expr.includes("デリバリーキャリア"));
   assert.equal(slashDamage.scope.type,"斬撃");
+  const matchEval=new Function("x","return "+matchBonus.expr.replaceAll("{デリバリーキャリア}","x"));
+  const damageEval=new Function("x","return "+slashDamage.expr.replaceAll("{デリバリーキャリア}","x"));
+  for(let value=0;value<=20;value++){
+    assertNear(matchEval(value),value===20?1:0,"マッチ補正、固有値="+value);
+    assertNear(damageEval(value),value===20?2:0,"斬撃ダメージ補正、固有値="+value);
+  }
   const formulas=generator.resolveFormulas(state);
   assert.ok(formulas.find((entry)=>entry.name==="MT").expr.includes("デリバリーキャリア"));
   assert.ok(formulas.find((entry)=>entry.name==="DM_S1").expr.includes("デリバリーキャリア"));
@@ -1093,4 +1099,19 @@ test("段階に比例する自己固有の威力補正は段階数に応じて�
   assert.ok(parsed);
   const evaluate=new Function("x","return "+parsed.expr.replaceAll("{血染めの鋏の刃}","x"));
   for(let value=0;value<=3;value++)assertNear(evaluate(value),value);
+});
+
+
+test("上限99で10ごとの段階式を安全に表現できない場合は該当ダイス補正を保留する", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"デリバリーキャリア",max:99,initial:0,desc:""}];
+  state.skills=[{
+    rank:"スキル4",name:"高上限d値補正",type:"斬撃",effect:"",
+    dice:[{roll:"1d8",effect:"自分のデリバリーキャリア10ごとにスキルd値+1"}]
+  }];
+  const parsed=generator.collectOwnUniqueScales(state);
+  assert.equal(parsed.some((entry)=>entry.buff==="デリバリーキャリア"),false,
+    "長大または不安定な補間式を近似で代入しない");
+  assert.equal(generator.resolveFormulas(state).some((entry)=>entry.name==="DPLUS_S4_D1"),false);
 });
