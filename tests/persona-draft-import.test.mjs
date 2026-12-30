@@ -1161,9 +1161,9 @@ test("鴻園の家主ユサの旧版＋同期MAX版を一括貼り付けても�
   assert.equal(result.persona.san, 60);
   assert.equal(result.persona.speed, "3d2+1");
   assert.equal(result.persona.skills.length, 9);
-  assert.deepEqual(
-    result.persona.skills.map((skill) => skill.rank),
-    ["スキル0", "スキル1", "スキル1-2", "スキル2", "スキル3", "スキル4", "スキル4-2", "スキル4-3", "スキル特殊"]
+  assert.equal(
+    JSON.stringify([...result.persona.skills].map((skill) => skill.rank)),
+    JSON.stringify(["スキル0", "スキル1", "スキル1-2", "スキル2", "スキル3", "スキル4", "スキル4-2", "スキル4-3", "スキル特殊"])
   );
   assert.equal(result.persona.unique_buffs.length, 8);
   const uniqueByName = new Map(result.persona.unique_buffs.map((entry) => [entry.name, entry]));
