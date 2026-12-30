@@ -4806,10 +4806,14 @@ window.LBT_storageDiagnostics = {
     const storage = lbtStorage();
     if (!storage) return { ok: false, diagnostic: getStorageDiagnostic() };
     const key = "lbt_storage_probe_" + Date.now().toString(36);
+    let stage = "write";
     try {
       storage.setItem(key, "1");
+      stage = "read";
       const ok = storage.getItem(key) === "1";
+      stage = "remove";
       storage.removeItem(key);
+      stage = "verify-remove";
       if (storage.getItem(key) != null) {
         const diagnostic = recordStorageDiagnostic("storage-remove-failed", {
           operation: "probe-cleanup",
@@ -4826,8 +4830,11 @@ window.LBT_storageDiagnostics = {
       }
       return { ok: true, diagnostic: null };
     } catch (error) {
-      const diagnostic = recordStorageDiagnostic(classifyStorageException(error, "storage-write-failed"), {
-        operation: "probe-storage",
+      const fallback = stage === "read" ? "storage-read-failed"
+        : stage === "remove" || stage === "verify-remove" ? "storage-remove-failed"
+        : "storage-write-failed";
+      const diagnostic = recordStorageDiagnostic(classifyStorageException(error, fallback), {
+        operation: "probe-" + stage,
         scope: "browser-storage"
       }, error);
       try { storage.removeItem(key); } catch (_) {}
