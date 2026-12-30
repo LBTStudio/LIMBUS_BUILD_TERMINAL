@@ -90,7 +90,7 @@ test("別タブが先に保存世代を進めた場合、古いタブは上書�
   const afterA = storage.getItem(ACCOUNT_PREFIX + activeId);
   assert.notEqual(afterA, originalBody);
   assert.equal(tabB.saveActive({ schemaVersion: 5, charName: "古いタブBの内容" }, activeId), false);
-  assert.equal(tabB.getStorageDiagnostic()?.code, "account-cross-tab-conflict");
+  assert.equal(tabB.getStorageDiagnostic()?.code, "account-revision-conflict");
   assert.equal(storage.getItem(ACCOUNT_PREFIX + activeId), afterA);
 });
 
