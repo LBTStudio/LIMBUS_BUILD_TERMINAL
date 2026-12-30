@@ -4188,7 +4188,12 @@ function withAccountWriteLockAsync(accountId, operation) {
   return locks.request("lbt-accounts-index", { mode: "exclusive" }, () =>
     locks.request(`lbt-account-save:${id}`, { mode: "exclusive" }, run)
   ).catch((error) => {
-    blockSaveForLoadFailure(id, "account-lock-failed", error);
+    /* Lock acquisition failed before any data write. Keep the data writable and
+       allow a bounded retry; integrity conflicts still set the save block. */
+    recordStorageDiagnostic("account-lock-failed", {
+      operation: "acquire-account-lock",
+      scope: "account-lock"
+    }, error);
     return false;
   });
 }
@@ -8780,7 +8785,8 @@ function useAppState() {
   const historyRef = React.useRef({ past: [], future: [] });
   const sealsRef = React.useRef([]);
   const skipHistoryRef = React.useRef(false);
-  const [saveStatus, setSaveStatus] = React.useState({ phase: "saving", savedAt: null, error: "" });
+  const [saveStatus, setSaveStatus] = React.useState({ phase: "saving", savedAt: null, error: "", diagnostic: null });
+  const saveNowRef = React.useRef(null);
   const resetHistory = React.useCallback(() => {
     historyRef.current = { past: [], future: [] };
     sealsRef.current = [];
@@ -8801,19 +8807,49 @@ function useAppState() {
         || (expectedEpoch != null && readAccountEpoch(id) !== expectedEpoch);
       if (conflict) {
         blockSaveForLoadFailure(id, "cross-tab-conflict");
-        setSaveStatus({ phase: "error", savedAt: null, error: "cross-tab-conflict" });
+        const diagnostic = getStorageDiagnostic();
+        setSaveStatus({ phase: "error", savedAt: null, error: diagnostic?.code || "account-cross-tab-conflict", diagnostic });
       }
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
   }, []);
   React.useEffect(() => {
-    setSaveStatus((previous) => ({ phase: "saving", savedAt: previous.savedAt, error: "" }));
+    const retryTimers = new Set();
     const persist = (options = {}) => {
-      if (saveBlockedFor(window.__LBT_BOOT_ACCOUNT_ID || null)) {
-        if (!options.silent) setSaveStatus({ phase: "error", savedAt: null, error: window.__LBT_SAVE_BLOCKED__?.reason || "load-failed" });
+      const retryAttempt = Math.max(0, Number(options.retryAttempt) || 0);
+      const accountId = window.__LBT_BOOT_ACCOUNT_ID || null;
+      setSaveStatus((previous) => ({
+        phase: retryAttempt > 0 ? "retrying" : "saving",
+        savedAt: previous.savedAt,
+        error: "",
+        diagnostic: previous.diagnostic || null
+      }));
+
+      if (!accountId) {
+        if (window.LBT_accounts?.storageAvailable?.() === false) {
+          const diagnostic = getStorageDiagnostic()
+            || recordStorageDiagnostic("storage-unavailable", { operation: "autosave", scope: "browser-storage" });
+          setSaveStatus({ phase: "error", savedAt: null, error: diagnostic.code, diagnostic });
+        } else {
+          setSaveStatus({ phase: "idle", savedAt: null, error: "", diagnostic: null });
+        }
         return;
       }
+
+      if (saveBlockedFor(accountId)) {
+        const blocked = window.__LBT_SAVE_BLOCKED__;
+        const previous = getStorageDiagnostic();
+        const code = canonicalStorageDiagnosticCode(blocked?.reason || "load-failed");
+        const diagnostic = recordStorageDiagnostic(code, {
+          operation: "autosave-guard",
+          scope: "account-data",
+          causeCode: previous && previous.code !== code ? previous.code : ""
+        });
+        setSaveStatus({ phase: "error", savedAt: null, error: diagnostic.code, diagnostic });
+        return;
+      }
+
       let payload;
       try {
         const { ui, ...rest } = state;
@@ -8828,24 +8864,72 @@ function useAppState() {
             previewCollapsed: ui.previewCollapsed || {}
           }
         };
-      } catch (e) {
-        if (!options.silent) setSaveStatus({ phase: "error", savedAt: null, error: e?.name || "serialization-error" });
+      } catch (error) {
+        const diagnostic = recordStorageDiagnostic("state-serialization-failed", {
+          operation: "serialize-state",
+          scope: "account-data"
+        }, error);
+        setSaveStatus({ phase: "error", savedAt: null, error: diagnostic.code, diagnostic });
         return;
       }
+
       /* Routine saves use Web Locks + a revision fence. The synchronous exit flush
          remains as a best-effort fallback and is rejected if another tab owns the key. */
       const result = options.silent
-        ? window.LBT_accounts?.saveActive?.(payload, window.__LBT_BOOT_ACCOUNT_ID || undefined)
-        : window.LBT_accounts?.saveActiveAsync?.(payload, window.__LBT_BOOT_ACCOUNT_ID || undefined)
-          ?? window.LBT_accounts?.saveActive?.(payload, window.__LBT_BOOT_ACCOUNT_ID || undefined);
+        ? window.LBT_accounts?.saveActive?.(payload, accountId)
+        : window.LBT_accounts?.saveActiveAsync?.(payload, accountId)
+          ?? window.LBT_accounts?.saveActive?.(payload, accountId);
       Promise.resolve(result).then((saved) => {
-        if (!saved) throw new Error("storage-error-or-conflict");
-        if (!options.silent) setSaveStatus({ phase: "saved", savedAt: Date.now(), error: "" });
-      }).catch((e) => {
-        if (!options.silent) setSaveStatus({ phase: "error", savedAt: null, error: e?.name || e?.message || "storage-error" });
+        if (!saved) {
+          const diagnostic = getStorageDiagnostic()
+            || recordStorageDiagnostic("save-failed", { operation: "persist-state", scope: "account-data" });
+          const failure = new Error(diagnostic.title || "storage-error-or-conflict");
+          failure.lbtDiagnostic = diagnostic;
+          throw failure;
+        }
+        clearStorageDiagnostic();
+        if (!options.silent) setSaveStatus({ phase: "saved", savedAt: Date.now(), error: "", diagnostic: null });
+      }).catch((error) => {
+        const diagnostic = error?.lbtDiagnostic
+          || getStorageDiagnostic()
+          || recordStorageDiagnostic("save-failed", {
+            operation: "persist-state",
+            scope: "account-data"
+          }, error);
+        if (!options.silent) {
+          setSaveStatus({
+            phase: "error",
+            savedAt: null,
+            error: diagnostic.code,
+            diagnostic
+          });
+        }
+
+        /* Lock contention is temporary and safe to retry. Never retry integrity,
+           quota, corruption, permission or cross-tab revision failures blindly. */
+        if (!options.silent && diagnostic.retryable === true
+          && retryAttempt < 2 && !saveBlockedFor(accountId)) {
+          const nextAttempt = retryAttempt + 1;
+          const delay = 700 * Math.pow(2, retryAttempt);
+          setSaveStatus({
+            phase: "retrying",
+            savedAt: null,
+            error: diagnostic.code,
+            diagnostic,
+            retryAttempt: nextAttempt
+          });
+          const timer = setTimeout(() => {
+            retryTimers.delete(timer);
+            persist({ retryAttempt: nextAttempt });
+          }, delay);
+          retryTimers.add(timer);
+        }
       });
     };
-    const t = setTimeout(persist, 400);
+
+    const saveNow = () => persist({ retryAttempt: 0, manual: true });
+    saveNowRef.current = saveNow;
+    const timer = setTimeout(() => persist({ retryAttempt: 0 }), 400);
     /* 400ms debounce の間にタブを閉じる・再読込すると最終編集が無音で失われる
        （2026-12-08 攻撃的レビュー P29）。離脱経路で同期的にフラッシュする。
        saveActive は localStorage 同期書込なので pagehide 内でも確実に完了する。 */
@@ -8854,11 +8938,17 @@ function useAppState() {
     window.addEventListener("pagehide", flushOnHide);
     document.addEventListener("visibilitychange", flushOnVis);
     return () => {
-      clearTimeout(t);
+      clearTimeout(timer);
+      retryTimers.forEach((retryTimer) => clearTimeout(retryTimer));
+      retryTimers.clear();
+      if (saveNowRef.current === saveNow) saveNowRef.current = null;
       window.removeEventListener("pagehide", flushOnHide);
       document.removeEventListener("visibilitychange", flushOnVis);
     };
   }, [state]);
+  const retrySave = React.useCallback(() => {
+    if (typeof saveNowRef.current === "function") saveNowRef.current();
+  }, []);
   const wrappedDispatch = React.useCallback((action) => {
     /* __sealed は「履歴に記録しないが、Undoで巻き戻されたとき復元する」。
        抽選の決定記録に使う。支払いと取得物は普通の action なので、
@@ -8913,7 +9003,7 @@ function useAppState() {
   }, [state]);
   const canUndo = historyRef.current.past.length > 0;
   const canRedo = historyRef.current.future.length > 0;
-  return [state, wrappedDispatch, { undo, redo, canUndo, canRedo, saveStatus, resetHistory }];
+  return [state, wrappedDispatch, { undo, redo, canUndo, canRedo, saveStatus, retrySave, resetHistory }];
 }
 window.useAppState = useAppState;
 window.appReducer = appReducer;
