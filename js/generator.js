@@ -820,79 +820,8 @@ function resolveFormulas(state) {
     }
     out.push({ name: f.name, expr, builtin: true, overridden: typeof ov[f.name] === "string" });
   });
-  /* 固有バフのスケーリング則を解析して MT/MDT/DM へ自動注入する（汎用ロジック）。
-     対象は uniqueBuffs（DB由来・手動追加の双方）の各バフについて、
-     その desc（説明文）内のスケーリング記述を解析し、バフ名を変数として式へ注入する。
-       - 「(このバフの)数値/Nだけダメージ量増加」  → DM += ({バフ名}/N)
-       - 「(このバフの)数値/Nだけマッチ威力」      → MT/MDT += ({バフ名}/N)
-       - 「数値がN(以上)ならマッチ威力+M」         → MT/MDT += ({バフ名}/N)*M
-       - 「数値がN(以上)ならダメージ量増加+M」     → DM += ({バフ名}/N)*M
-     BCDICEの除算は小数点以下を切り捨てるため、閾値条件も比較演算子を使わず
-     ({バフ名}/N) の商で表現できる。ただし商が2以上になると加算量が過大になるため、
-     バフ上限が2N未満（=商が0か1にしかならない）ときだけ式へ変換する。
-     被ダメージ量のスケーリング（カルマ等）は守備判定であるDTの領域ではないため、
-     代入式へは注入しない。効果本文はパッシブ・固有バフ欄でそのまま参照する。
-     desc が空のバフは解析不能のためスキップ（パレットの変数としてのみ供給）。 */
-  const _mtAdds = [];
-  const _dmAdds = [];
-  const _seenAdd = /* @__PURE__ */ new Set();
-  const _pushAdd = (arr, key, frag) => { if (_seenAdd.has(key)) return; _seenAdd.add(key); arr.push(frag); };
-  const _thresholdFragment = (V, threshold, amount, buffMax, exact = false) => {
-    const n = parseInt(threshold, 10);
-    const m = parseInt(amount, 10);
-    const max = parseInt(buffMax, 10);
-    if (!Number.isFinite(n) || n <= 0 || !Number.isFinite(m) || m <= 0 || !Number.isFinite(max) || max <= 0 || n > max) return "";
-    const divisor = max + 1;
-    let gate;
-    if (exact && n === max) gate = `(${V}/${n})`;
-    else if (exact) {
-      const at = `((${V}+${divisor - n})/${divisor})`;
-      const above = `((${V}+${divisor - n - 1})/${divisor})`;
-      gate = `(${at}-${above})`;
-    } else if (max < n * 2) gate = `(${V}/${n})`;
-    else gate = `((${V}+${divisor - n})/${divisor})`;
-    return m === 1 ? gate : `${gate}*${m}`;
-  };
-  const _scanBuffDesc = (buffName, desc, buffMax) => {
-    if (!buffName || !desc) return;
-    const nm = String(buffName).trim();
-    const d = String(desc);
-    if (!nm || nm.length < 2) return;
-    // S1等のスキル限定記述・外部対象条件は、スキル／ダイス単位の自己固有解析へ任せる。
-    if (/(?:S\d+(?:-\d+)?|最初のダイス|最後のダイス|基本(?:攻撃)?スキル|対象|敵|味方|相手|被ダメージ|次のR|次R|前のR|前R|攻撃後|R終了時|HPダメージ|固定ダメージ|SAN|クリティカル)/u.test(d)) return;
-    const V = "{" + nm + "}";
-    let m;
-    // 分子は「数値」「数」またはこのバフ自身の名前に限る。「自分の呼吸/5だけ…」のような
-    // 別ステータスを分子に持つ記述をこのバフの値と誤読しないため。
-    const numerator = "(?:\\u6570\\u5024|\\u6570|" + nm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")";
-    // 「(の)数値?/Nだけダメージ量増加」
-    const reDM = new RegExp(numerator + "\\s*[/\u00F7](\\d{1,2})\\u3060\\u3051\\u30C0\\u30E1\\u30FC\\u30B8\\u91CF\\u5897\\u52A0", "g");
-    while ((m = reDM.exec(d)) !== null) _pushAdd(_dmAdds, "dm:" + nm + "/" + m[1], `(${V}/${m[1]})`);
-    // 「(の)数値?/Nだけマッチ威力」
-    const reMTdiv = new RegExp(numerator + "\\s*[/\u00F7](\\d{1,2})\\u3060\\u3051\\u30DE\\u30C3\\u30C1\\u5A01\\u529B", "g");
-    while ((m = reMTdiv.exec(d)) !== null) _pushAdd(_mtAdds, "mtdiv:" + nm + "/" + m[1], `(${V}/${m[1]})`);
-    // 「数値がN(以上)?ならマッチ威力+M」→ 商で表現できるときだけMT/MDTへ注入
-    const reMTth = /(?:\u6570\u5024|\u6570)\u304C(\d{1,2})(\u4EE5\u4E0A)?(?:\u306A\u3089|\u306A\u308B)[\u3001,]?\u30DE\u30C3\u30C1\u5A01\u529B\+?(\d{1,2})/g;
-    while ((m = reMTth.exec(d)) !== null) {
-      const frag = _thresholdFragment(V, m[1], m[3], buffMax, !m[2]);
-      if (frag) _pushAdd(_mtAdds, "mtth:" + nm + (m[2] ? ">=" : "=") + m[1], frag);
-    }
-    // 「数値がN(以上)?ならダメージ量増加+M」→ 商で表現できるときだけDMへ注入
-    const reDMth = /(?:\u6570\u5024|\u6570)\u304C(\d{1,2})(\u4EE5\u4E0A)?(?:\u306A\u3089|\u306A\u308B)[\u3001,]?\u30C0\u30E1\u30FC\u30B8\u91CF\u5897\u52A0\+?(\d{1,2})/g;
-    while ((m = reDMth.exec(d)) !== null) {
-      const frag = _thresholdFragment(V, m[1], m[3], buffMax);
-      if (frag) _pushAdd(_dmAdds, "dmth:" + nm + (m[2] ? ">=" : "=") + m[1], frag);
-    }
-  };
-  (Array.isArray(state.uniqueBuffs) ? state.uniqueBuffs : [])
-    .filter((b) => b && b.noST !== true && (b.place || "status") === "status")
-    .forEach((b) => _scanBuffDesc(b.name, b.desc, b.max));
-  if (_mtAdds.length || _dmAdds.length) {
-    out.forEach((o) => {
-      if (o.name === "MT" || o.name === "MDT") _mtAdds.forEach((a) => { if (!o.expr.includes(a)) o.expr += "+" + a; });
-      if (o.name === "DM") _dmAdds.forEach((a) => { if (!o.expr.includes(a)) o.expr += "+" + a; });
-    });
-  }
+  /* 固有値参照の補正は ownUniqueScaleResolve に一本化する。
+     旧式の説明文スキャンで共通式へ直接注入すると、スキル・属性・ダイス範囲を失うため併用しない。 */
   custom.forEach((f) => {
     const i = out.findIndex((o) => o.name === f.name);
     if (i >= 0) out[i] = { name: f.name, expr: f.expr, builtin: false };
