@@ -754,14 +754,18 @@ test("一つの固有説明文に複数補正が読点で続いても、それ�
     desc:"数値/3だけダメージ量増加、数値が9ならマッチ威力+1"
   }];
   const parsed=generator.collectOwnUniqueScales(state);
-  assert.ok(parsed.some((entry)=>entry.kind==="damage"&&entry.expr.includes("/3")));
-  assert.ok(parsed.some((entry)=>entry.kind==="match"&&entry.expr.includes("/9")));
+  const division=parsed.find((entry)=>entry.kind==="damage");
+  const exact=parsed.find((entry)=>entry.kind==="match");
+  assert.ok(division&&division.expr.includes("{指令の加護}/3"),"数値/3だけは直接除算を維持する");
+  assert.ok(exact,"9との完全一致式を生成する");
+  const evaluateExact=new Function("x","return "+exact.expr.replaceAll("{指令の加護}","x"));
+  for(let value=0;value<=9;value++)assertNear(evaluateExact(value),value===9?1:0,"完全一致、固有値="+value);
   const formulas=generator.resolveFormulas(state);
   const dm=formulas.find((f)=>f.name==="DM");
   const mt=formulas.find((f)=>f.name==="MT");
   assert.ok(dm.expr.includes("{指令の加護}/3"));
-  assert.ok(mt.expr.includes("{指令の加護}/9"));
-  assert.equal((mt.expr.match(/指令の加護/g)||[]).length,1,"前段の数値/3をマッチ威力へ再利用しない");
+  assert.ok(mt.expr.includes("{指令の加護}"));
+  assert.doesNotMatch(mt.expr,/\{指令の加護\}\/3/,"前段の直接除算をマッチ威力へ再利用しない");
 });
 
 test("固有説明文でスキル名を指定した追加効果は、そのスキル専用式だけへ反映する", () => {
