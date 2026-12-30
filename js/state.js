@@ -3333,10 +3333,217 @@ function isValidAccountIcon(value) {
   const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
   return Math.floor(base64.length * 3 / 4) - padding <= ACCOUNT_ICON_MAX_BYTES;
 }
+
+const STORAGE_DIAGNOSTIC_GUIDES = Object.freeze({
+  "storage-unavailable": {
+    category: "browser-storage", title: "ブラウザーの保存領域を利用できません",
+    message: "このページからブラウザー内の保存領域を取得できません。ブラウザー設定、プライベートブラウズ、埋め込み表示、サイトデータ制限などが原因になり得ます。",
+    action: "通常のブラウザータブで開き直し、このサイトのサイトデータ利用を許可してください。現在の作業は先にJSONへ退避してください。"
+  },
+  "storage-access-denied": {
+    category: "browser-storage", title: "ブラウザーに保存領域へのアクセスを拒否されました",
+    message: "localStorageへのアクセス時にブラウザーがSecurityError等を返しました。保存先を開く段階で拒否されています。",
+    action: "プライベートブラウズや埋め込み画面を避け、サイトデータの保存を許可した通常のブラウザータブで開いてください。"
+  },
+  "storage-quota-exceeded": {
+    category: "capacity", title: "ブラウザー内の保存容量が不足しています",
+    message: "保存領域への書き込みが容量超過として拒否されました。既存データの削除や上書きは自動では行っていません。",
+    action: "まず作業状態と所持ライブラリをJSONへ退避してください。その後、不要なサイトデータを整理するか、別のブラウザー環境で復元してください。"
+  },
+  "storage-read-failed": {
+    category: "browser-storage", title: "保存データを読み取れません",
+    message: "ブラウザーの保存領域からデータを読み取る処理が失敗しました。",
+    action: "ページを閉じる前にJSONへ退避してください。サイトデータへのアクセスを許可した状態で再読み込みし、改善しない場合は診断情報を添えて報告してください。"
+  },
+  "storage-write-failed": {
+    category: "browser-storage", title: "保存領域への書き込みに失敗しました",
+    message: "ブラウザーが保存データの書き込みを拒否しました。容量不足やブラウザーの一時的な制限が考えられます。",
+    action: "現在の作業状態をJSONへ退避してください。原因が容量・権限でないことを確認してから再試行してください。"
+  },
+  "storage-remove-failed": {
+    category: "browser-storage", title: "保存領域の整理に失敗しました",
+    message: "ロックや一時データの削除に失敗しました。既存の保存本体を削除する処理は成功扱いにしていません。",
+    action: "他のLIMBUS BUILD TERMINALタブを閉じてから再試行してください。解消しない場合はサイトデータへのアクセス権限を確認してください。"
+  },
+  "storage-readback-mismatch": {
+    category: "integrity", title: "保存後の照合で不一致を検出しました",
+    message: "書き込み後に読み戻した内容が、書き込もうとした内容と一致しませんでした。",
+    action: "自動保存を停止してデータを保護しています。JSONへ退避し、他のタブを閉じてから再読み込みしてください。"
+  },
+  "backup-preservation-failed": {
+    category: "integrity", title: "上書き前のバックアップを作成できません",
+    message: "現在の保存データを保護する退避コピーを作れなかったため、元データへの上書きを中止しました。",
+    action: "保存容量とサイトデータへのアクセスを確認してください。作業状態をJSONへ退避し、元データを消さずに復旧してください。"
+  },
+  "account-index-missing": {
+    category: "account-data", title: "アカウント索引と保存本体が一致しません",
+    message: "現在のアカウントが索引から見つかりません。削除済み・別タブで変更された可能性があります。",
+    action: "他のLIMBUS BUILD TERMINALタブを閉じ、JSONへ退避したうえで再読み込みしてください。"
+  },
+  "account-body-missing": {
+    category: "account-data", title: "アカウントの保存本体が見つかりません",
+    message: "アカウント一覧には存在しますが、対応する保存本体がありません。空の初期状態で上書きすることは防止しました。",
+    action: "保存データの復旧一覧またはJSONバックアップを確認してください。別タブで削除・リセットしていないかも確認してください。"
+  },
+  "account-body-invalid": {
+    category: "integrity", title: "アカウントの保存形式が不正です",
+    message: "保存本体は読み取れましたが、アカウントデータとして有効な形式ではありません。",
+    action: "元データは上書きしていません。復旧一覧からバックアップを確認し、必要ならJSONファイルから復元してください。"
+  },
+  "account-body-corrupt": {
+    category: "integrity", title: "アカウントの保存データが破損しています",
+    message: "保存本体のJSONを正しく読み取れませんでした。初期状態で元データを上書きしないよう保存を停止しました。",
+    action: "復旧一覧に退避コピーがあるか確認してください。作業中の内容が残っている場合はJSONへ退避し、破損した元データを削除しないでください。"
+  },
+  "account-revision-conflict": {
+    category: "concurrency", title: "別の編集による保存世代の更新を検出しました",
+    message: "このタブが読み込んだ後に、同じアカウントの保存世代が変わっています。古い内容で新しい保存を上書きしないよう停止しました。",
+    action: "他のタブで必要な変更をJSONへ退避し、編集タブを一つに絞ってから最新データを再読み込みしてください。"
+  },
+  "account-epoch-conflict": {
+    category: "concurrency", title: "アカウントのリセット・復元を検出しました",
+    message: "このタブが開いた後にアカウントの保存世代が切り替わりました。古い画面からの遅延保存を拒否しました。",
+    action: "現在の作業をJSONへ退避し、リセット・復元後の最新状態を読み直してください。"
+  },
+  "account-cross-tab-conflict": {
+    category: "concurrency", title: "別タブとの同時編集を検出しました",
+    message: "同じアカウントの保存本体が別タブから更新されました。編集内容の自動合成は行わず、古いタブからの上書きを止めています。",
+    action: "両方のタブで必要な変更をJSONへ退避し、最新データを確認してから一つのタブで編集を続けてください。"
+  },
+  "revision-write-failed": {
+    category: "integrity", title: "保存世代の記録に失敗しました",
+    message: "本体を書き換える前に必要な保存世代番号を記録できませんでした。本体への反映を中止しました。",
+    action: "ブラウザーの保存容量と権限を確認し、JSONへ退避してから再試行してください。"
+  },
+  "account-write-failed": {
+    category: "integrity", title: "アカウント本体の保存に失敗しました",
+    message: "保存処理の途中で書き込みまたは照合に失敗しました。保存本体を安全側に保つため処理を停止しました。",
+    action: "JSONへ退避し、他のタブを閉じてから再読み込みしてください。"
+  },
+  "index-lock-busy": {
+    category: "concurrency", title: "アカウント一覧が別の処理で使用中です",
+    message: "別タブがアカウント一覧の更新ロックを保持しています。データは上書きせず、短時間後に再試行できます。",
+    action: "他のアカウント操作が終わるまで待つか、他のLIMBUS BUILD TERMINALタブを閉じてください。",
+    retryable: true
+  },
+  "account-lock-busy": {
+    category: "concurrency", title: "このアカウントが別の処理で使用中です",
+    message: "別タブが同じアカウントの保存ロックを保持しています。競合を避けるため今回の書き込みを保留しました。",
+    action: "他のタブの保存が終わると自動再試行します。繰り返す場合は同じアカウントを開いたタブを一つにしてください。",
+    retryable: true
+  },
+  "account-lock-failed": {
+    category: "concurrency", title: "安全な保存ロックを取得できません",
+    message: "ブラウザーの排他制御機能またはロック取得処理が失敗しました。ロックなしで強制保存はしていません。",
+    action: "一時的な失敗なら自動再試行します。解消しない場合は他のタブを閉じて再読み込みしてください。",
+    retryable: true
+  },
+  "state-serialization-failed": {
+    category: "data", title: "作業データを保存形式へ変換できません",
+    message: "作業状態をJSONへ変換する段階で例外が発生しました。ブラウザーへの書き込みは行っていません。",
+    action: "作業状態をJSONへ退避できるか確認してください。繰り返す場合は診断情報を添えて報告してください。"
+  },
+  "state-load-failed": {
+    category: "integrity", title: "保存データの読み込み・整形に失敗しました",
+    message: "保存データの読み込みまたは正規化に失敗したため、初期状態で元データを上書きしないよう保存を停止しました。",
+    action: "JSONへ退避し、復旧一覧のバックアップを確認してください。原因の分からないままリセットしないでください。"
+  },
+  "account-not-selected": {
+    category: "account-data", title: "保存先のアカウントが選択されていません",
+    message: "保存先アカウントが確定していないため、作業データを書き込めません。",
+    action: "アカウントを選択または作成してください。"
+  },
+  "save-failed": {
+    category: "unknown", title: "自動保存に失敗しました",
+    message: "保存処理が完了しませんでした。原因の詳細を確認してください。",
+    action: "現在の作業状態をJSONへ退避してから、診断情報を確認してください。"
+  }
+});
+const STORAGE_DIAGNOSTIC_ALIASES = Object.freeze({
+  "missing-body": "account-body-missing",
+  "invalid-body": "account-body-invalid",
+  "corrupt-body": "account-body-corrupt",
+  "cross-tab-conflict": "account-cross-tab-conflict",
+  "account-epoch-conflict": "account-epoch-conflict",
+  "backup-failed": "backup-preservation-failed",
+  "revision-write-failed": "revision-write-failed",
+  "storage-write-failed": "storage-write-failed",
+  "account-lock-failed": "account-lock-failed",
+  "load-failed": "state-load-failed"
+});
+function canonicalStorageDiagnosticCode(code) {
+  const raw = String(code || "save-failed").trim();
+  return STORAGE_DIAGNOSTIC_ALIASES[raw] || (STORAGE_DIAGNOSTIC_GUIDES[raw] ? raw : "state-load-failed");
+}
+function classifyStorageException(error, fallback) {
+  const name = String(error?.name || "");
+  const message = String(error?.message || "");
+  const code = Number(error?.code);
+  if (name === "QuotaExceededError" || name === "NS_ERROR_DOM_QUOTA_REACHED"
+    || code === 22 || code === 1014 || /quota|storage.?full|容量不足/i.test(message)) {
+    return "storage-quota-exceeded";
+  }
+  if (name === "SecurityError" || name === "NotAllowedError"
+    || /access is denied|storage is disabled|access to.*storage.*denied/i.test(message)) {
+    return "storage-access-denied";
+  }
+  return canonicalStorageDiagnosticCode(fallback || "storage-write-failed");
+}
+function storageScopeForKey(key) {
+  const value = String(key || "");
+  if (value === "lbt_accounts_index") return "account-index";
+  if (value === "lbt_account_active") return "active-account";
+  if (value.startsWith("lbt_revision_account_")) return "account-revision";
+  if (value.startsWith("lbt_epoch_account_")) return "account-epoch";
+  if (value.includes(".backup.") || value.includes(".corrupt.")) return "recovery-copy";
+  if (value.startsWith("lbt_account_")) return "account-data";
+  if (value === "lbt_v46_state") return "legacy-data";
+  return "browser-storage";
+}
+function recordStorageDiagnostic(code, details = {}, error = null) {
+  const normalized = canonicalStorageDiagnosticCode(code);
+  const guide = STORAGE_DIAGNOSTIC_GUIDES[normalized] || STORAGE_DIAGNOSTIC_GUIDES["save-failed"];
+  const diagnostic = {
+    code: normalized,
+    category: guide.category,
+    title: guide.title,
+    message: guide.message,
+    action: guide.action,
+    retryable: guide.retryable === true,
+    at: Date.now(),
+    operation: String(details.operation || "save").slice(0, 48),
+    scope: String(details.scope || "account-data").slice(0, 48),
+    errorName: String(error?.name || "").slice(0, 80),
+    errorMessage: String(error?.message || "").slice(0, 180),
+    causeCode: String(details.causeCode || "").slice(0, 80)
+  };
+  window.__LBT_STORAGE_DIAGNOSTIC__ = diagnostic;
+  window.__LBT_SAVE_DIAGNOSTIC__ = diagnostic;
+  if (typeof window.dispatchEvent === "function" && typeof CustomEvent !== "undefined") {
+    try { window.dispatchEvent(new CustomEvent("lbt:storage-diagnostic", { detail: diagnostic })); } catch (_) {}
+  }
+  return diagnostic;
+}
+function getStorageDiagnostic() {
+  return window.__LBT_STORAGE_DIAGNOSTIC__ || window.__LBT_SAVE_DIAGNOSTIC__ || null;
+}
+function clearStorageDiagnostic() {
+  window.__LBT_STORAGE_DIAGNOSTIC__ = null;
+  window.__LBT_SAVE_DIAGNOSTIC__ = null;
+}
+
 function lbtStorage() {
   try {
-    return window.localStorage && typeof window.localStorage.getItem === "function" ? window.localStorage : null;
-  } catch (_) {
+    const storage = window.localStorage;
+    if (!storage || typeof storage.getItem !== "function"
+      || typeof storage.setItem !== "function" || typeof storage.removeItem !== "function") {
+      recordStorageDiagnostic("storage-unavailable", { operation: "open-storage", scope: "browser-storage" });
+      return null;
+    }
+    return storage;
+  } catch (error) {
+    recordStorageDiagnostic(classifyStorageException(error, "storage-access-denied"),
+      { operation: "open-storage", scope: "browser-storage" }, error);
     return null;
   }
 }
@@ -3345,7 +3552,9 @@ function readStorageRaw(key) {
   if (!storage) return null;
   try {
     return storage.getItem(key);
-  } catch (_) {
+  } catch (error) {
+    recordStorageDiagnostic(classifyStorageException(error, "storage-read-failed"),
+      { operation: "read", scope: storageScopeForKey(key) }, error);
     return null;
   }
 }
@@ -3373,8 +3582,17 @@ function makeAccountEpoch(previous) {
 }
 /* 読込／正規化に失敗したアカウントへは、初期状態を上書きしない。
    失敗は window.__LBT_SAVE_BLOCKED__ に残し、成功した再読込で解除する。 */
-function blockSaveForLoadFailure(accountId, reason) {
-  window.__LBT_SAVE_BLOCKED__ = { accountId: accountId || null, reason: String(reason || "load-failed") };
+function blockSaveForLoadFailure(accountId, reason, cause = null) {
+  const sourceReason = String(reason || "load-failed");
+  window.__LBT_SAVE_BLOCKED__ = { accountId: accountId || null, reason: sourceReason };
+  const previous = getStorageDiagnostic();
+  const code = canonicalStorageDiagnosticCode(sourceReason);
+  recordStorageDiagnostic(code, {
+    operation: "load-or-save-guard",
+    scope: "account-data",
+    causeCode: cause ? classifyStorageException(cause, "state-load-failed")
+      : previous && previous.code !== code ? previous.code : ""
+  }, cause);
 }
 function clearSaveBlock() {
   window.__LBT_SAVE_BLOCKED__ = null;
@@ -3403,23 +3621,33 @@ function announceBackupSourceChanged(key, operation) {
 }
 function writeStorageRaw(key, value) {
   const storage = lbtStorage();
-  if (!storage) return false;
+  if (!storage) {
+    recordStorageDiagnostic("storage-unavailable", { operation: "write", scope: storageScopeForKey(key) });
+    return false;
+  }
   try {
     storage.setItem(key, value);
     announceBackupSourceChanged(key, "write");
     return true;
-  } catch (_) {
+  } catch (error) {
+    recordStorageDiagnostic(classifyStorageException(error, "storage-write-failed"),
+      { operation: "write", scope: storageScopeForKey(key) }, error);
     return false;
   }
 }
 function removeStorageRaw(key) {
   const storage = lbtStorage();
-  if (!storage) return false;
+  if (!storage) {
+    recordStorageDiagnostic("storage-unavailable", { operation: "remove", scope: storageScopeForKey(key) });
+    return false;
+  }
   try {
     storage.removeItem(key);
     announceBackupSourceChanged(key, "remove");
     return true;
-  } catch (_) {
+  } catch (error) {
+    recordStorageDiagnostic(classifyStorageException(error, "storage-remove-failed"),
+      { operation: "remove", scope: storageScopeForKey(key) }, error);
     return false;
   }
 }
@@ -3734,11 +3962,12 @@ function backupActiveAccountState(state, accountId) {
 }
 function rebaseActiveAccountAfterRestore(accountId = null) {
   const id = accountId || migrateLegacyAccounts().activeId;
-  if (!id) { clearSaveBlock(); return true; }
+  if (!id) { clearSaveBlock(); clearStorageDiagnostic(); return true; }
   captureBootAccountEpoch(id, true);
   captureBootAccountRevision(id, true);
   sessionBackedUpAccounts.delete(id);
   clearSaveBlock();
+  clearStorageDiagnostic();
   return true;
 }
 /* accountId を明示すると、そのアカウントへ束縛して書き込む。
@@ -3747,21 +3976,37 @@ function rebaseActiveAccountAfterRestore(accountId = null) {
    アカウントへ旧キャラの状態が混入する競合が構造的に起きない。
    また索引に存在しないIDへは書きません（削除済みアカウントの蘇生防止）。 */
 function saveActiveAccountState(state, accountId) {
-  let targetId = accountId || migrateLegacyAccounts().activeId;
-  if (!targetId) return false;
+  const targetId = accountId || migrateLegacyAccounts().activeId;
+  const fail = (code, details = {}, error = null) => {
+    recordStorageDiagnostic(code, { operation: "save", scope: "account-data", ...details }, error);
+    return false;
+  };
+  if (!targetId) return fail("account-not-selected", { scope: "active-account" });
 
   const lockKey = ACCOUNT_WRITE_LOCK_PREFIX + targetId;
   const lockToken = ACTIVE_ACCOUNT_LOCKS.get(targetId) || null;
   const lockMarker = readStorageRaw(lockKey);
   if (lockMarker && lockMarker !== lockToken) {
     const lockedAt = Number(String(lockMarker).split("|")[0]) || 0;
-    if (!lockedAt || Date.now() - lockedAt < 30000) return false;
-    removeStorageRaw(lockKey); // reclaim an abandoned lease after a crashed/frozen tab
+    if (!lockedAt || Date.now() - lockedAt < 30000) {
+      return fail("account-lock-busy", { scope: "account-lock" });
+    }
+    if (!removeStorageRaw(lockKey)) return fail("account-lock-failed", { scope: "account-lock" });
   }
 
   const index = readAccountsIndex();
-  if (!index.accounts.some((entry) => entry.id === targetId)) return false;
-  if (saveBlockedFor(targetId)) return false;
+  if (!index.accounts.some((entry) => entry.id === targetId)) {
+    return fail("account-index-missing", { scope: "account-index" });
+  }
+  if (saveBlockedFor(targetId)) {
+    const blocked = window.__LBT_SAVE_BLOCKED__;
+    const code = canonicalStorageDiagnosticCode(blocked?.reason || "load-failed");
+    const previous = getStorageDiagnostic();
+    return fail(code, {
+      scope: "account-data",
+      causeCode: previous && previous.code !== code ? previous.code : ""
+    });
+  }
   if (BOOT_ACCOUNT_EPOCHS.has(targetId)
     && readAccountEpoch(targetId) !== BOOT_ACCOUNT_EPOCHS.get(targetId)) {
     blockSaveForLoadFailure(targetId, "account-epoch-conflict");
@@ -3771,9 +4016,9 @@ function saveActiveAccountState(state, accountId) {
   let serialized;
   try {
     serialized = JSON.stringify(state);
-    if (typeof serialized !== "string") return false;
-  } catch (_) {
-    return false;
+    if (typeof serialized !== "string") throw new TypeError("JSON.stringify returned no data");
+  } catch (error) {
+    return fail("state-serialization-failed", {}, error);
   }
 
   const key = ACCOUNT_PREFIX + targetId;
@@ -3786,18 +4031,30 @@ function saveActiveAccountState(state, accountId) {
     const parsed = JSON.parse(existing);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       if (!preserveUnreadable(key, existing)) {
-        blockSaveForLoadFailure(targetId, "backup-failed");
+        const previous = getStorageDiagnostic();
+        blockSaveForLoadFailure(targetId, "backup-failed", null);
+        recordStorageDiagnostic("backup-preservation-failed", {
+          operation: "preserve-invalid-account",
+          scope: "recovery-copy",
+          causeCode: previous?.code || ""
+        });
         return false;
       }
       blockSaveForLoadFailure(targetId, "invalid-body");
       return false;
     }
-  } catch (_) {
+  } catch (error) {
     if (!preserveUnreadable(key, existing)) {
-      blockSaveForLoadFailure(targetId, "backup-failed");
+      const previous = getStorageDiagnostic();
+      blockSaveForLoadFailure(targetId, "backup-failed", error);
+      recordStorageDiagnostic("backup-preservation-failed", {
+        operation: "preserve-corrupt-account",
+        scope: "recovery-copy",
+        causeCode: previous?.code || classifyStorageException(error, "state-load-failed")
+      }, error);
       return false;
     }
-    blockSaveForLoadFailure(targetId, "corrupt-body");
+    blockSaveForLoadFailure(targetId, "corrupt-body", error);
     return false;
   }
 
@@ -3805,13 +4062,19 @@ function saveActiveAccountState(state, accountId) {
   const expectedRevision = BOOT_ACCOUNT_REVISIONS.has(targetId)
     ? BOOT_ACCOUNT_REVISIONS.get(targetId) : currentRevision;
   if (expectedRevision !== currentRevision) {
-    blockSaveForLoadFailure(targetId, "cross-tab-conflict");
+    blockSaveForLoadFailure(targetId, "account-revision-conflict");
     return false;
   }
 
   if (!sessionBackedUpAccounts.has(targetId) && existing !== serialized) {
     if (!preserveAccountBackup(targetId, existing)) {
+      const previous = getStorageDiagnostic();
       blockSaveForLoadFailure(targetId, "backup-failed");
+      recordStorageDiagnostic("backup-preservation-failed", {
+        operation: "preserve-before-overwrite",
+        scope: "recovery-copy",
+        causeCode: previous?.code || ""
+      });
       return false;
     }
     sessionBackedUpAccounts.add(targetId);
@@ -3822,20 +4085,39 @@ function saveActiveAccountState(state, accountId) {
   const revisionKey = ACCOUNT_REVISION_PREFIX + targetId;
   if (!writeStorageRaw(revisionKey, String(nextRevision))
     || readAccountRevision(targetId) !== nextRevision) {
+    const previous = getStorageDiagnostic();
     blockSaveForLoadFailure(targetId, "revision-write-failed");
+    if (previous?.code && previous.code !== "revision-write-failed") {
+      recordStorageDiagnostic("revision-write-failed", {
+        operation: "write-revision",
+        scope: "account-revision",
+        causeCode: previous.code
+      });
+    }
     return false;
   }
   const bodyWriteOk = writeStorageRaw(key, serialized);
   const bodyAfterWrite = readStorageRaw(key);
   if (!bodyWriteOk || bodyAfterWrite !== serialized) {
+    const previous = getStorageDiagnostic();
     const revisionRolledBack = readAccountRevision(targetId) === nextRevision
       && writeStorageRaw(revisionKey, String(currentRevision))
       && readAccountRevision(targetId) === currentRevision;
     if (bodyAfterWrite === existing && revisionRolledBack) {
       BOOT_ACCOUNT_REVISIONS.set(targetId, currentRevision);
-      return false;
+      return fail("account-write-failed", {
+        scope: "account-data",
+        causeCode: previous?.code || ""
+      });
     }
     blockSaveForLoadFailure(targetId, "storage-write-failed");
+    if (previous?.code && previous.code !== "storage-write-failed") {
+      recordStorageDiagnostic("account-write-failed", {
+        operation: "write-account-body",
+        scope: "account-data",
+        causeCode: previous.code
+      });
+    }
     return false;
   }
   if (BOOT_ACCOUNT_EPOCHS.has(targetId)
@@ -3867,7 +4149,7 @@ function acquireStorageLease(key) {
 function withAccountIndexWriteLockAsync(operation) {
   if (typeof operation !== "function") return Promise.resolve(false);
   const run = () => {
-    const marker = acquireStorageLease(ACCOUNT_INDEX_LOCK_KEY);
+    const marker = acquireStorageLease(ACCOUNT_INDEX_LOCK_KEY, "index-lock-busy");
     if (!marker) return false;
     try { return operation(); }
     finally { if (readStorageRaw(ACCOUNT_INDEX_LOCK_KEY) === marker) removeStorageRaw(ACCOUNT_INDEX_LOCK_KEY); }
@@ -3882,10 +4164,10 @@ function withAccountWriteLockAsync(accountId, operation) {
   const id = String(accountId || "");
   if (!id || typeof operation !== "function") return Promise.resolve(false);
   const run = () => {
-    const indexMarker = acquireStorageLease(ACCOUNT_INDEX_LOCK_KEY);
+    const indexMarker = acquireStorageLease(ACCOUNT_INDEX_LOCK_KEY, "index-lock-busy");
     if (!indexMarker) return false;
     const accountKey = ACCOUNT_WRITE_LOCK_PREFIX + id;
-    const accountMarker = acquireStorageLease(accountKey);
+    const accountMarker = acquireStorageLease(accountKey, "account-lock-busy");
     if (!accountMarker) {
       if (readStorageRaw(ACCOUNT_INDEX_LOCK_KEY) === indexMarker) removeStorageRaw(ACCOUNT_INDEX_LOCK_KEY);
       return false;
@@ -3906,7 +4188,7 @@ function withAccountWriteLockAsync(accountId, operation) {
   return locks.request("lbt-accounts-index", { mode: "exclusive" }, () =>
     locks.request(`lbt-account-save:${id}`, { mode: "exclusive" }, run)
   ).catch((error) => {
-    blockSaveForLoadFailure(id, error?.name || "account-lock-failed");
+    blockSaveForLoadFailure(id, "account-lock-failed", error);
     return false;
   });
 }
@@ -3921,7 +4203,10 @@ function switchAccountAsync(id) {
 }
 function saveActiveAccountStateAsync(state, accountId) {
   const targetId = accountId || migrateLegacyAccounts().activeId;
-  if (!targetId) return Promise.resolve(false);
+  if (!targetId) {
+    recordStorageDiagnostic("account-not-selected", { operation: "save", scope: "active-account" });
+    return Promise.resolve(false);
+  }
   return withAccountWriteLockAsync(targetId, () => saveActiveAccountState(state, targetId));
 }
 function deleteAccountAsync(id) {
@@ -4509,9 +4794,40 @@ function restoreBackupRecord(key, targetIdOverride = null) {
   clearSaveBlock();
   return { accountId: targetId };
 }
+window.LBT_storageDiagnostics = {
+  getLast: getStorageDiagnostic,
+  clear: clearStorageDiagnostic,
+  probe: () => {
+    const storage = lbtStorage();
+    if (!storage) return { ok: false, diagnostic: getStorageDiagnostic() };
+    const key = "lbt_storage_probe_" + Date.now().toString(36);
+    try {
+      storage.setItem(key, "1");
+      const ok = storage.getItem(key) === "1";
+      storage.removeItem(key);
+      if (!ok) {
+        const diagnostic = recordStorageDiagnostic("storage-readback-mismatch", {
+          operation: "probe-storage",
+          scope: "browser-storage"
+        });
+        return { ok: false, diagnostic };
+      }
+      return { ok: true, diagnostic: null };
+    } catch (error) {
+      const diagnostic = recordStorageDiagnostic(classifyStorageException(error, "storage-write-failed"), {
+        operation: "probe-storage",
+        scope: "browser-storage"
+      }, error);
+      try { storage.removeItem(key); } catch (_) {}
+      return { ok: false, diagnostic };
+    }
+  }
+};
 window.LBT_accounts = {
   list: listAccounts,
   storageAvailable: () => lbtStorage() !== null,
+  getStorageDiagnostic,
+  clearStorageDiagnostic,
   getActiveId: getActiveAccountId,
   loadActive: loadActiveAccountState,
   backupActive: backupActiveAccountState,
