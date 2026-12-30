@@ -3206,3 +3206,126 @@ body.has-detail-dialog main.preview { overflow: hidden; }
   .pv-ccfolia-field.is-url { grid-column: 1 / -1; }
   .pv-ccfolia-edit-status-row { grid-template-columns: minmax(0, 1fr) 54px 42px; }
 }
+
+
+/* Autosave failure details remain visible on both desktop and mobile.
+   Errors move below the top bar so the compact top-bar indicator cannot hide them. */
+.topbar-save-state.is-error {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+  padding: 11px clamp(12px, 2.2vw, 28px);
+  border-bottom: 1px solid color-mix(in srgb, var(--err) 42%, var(--line));
+  background: color-mix(in srgb, var(--surface-1) 94%, var(--err) 6%);
+  color: var(--tx-1);
+  font-family: var(--f-ui, system-ui, sans-serif);
+  font-size: 12px;
+  letter-spacing: normal;
+  white-space: normal;
+}
+.topbar-save-state.is-error::before { display: none; }
+.autosave-status-label {
+  color: var(--err);
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: .04em;
+}
+.autosave-diagnostic-panel {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  max-width: 1120px;
+  min-width: 0;
+}
+.autosave-diagnostic-title {
+  color: var(--tx-1);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.autosave-diagnostic-message,
+.autosave-diagnostic-action {
+  margin: 0;
+  max-width: 100ch;
+  color: var(--tx-2);
+  font-size: 11px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.autosave-diagnostic-action {
+  color: var(--gold-hi, var(--gold));
+}
+.autosave-diagnostic-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 3px;
+}
+.autosave-diagnostic-actions button {
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--tx-1);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.autosave-diagnostic-actions button:hover {
+  border-color: var(--gold-line);
+  background: var(--gold-tint);
+}
+.autosave-diagnostic-actions .autosave-diagnostic-primary {
+  border-color: color-mix(in srgb, var(--err) 55%, var(--line));
+  color: var(--tx-1);
+  font-weight: 700;
+}
+.autosave-diagnostic-details {
+  width: 100%;
+  max-width: 760px;
+  margin-top: 2px;
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}
+.autosave-diagnostic-details > summary {
+  width: fit-content;
+  color: var(--tx-mute);
+  font-size: 10px;
+  cursor: pointer;
+}
+.autosave-diagnostic-technical {
+  display: grid;
+  grid-template-columns: minmax(100px, 150px) minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 8px 0 0;
+  font-family: var(--f-mono);
+  font-size: 10px;
+}
+.autosave-diagnostic-technical dt { color: var(--tx-mute); }
+.autosave-diagnostic-technical dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--tx-2);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+@media (max-width: 640px) {
+  .topbar-save-state.is-error {
+    padding: 10px 12px;
+  }
+  .autosave-diagnostic-actions button {
+    min-height: 42px;
+    flex: 1 1 auto;
+  }
+  .autosave-diagnostic-technical {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .autosave-diagnostic-technical dd {
+    margin-bottom: 6px;
+  }
+}
