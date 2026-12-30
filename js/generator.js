@@ -515,7 +515,8 @@ function ownUniqueScaleClauses(text) {
 const OWN_UNIQUE_MAX_EXACT_RANGE = 24;
 const OWN_UNIQUE_MAX_LARGE_RANGE = 120;
 const OWN_UNIQUE_MAX_LAGRANGE_TERMS = 16;
-const OWN_UNIQUE_MAX_GATE_FORMULA_LENGTH = 16000;
+const OWN_UNIQUE_MAX_GATE_FORMULA_LENGTH = 20000;
+const OWN_UNIQUE_MAX_FORMULA_LENGTH = 20000;
 function ownUniqueScaleNewton(variable, values) {
   let row=values.map((value)=>Number(value));
   const coefficients=[];
@@ -590,7 +591,9 @@ function ownUniqueScaleStep(variable, step, amount, cap, max, sourceMax=max) {
     if(!gate)return "";
     if(delta&&gate!=="0")terms.push((amount<0?"-":"")+delta+"*"+gate);
   }
-  return terms.length?"("+terms.join("+").replace(/\+\-/g,"-")+")":"0";
+  if(!terms.length)return "0";
+  const formula="("+terms.join("+").replace(/\+\-/g,"-")+")";
+  return formula.length<=OWN_UNIQUE_MAX_FORMULA_LENGTH?formula:"";
 }
 function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=false) {
   const name=String(buff && buff.name || "").trim(), compact=name.replace(/\s/g,"");
@@ -842,7 +845,7 @@ function ownUniqueScaleResolve(state, base) {
   const mods=ownUniqueScaleCollect(state||{}), formulas=base.map((v)=>({...v})), byName=new Map(formulas.map((v)=>[v.name,v]));
   const global=(m)=>!m.scope.key&&m.scope.slot==null&&!m.scope.ranks&&!m.scope.basic&&!m.scope.die&&!m.scope.first&&!m.scope.last&&!m.scope.dieEffectContains&&!m.scope.sin&&!m.scope.type;
   const globalMods=mods.filter(global);
-  const add=(formula,expr)=>{if(formula&&!formula.expr.includes(expr))formula.expr+="+"+expr;};
+  const add=(formula,expr)=>{if(!formula||formula.expr.includes(expr))return;const next=formula.expr+"+"+expr;if(next.length<=OWN_UNIQUE_MAX_FORMULA_LENGTH)formula.expr=next;};
   globalMods.forEach((m)=>{
     const targets=m.kind==="match"?["MT","MDT"]:m.kind==="skill"?["MT","DM","DT","MDT"]:m.kind==="damage"?["DM"]:[];
     targets.forEach((name)=>add(byName.get(name),m.expr));
