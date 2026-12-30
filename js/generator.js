@@ -688,9 +688,11 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
         const inferredCap=cap==null?steps*Math.abs(amount):cap;
         exprs.push(ownUniqueScaleStep(variable,stride,amount,inferredCap,max,consumeMax));
       } else if(cap!=null){
-        exprs.push(ownUniqueScaleStep(variable,stride,amount,cap,max));
+        exprs.push(ownUniqueScaleStep(variable,stride,amount,cap,max,consumeMax==null?max:consumeMax));
       } else {
-        exprs.push(amount===1?"("+variable+"/"+stride+")":"(("+variable+"/"+stride+")*"+amount+")");
+        // 「Nごとに」は整数段階数。上限省略時も最大取り得る値までの段階表を四則演算で補間する。
+        const inferredCap=Math.floor(Math.min(max,consumeMax==null?max:consumeMax)/stride)*Math.abs(amount);
+        exprs.push(ownUniqueScaleStep(variable,stride,amount,inferredCap,max,consumeMax==null?max:consumeMax));
       }
     } else if(mode==="linear"){
       if(dynamicAfter||dynamicBeforeMatch){
