@@ -920,7 +920,7 @@ test("一つの固有説明文に斬撃・貫通ダメージ補正が続く場�
   const formulas=generator.resolveFormulas(state);
   assert.ok(formulas.find((f)=>f.name==="DM_S1")?.expr.includes("固有値"));
   assert.ok(formulas.find((f)=>f.name==="DM_S2")?.expr.includes("固有値"));
-  assert.match(formulas.find((f)=>f.name==="DM_S1").expr,/\\*1/);
-  assert.match(formulas.find((f)=>f.name==="DM_S2").expr,/\\*2/);
+  assert.equal(formulas.find((f)=>f.name==="DM_S1").expr.includes("*2"),false);
+  assert.equal(formulas.find((f)=>f.name==="DM_S2").expr.includes("*2"),true);
   assert.doesNotMatch(formulas.find((f)=>f.name==="DM").expr,/固有値/);
 });
