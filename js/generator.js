@@ -569,12 +569,13 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
     const explicitRanks=rankTokens.map((token)=>({slot:Number(token[1]),sub:token[2]==null?null:Number(token[2])}));
     const explicit=explicitRanks.length===1?explicitRanks[0]:null;
     const lastIndexFor=(source,terms)=>Math.max(-1,...terms.map((term)=>source.lastIndexOf(term)));
-    const localType=["斬撃","貫通","打撃","銃撃"].map((value)=>({value,index:lastIndexFor(localPrefix,[value+"スキル",value+"ダメージ量",value+"威力"])}))
+    const localQualifierPrefix=localPrefix+targetText;
+    const localType=["斬撃","貫通","打撃","銃撃"].map((value)=>({value,index:lastIndexFor(localQualifierPrefix,[value+"スキル",value+"ダメージ量",value+"威力"])}))
       .filter((item)=>item.index>=0).sort((a,b)=>b.index-a.index)[0]?.value||"";
     const sharedType=["斬撃","貫通","打撃","銃撃"].map((value)=>({value,index:lastIndexFor(inheritedPrefix,[value+"属性のスキル",value+"スキル"])}))
       .filter((item)=>item.index>=0).sort((a,b)=>b.index-a.index)[0]?.value||"";
     const scopedType=localType||sharedType;
-    const localSin=["憤怒","怠惰","傲慢","暴食","色欲","憂鬱","嫉妬"].map((value)=>({value,index:lastIndexFor(localPrefix,[value+"属性のスキル",value+"ダメージ量"])}))
+    const localSin=["憤怒","怠惰","傲慢","暴食","色欲","憂鬱","嫉妬"].map((value)=>({value,index:lastIndexFor(localQualifierPrefix,[value+"属性のスキル",value+"ダメージ量"])}))
       .filter((item)=>item.index>=0).sort((a,b)=>b.index-a.index)[0]?.value||"";
     const sharedSin=["憤怒","怠惰","傲慢","暴食","色欲","憂鬱","嫉妬"].map((value)=>({value,index:lastIndexFor(inheritedPrefix,[value+"属性のスキル"])}))
       .filter((item)=>item.index>=0).sort((a,b)=>b.index-a.index)[0]?.value||"";
