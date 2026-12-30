@@ -2620,15 +2620,15 @@ const App = () => {
     if (!host || !anchor) return;
     anchor.dataset.autosave = saveStateLabel;
     anchor.dataset.autosaveState = saveStatus.phase;
-    anchor.setAttribute("aria-label", \`クイック検索 \${QUICK_SEARCH_SHORTCUT}。保存状態：\${saveStateLabel}\`);
+    anchor.setAttribute("aria-label", `クイック検索 ${QUICK_SEARCH_SHORTCUT}。保存状態：${saveStateLabel}`);
     const indicator = document.getElementById("lbt-autosave-status") || document.createElement("section");
     indicator.id = "lbt-autosave-status";
-    indicator.className = \`topbar-save-state is-\${saveStatus.phase}\`;
+    indicator.className = `topbar-save-state is-${saveStatus.phase}`;
     indicator.setAttribute("role", saveStatus.phase === "error" ? "alert" : "status");
     indicator.setAttribute("aria-live", saveStatus.phase === "error" ? "assertive" : "polite");
     indicator.setAttribute("aria-atomic", "true");
     indicator.title = saveStatus.phase === "saved" && saveStatus.savedAt
-      ? \`端末内保存：\${new Date(saveStatus.savedAt).toLocaleTimeString()}\` : saveStateLabel;
+      ? `端末内保存：${new Date(saveStatus.savedAt).toLocaleTimeString()}` : saveStateLabel;
     indicator.replaceChildren();
 
     const label = document.createElement("span");
