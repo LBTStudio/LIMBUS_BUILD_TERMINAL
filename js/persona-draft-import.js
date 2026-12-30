@@ -87,7 +87,12 @@
 
     // 同名人格の旧版と最新版を同時に貼った場合、最後の版だけを解析する。
     const nameStarts = [];
+    const syncDraftStart = findLastSyncDraftStart(lines);
+    const nameSearchStart = syncDraftStart >= 0 ? syncDraftStart + 1 : 0;
     lines.forEach((line, index) => {
+      // 一般フィールドの「名称：」はパッシブ名にも使うため、人格ブロック開始に数えない。
+      // 同期MAX草案ヘッダーより前の引用名・ファイル名風ラベルも対象外。
+      if (index < nameSearchStart || !/^人格\s*(?:名|名称)?\s*[:：]/.test(clean(line))) return;
       const found = personaNameFromLine(line);
       if (found && typeof found === "object" && found.labeled && found.value) {
         nameStarts.push({ index, name: forMatch(found.value).replace(/[\s　]/g, "") });
