@@ -780,7 +780,13 @@ function ownUniqueScaleResolve(state, base) {
       ["dPlus","dCnt"].forEach((kind)=>{
         const exprs=grouped.get(kind); if(!exprs)return;
         const prefix=kind==="dPlus"?"DPLUS_":"DCNT_", name=prefix+rank.key+suffix;
-        let formula=byName.get(name); if(!formula){formula={name,expr:"0",builtin:false};byName.set(name,formula);}
+        let formula=byName.get(name);
+        if(!formula){
+          // ダイス限定のd値/d数式にも、同一スキルの共通d値/d数補正を継承する。
+          const parent=byName.get(prefix+rank.key);
+          formula={name,expr:parent?parent.expr:"0",builtin:false};
+          byName.set(name,formula);
+        }
         exprs.forEach((expr)=>add(formula,expr));
       });
     };
