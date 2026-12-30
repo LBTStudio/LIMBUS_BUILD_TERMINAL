@@ -1191,4 +1191,11 @@ test("MAX版だけを貼り付けても脚注・コードフェンス・固有�
   assert.equal(result.persona.hp, 145);
   assert.equal(result.persona.unique_buffs.length, 8);
   assert.equal(result.persona.unique_buffs.find((entry) => entry.name === "天命").desc.includes("戦術スキル4を使用"), true);
+
+  // 脚注定義・コンセプトを選択範囲に含めない貼り付けでも、複数の単文字注釈を脚注として認識する。
+  const withoutEditorialTail = yusaDraftVersions.slice(start).split("\\nパッシブ1コンセプト")[0];
+  const shortPaste = loadParser()(withoutEditorialTail);
+  assert.equal(shortPaste.ok, true, JSON.stringify(shortPaste.errors));
+  assert.equal(shortPaste.persona.unique_buffs.length, 8);
+  assert.doesNotMatch(JSON.stringify(shortPaste.persona), /\\[[a-z]\\]/);
 });
