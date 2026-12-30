@@ -115,7 +115,7 @@
     const editorialStart = lines.findIndex((line) =>
       /^(?:人格コンセプトとして|カタログスペック|パッシブ\s*\d*\s*コンセプト|S\s*\d+(?:[-－ー]\d+)?\s*コンセプト|援護防御コンセプト)/.test(forMatch(line))
     );
-    const definitionSearchStart = editorialStart >= 0 ? editorialStart : Math.max(0, lines.length - 40);
+    const definitionSearchStart = editorialStart >= 0 ? editorialStart : lines.length;
     const definitions = [];
     for (let index = definitionSearchStart; index < lines.length; index += 1) {
       const match = lines[index].match(/^\[([a-z])\]\s*\S/u);
