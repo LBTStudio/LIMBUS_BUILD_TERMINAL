@@ -685,6 +685,20 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
   });
   return output;
 }
+function ownUniqueScaleHasNamedSkillReference(text, skill) {
+  const name=String(skill && skill.name || "").trim();
+  if(!name)return false;
+  const source=String(text || "");
+  const index=source.indexOf(name);
+  if(index<0)return false;
+  const before=source.slice(0,index);
+  const after=source.slice(index+name.length);
+  // 名前の直後に対象指定の助詞・専用表記がある場合だけ「スキル名の参照」とみなす。
+  if(/^(?:[」』】])?(?:に|へ|の|が|を|では|なら|専用|として)/u.test(after))return true;
+  // 「スキル『名称』」のような明示的なラベル表記も許可する。
+  return /(?:スキル|技)(?:名)?[「『【]$/u.test(before) && /^(?:[」』】])?(?:に|へ|の|が|を|では|なら|専用)/u.test(after);
+}
+
 function ownUniqueScaleCollect(state) {
   const buffs=(Array.isArray(state && state.uniqueBuffs)?state.uniqueBuffs:[])
     .filter((b)=>b && b.name && (b.place||"status")==="status" && b.noST!==true);
@@ -713,7 +727,7 @@ function ownUniqueScaleCollect(state) {
         skillContext=[];
       }
       const skillCandidates=(Array.isArray(state && state.skills)?state.skills:[])
-        .filter((skill)=>skill && skill.name && rawClause.includes(skill.name));
+        .filter((skill)=>ownUniqueScaleHasNamedSkillReference(rawClause,skill));
       if(skillCandidates.length){
         const longest=skillCandidates.reduce((n,skill)=>Math.max(n,String(skill.name).length),0);
         skillContext=skillCandidates.filter((skill)=>String(skill.name).length===longest);
