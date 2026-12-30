@@ -563,10 +563,16 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
     const nextTarget=index+1<targets.length?targets[index+1].index:text.length;
     const targetText=text.slice(m.index,nextTarget);
     const segment=targetText.slice(m[0].length);
-    const scopeText=effectPrefix+localPrefix+targetText;
-    const rankTokens=Array.from(scopeText.matchAll(/S(\d+)(?:-(\d+))?/gu));
+    const scopePrefix=text.slice(0,m.index+m[0].length);
+    const localRankTokens=Array.from(localPrefix.matchAll(/S(\d+)(?:-(\d+))?/gu));
+    const rankTokens=localRankTokens.length?localRankTokens:Array.from(scopePrefix.matchAll(/S(\d+)(?:-(\d+))?/gu));
     const explicitRanks=rankTokens.map((token)=>({slot:Number(token[1]),sub:token[2]==null?null:Number(token[2])}));
     const explicit=explicitRanks.length===1?explicitRanks[0]:null;
+    const lastIndexFor=(terms)=>Math.max(-1,...terms.map((term)=>scopePrefix.lastIndexOf(term)));
+    const scopedType=["斬撃","貫通","打撃","銃撃"].map((value)=>({value,index:lastIndexFor([value+"スキル",value+"ダメージ量",value+"威力"])}))
+      .filter((item)=>item.index>=0).sort((a,b)=>b.index-a.index)[0]?.value||"";
+    const scopedSin=["憤怒","怠惰","傲慢","暴食","色欲","憂鬱","嫉妬"].map((value)=>({value,index:lastIndexFor([value+"属性のスキル",value+"ダメージ量"])}))
+      .filter((item)=>item.index>=0).sort((a,b)=>b.index-a.index)[0]?.value||"";
     const step=effectPrefix.match(new RegExp("(?:消費した)?"+subject+"(?:の数値|の数)?(\\d+)(?:ごとに|ごと|につき)","u"));
     const stepAfter=segment.match(/(?:数値|数)(\d+)(?:ごとに|ごと|につき)(?:\d+)?増加/u);
     const div=effectPrefix.match(new RegExp(subject+"(?:の数値)?[/÷](\\d+)だけ","u"));
@@ -663,12 +669,12 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
       sub:explicit?explicit.sub:null,
       ranks:explicitRanks.length?explicitRanks:null,
       die:sourceDie||null,
-      first:/最初のダイス/u.test(scopeText),
-      last:/最後のダイス/u.test(scopeText),
-      dieEffectContains:/火傷を付与するダイス/u.test(scopeText)?"火傷":/銃撃ダイス/u.test(scopeText)?"銃撃":/弾丸を消費するダイス/u.test(scopeText)?"弾丸":"",
-      basic:/基本(?:攻撃)?スキル/u.test(scopeText),
-      sin:["憤怒","怠惰","傲慢","暴食","色欲","憂鬱","嫉妬"].find((v)=>scopeText.includes(v+"属性のスキル")||scopeText.includes(v+"ダメージ量"))||"",
-      type:["斬撃","貫通","打撃","銃撃"].find((v)=>scopeText.includes(v+"スキル")||scopeText.includes(v+"ダメージ量")||scopeText.includes(v+"威力"))||""
+      first:/最初のダイス/u.test(scopePrefix),
+      last:/最後のダイス/u.test(scopePrefix),
+      dieEffectContains:/火傷を付与するダイス/u.test(scopePrefix)?"火傷":/銃撃ダイス/u.test(scopePrefix)?"銃撃":/弾丸を消費するダイス/u.test(scopePrefix)?"弾丸":"",
+      basic:/基本(?:攻撃)?スキル/u.test(scopePrefix),
+      sin:scopedSin,
+      type:scopedType
     };
     const kind=/マッチ威力/u.test(m[1])?"match":
       /(?:スキル威力|(?:斬撃|貫通|打撃|銃撃)威力)/u.test(m[1])?"skill":
