@@ -599,7 +599,7 @@ test("固有説明文のS1・S2指定と句点後の補正を各スキル式へ�
     assert.ok(dm, "S"+rank+"の句点後ダメージ式を生成する");
     assert.match(mt.expr,/狙撃姿勢/);
     assert.match(dm.expr,/狙撃姿勢/);
-    assert.match(dm.expr,rank===1?/\\*2/:/\\*4/);
+    assert.ok(dm.expr.includes(rank===1?"*2":"*4"));
   }
   assert.equal(formulas.some((formula) => formula.name === "MT_S3" || formula.name === "DM_S3"), false, "指定されていないS3へ固有補正を広げない");
   assert.doesNotMatch(formulas.find((formula) => formula.name === "MT").expr,/狙撃姿勢/,"スキル限定の固有効果を共通マッチ式へ混ぜない");
@@ -809,5 +809,5 @@ test("固有欄内の自分の速度条件を、別の弾丸固有値の条件�
   const parsed=generator.collectOwnUniqueScales(state);
   assert.equal(parsed.length,1,"速度条件の+3は弾丸の数値に結び付けない");
   assert.equal(parsed[0].scope.dieEffectContains,"弾丸");
-  assert.match(parsed[0].expr,/\\*2/);
+  assert.ok(parsed[0].expr.includes("*2"));
 });
