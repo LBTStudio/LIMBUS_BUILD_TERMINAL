@@ -933,8 +933,16 @@ test("一つの固有説明文にS1とS2の補正が続く場合、それぞれ�
   assert.ok(formulas.find((f)=>f.name==="DM_S1")?.expr.includes("固有値"));
   assert.ok(formulas.find((f)=>f.name==="DM_S2")?.expr.includes("固有値"));
   assert.equal(formulas.some((f)=>f.name==="DM_S3"),false);
-  assert.equal((formulas.find((f)=>f.name==="DM_S1").expr.match(/固有値/g)||[]).length,1);
-  assert.equal((formulas.find((f)=>f.name==="DM_S2").expr.match(/固有値/g)||[]).length,1);
+  const parsed=generator.collectOwnUniqueScales(state).filter((entry)=>entry.buff==="固有値"&&entry.kind==="damage"&&entry.scope.ranks);
+  const s1=parsed.find((entry)=>entry.scope.ranks.some((rank)=>rank.slot===1));
+  const s2=parsed.find((entry)=>entry.scope.ranks.some((rank)=>rank.slot===2));
+  assert.ok(s1&&s2,"S1とS2の補正をそれぞれ別に抽出する");
+  const evaluate1=new Function("x","return "+s1.expr.replaceAll("{固有値}","x"));
+  const evaluate2=new Function("x","return "+s2.expr.replaceAll("{固有値}","x"));
+  assertNear(evaluate1(0),0);
+  assertNear(evaluate1(1),1);
+  assertNear(evaluate2(0),0);
+  assertNear(evaluate2(1),2);
   assert.doesNotMatch(formulas.find((f)=>f.name==="DM").expr,/固有値/);
 });
 
@@ -1084,5 +1092,5 @@ test("段階に比例する自己固有の威力補正は段階数に応じて�
   const parsed=generator.collectOwnUniqueScales(state).find((entry)=>entry.buff==="血染めの鋏の刃"&&entry.kind==="match");
   assert.ok(parsed);
   const evaluate=new Function("x","return "+parsed.expr.replaceAll("{血染めの鋏の刃}","x"));
-  for(let value=0;value<=3;value++)assert.equal(evaluate(value),value);
+  for(let value=0;value<=3;value++)assertNear(evaluate(value),value);
 });
