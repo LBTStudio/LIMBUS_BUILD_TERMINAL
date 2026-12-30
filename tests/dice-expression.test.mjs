@@ -924,3 +924,18 @@ test("一つの固有説明文に斬撃・貫通ダメージ補正が続く場�
   assert.equal(formulas.find((f)=>f.name==="DM_S2").expr.includes("*2"),true);
   assert.doesNotMatch(formulas.find((f)=>f.name==="DM").expr,/固有値/);
 });
+
+
+test("固有欄でスキル名と固有名の両方を指定した条件は、そのスキル専用式へ限定する", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"連携",max:5,initial:0,desc:"燃えたぎる一撃に、連携が3以上ならダメージ量+1"}];
+  state.skills=[
+    {rank:"スキル4-2",name:"燃えたぎる一撃",type:"斬撃",effect:"",dice:[{roll:"1d6",effect:""}]},
+    {rank:"スキル3",name:"別の一撃",type:"斬撃",effect:"",dice:[{roll:"1d6",effect:""}]}
+  ];
+  const formulas=generator.resolveFormulas(state);
+  assert.ok(formulas.find((f)=>f.name==="DM_S4_2")?.expr.includes("連携"));
+  assert.equal(formulas.some((f)=>f.name==="DM_S3"),false);
+  assert.doesNotMatch(formulas.find((f)=>f.name==="DM").expr,/連携/);
+});
