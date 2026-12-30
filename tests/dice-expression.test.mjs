@@ -811,3 +811,20 @@ test("固有欄内の自分の速度条件を、別の弾丸固有値の条件�
   assert.equal(parsed[0].scope.dieEffectContains,"弾丸");
   assert.ok(parsed[0].expr.includes("*2"));
 });
+
+
+test("固有欄の「20以上なら」は固有値20以上の条件として解釈する", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{
+    name:"デリバリーキャリア",max:99,initial:0,
+    desc:"20以上ならマッチ威力増加1、斬撃ダメージ量増加2を得る"
+  }];
+  const parsed=generator.collectOwnUniqueScales(state);
+  assert.ok(parsed.some((entry)=>entry.kind==="match"&&entry.expr.includes("/100")));
+  assert.ok(parsed.some((entry)=>entry.kind==="damage"&&entry.expr.includes("/100")));
+  assert.ok(parsed.every((entry)=>entry.scope.type==="斬撃"||entry.kind==="match"));
+  const formulas=generator.resolveFormulas(state);
+  assert.ok(formulas.find((entry)=>entry.name==="MT").expr.includes("デリバリーキャリア"));
+  assert.ok(formulas.find((entry)=>entry.name==="DM").expr.includes("デリバリーキャリア"));
+});
