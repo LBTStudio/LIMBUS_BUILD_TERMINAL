@@ -728,7 +728,11 @@ function ownUniqueScaleCollect(state) {
         explicitCandidates.forEach((buff)=>{
           const name=String(buff.name||"").replace(/\s/g,"");
           if(name.length<longest&&explicitCandidates.some((other)=>String(other.name||"").replace(/\s/g,"").includes(name)))return;
-          out.push(...ownUniqueScaleParse(buff,clause,null,null,false));
+          if(skillContext.length&&hasMetric){
+            skillContext.forEach((skill)=>out.push(...ownUniqueScaleParse(buff,clause,skill,null,false)));
+          } else {
+            out.push(...ownUniqueScaleParse(buff,clause,null,null,false));
+          }
         });
       } else if(skillContext.length&&hasMetric){
         // 「燃えたぎる一撃に下記の効果を追加」の次行にある補正は、そのスキルの式にだけ置く。
