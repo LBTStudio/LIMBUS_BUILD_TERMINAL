@@ -1182,6 +1182,36 @@ test("鴻園の家主ユサの旧版＋同期MAX版を一括貼り付けても�
   assert.ok(result.warnings.some((warning) => warning.includes("最後に記載された版")), "複数版を分離した警告がない");
 });
 
+
+test("一文字の固有名は脚注として誤削除せず、異なる人格の連結は拒否する", () => {
+  const single = loadParser()(\`人格名：一文字固有人格
+HP：100 SAN：45 速度：1d5
+パッシブ名：確認
+効果：確認
+【戦術スキル１】
+スキル名：確認技
+斬撃：傲慢
+2d9：的中時、確認
+【固有】
+[a] バフ 最大1
+[a]を保有する対象に効果を付与\`);
+  assert.equal(single.ok, true, JSON.stringify(single.errors));
+  assert.equal(single.persona.unique_buffs[0].name, "a");
+  assert.match(single.persona.unique_buffs[0].desc, /\\[a\\]を保有する対象/);
+
+  const first = \`人格名：人格A
+HP：100 SAN：45 速度：1d5
+【戦術スキル１】
+スキル名：A技
+斬撃：傲慢
+2d9：的中時、確認
+\`;
+  const second = first.replace("人格A", "人格B");
+  const mixed = loadParser()(first + second);
+  assert.equal(mixed.ok, false);
+  assert.ok(mixed.errors.some((message) => message.includes("複数の異なる人格")));
+});
+
 test("MAX版だけを貼り付けても脚注・コードフェンス・固有境界を正しく処理する", () => {
   const marker = "人格名：鴻園の家主 ユサ";
   const start = yusaDraftVersions.lastIndexOf(marker);
