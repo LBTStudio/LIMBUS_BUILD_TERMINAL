@@ -572,7 +572,7 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
     const decrement=effectPrefix.match(new RegExp(subject+"-(\\d+)だけ","u"));
     const threshold=effectPrefix.match(new RegExp(subject+"(?:の数値)?が(最大値|最大|\\d+)(以上)?(?:なら|の時|のとき|であれば)","u"))
       || (implicit && /(?:数値)?(?:が)?最大値(?:の場合|なら|の時|のとき)/u.test(effectPrefix) ? ["", "最大値", ""] : null);
-    const tableThreshold=implicit?effectPrefix.match(/(?:^|[・-])(\d+)(以上)?[：:]/u):null;
+    const tableThreshold=implicit?effectPrefix.match(/(?:^|[・-])(\d+)(以上)?(?:[：:]|なら|の場合|の時|のとき)/u):null;
     const presence=effectPrefix.match(new RegExp("(?:このスキルが"+escaped+"(?:の印|の)?スキルなら|"+escaped+"(?:(?:を持つ|を保有する)?状態)?(?:があるなら|なら|の時|のとき|であれば))","u"));
     const dynamicAfterMatch=segment.match(new RegExp("(?:"+escaped+"|数値|数)([+-]\\d+)?だけ(?:増加)?","u"));
     const dynamicAfter=!!dynamicAfterMatch;
