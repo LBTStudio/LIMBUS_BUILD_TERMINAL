@@ -1199,6 +1199,21 @@ HP：100 SAN：45 速度：1d5
   assert.equal(single.persona.unique_buffs[0].name, "a");
   assert.match(single.persona.unique_buffs[0].desc, /\[a\]を保有する対象/);
 
+  const withFootnoteLegend = loadParser()(`人格名：一文字固有と脚注
+HP：100 SAN：45 速度：1d5
+【戦術スキル１】
+スキル名：確認技
+斬撃：傲慢
+2d9：的中時、確認
+【固有】
+[a] バフ 最大1
+[a]を保有する対象に効果を付与
+人格コンセプトとして
+[a]これは脚注の説明`);
+  assert.equal(withFootnoteLegend.ok, true, JSON.stringify(withFootnoteLegend.errors));
+  assert.equal(withFootnoteLegend.persona.unique_buffs[0].name, "a");
+  assert.match(withFootnoteLegend.persona.unique_buffs[0].desc, /\[a\]を保有する対象/);
+
   const first = `人格名：人格A
 HP：100 SAN：45 速度：1d5
 【戦術スキル１】
