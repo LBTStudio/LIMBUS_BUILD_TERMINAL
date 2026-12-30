@@ -837,3 +837,37 @@ test("固有欄の「20以上なら」は固有値20以上の条件として解�
   assert.equal(formulas.some((entry)=>entry.name==="DM_S2"),false,"斬撃ダメージ補正を貫通スキルへ適用しない");
   assert.doesNotMatch(formulas.find((entry)=>entry.name==="DM").expr,/デリバリーキャリア/);
 });
+
+
+test("スキル共通の固有d値・d数補正は、追加のダイス限定補正と共に指定ダイス式へ継承する", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[
+    {name:"全体D値",max:5,initial:0,desc:""},
+    {name:"全体D数",max:5,initial:0,desc:""},
+    {name:"限定D値",max:5,initial:0,desc:""},
+    {name:"限定D数",max:5,initial:0,desc:""}
+  ];
+  state.skills=[{
+    rank:"スキル4",name:"共通・個別d値テスト",type:"斬撃",
+    effect:"自分の全体D値1ごとにスキルd値+1。自分の全体D数1ごとにスキルd数+1",
+    dice:[
+      {roll:"1d6",effect:""},
+      {roll:"1d6",effect:"自分の限定D値1ごとにスキルd値+2。自分の限定D数1ごとにスキルd数+2"}
+    ]
+  }];
+  const formulas=generator.resolveFormulas(state);
+  const sharedPlus=formulas.find((f)=>f.name==="DPLUS_S4");
+  const diePlus=formulas.find((f)=>f.name==="DPLUS_S4_D2");
+  const sharedCount=formulas.find((f)=>f.name==="DCNT_S4");
+  const dieCount=formulas.find((f)=>f.name==="DCNT_S4_D2");
+  assert.ok(sharedPlus&&sharedPlus.expr.includes("全体D値"));
+  assert.ok(diePlus&&diePlus.expr.includes("全体D値")&&diePlus.expr.includes("限定D値"));
+  assert.ok(sharedCount&&sharedCount.expr.includes("全体D数"));
+  assert.ok(dieCount&&dieCount.expr.includes("全体D数")&&dieCount.expr.includes("限定D数"));
+  assert.doesNotMatch(sharedPlus.expr,/限定D値/);
+  assert.doesNotMatch(sharedCount.expr,/限定D数/);
+  const palette=generator.buildPalette(state);
+  assert.match(palette,/DPLUS_S4_D2/);
+  assert.match(palette,/DCNT_S4_D2/);
+});
