@@ -512,28 +512,59 @@ function ownUniqueScaleClauses(text) {
   return String(text || "").replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0)-0xFEE0))
     .replace(/[＋]/g,"+").replace(/[－−―]/g,"-").split(/[。\n；;]/u).map((v)=>v.trim()).filter(Boolean);
 }
+const OWN_UNIQUE_MAX_EXACT_RANGE = 32;
+const OWN_UNIQUE_MAX_LARGE_RANGE = 120;
+const OWN_UNIQUE_MAX_LAGRANGE_TERMS = 4;
+function ownUniqueScaleLagrangeNode(variable, node, max) {
+  const factors=[];
+  for(let value=0;value<=max;value++){
+    if(value===node)continue;
+    const numerator=value===0?variable:"("+variable+"-"+value+")";
+    factors.push("("+numerator+"/"+(node-value)+")");
+  }
+  return factors.length ? "("+factors.join("*")+")" : "1";
+}
 function ownUniqueScaleGate(variable, threshold, max) {
-  const n=Math.floor(Number(threshold));
-  if (!Number.isFinite(n)) return "";
-  if (n<=0) return "1";
-  if (!max || n>max) return "0";
-  return "(("+variable+"+"+(max+1-n)+")/"+(max+1)+")";
+  const n=Math.floor(Number(threshold)), upper=Math.floor(Number(max));
+  if(!Number.isFinite(n)||!Number.isFinite(upper)||upper<=0)return "";
+  if(n<=0)return "1";
+  if(n>upper)return "0";
+  // CCFOLIA向けの整数閾値判定。有限範囲のLagrange補間で、整数入力に対して厳密に0/1を返す。
+  // 中間域の高次数式は長さと数値安定性が悪化するため、誤計算せず未対応として返す。
+  const lowerCount=n, upperCount=upper-n+1;
+  const terms=Math.min(lowerCount,upperCount);
+  if(upper>OWN_UNIQUE_MAX_EXACT_RANGE &&
+    (upper>OWN_UNIQUE_MAX_LARGE_RANGE || terms>OWN_UNIQUE_MAX_LAGRANGE_TERMS))return "";
+  if(lowerCount<=upperCount){
+    const excluded=[];
+    for(let node=0;node<n;node++)excluded.push(ownUniqueScaleLagrangeNode(variable,node,upper));
+    return "(1-("+excluded.join("+")+"))";
+  }
+  const included=[];
+  for(let node=n;node<=upper;node++)included.push(ownUniqueScaleLagrangeNode(variable,node,upper));
+  return "("+included.join("+")+")";
 }
 function ownUniqueScaleEquality(variable, threshold, max) {
-  const a=ownUniqueScaleGate(variable,threshold,max), b=ownUniqueScaleGate(variable,Number(threshold)+1,max);
-  return !a || a==="0" ? a : b && b!=="0" ? "("+a+"-"+b+")" : a;
+  const n=Math.floor(Number(threshold));
+  const at=ownUniqueScaleGate(variable,n,max);
+  if(!at)return "";
+  if(n>Number(max))return "0";
+  const above=ownUniqueScaleGate(variable,n+1,max);
+  if(!above)return "";
+  return "("+at+"-"+above+")";
 }
 function ownUniqueScaleStep(variable, step, amount, cap, max, sourceMax=max) {
-  const stride=Math.max(1,Math.floor(Number(step)||1)), unit=Math.abs(Number(amount)), limit=Math.floor(Number(cap));
+  const stride=Math.max(1,Math.floor(Number(step)||1)),unit=Math.abs(Number(amount)),limit=Math.floor(Number(cap));
   const upper=Math.min(max,Math.max(0,Number(sourceMax)||0));
-  if (!max || !unit || !limit || !upper) return "0";
+  if(!max||!unit||!limit||!upper)return "0";
   const terms=[];
-  for(let n=1;n*stride<=upper && (n-1)*unit<limit;n++){
+  for(let n=1;n*stride<=upper&&(n-1)*unit<limit;n++){
     const delta=Math.min(n*unit,limit)-Math.min((n-1)*unit,limit);
     const gate=ownUniqueScaleGate(variable,n*stride,max);
-    if(delta && gate && gate!=="0") terms.push((amount<0?"-":"")+delta+"*"+gate);
+    if(!gate)return "";
+    if(delta&&gate!=="0")terms.push((amount<0?"-":"")+delta+"*"+gate);
   }
-  return terms.length ? "("+terms.join("+").replace(/\+\-/g,"-")+")" : "0";
+  return terms.length?"("+terms.join("+").replace(/\+\-/g,"-")+")":"0";
 }
 function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=false) {
   const name=String(buff && buff.name || "").trim(), compact=name.replace(/\s/g,"");
@@ -649,7 +680,6 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
       let gate="";
       if((presence||implicitStatic)&&!threshold&&!tableThreshold)gate=ownUniqueScaleGate(variable,1,max);
       else if((threshold&&threshold[2])||(tableThreshold&&tableThreshold[2]))gate=max<value*2?"("+variable+"/"+value+")":ownUniqueScaleGate(variable,value,max);
-      else if((threshold||tableThreshold)&&value===max)gate="("+variable+"/"+value+")";
       else gate=ownUniqueScaleEquality(variable,value,max);
       if(gate&&gate!=="0"){
         if(dynamicAfter||dynamicBeforeMatch){
@@ -667,7 +697,8 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
       const conditionGate=threshold[2]
         ? (max<conditionValue*2 ? "("+variable+"/"+conditionValue+")" : ownUniqueScaleGate(variable,conditionValue,max))
         : (conditionValue===max ? "("+variable+"/"+conditionValue+")" : ownUniqueScaleEquality(variable,conditionValue,max));
-      if(conditionGate&&conditionGate!=="0")expr="("+expr+"*"+conditionGate+")";
+      if(!conditionGate||conditionGate==="0")return;
+      expr="("+expr+"*"+conditionGate+")";
     }
     if(!expr)return;
     const scope={
