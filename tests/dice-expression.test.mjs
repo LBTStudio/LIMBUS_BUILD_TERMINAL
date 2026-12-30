@@ -120,9 +120,12 @@ test("固有バフ由来の自動代入式は四則演算だけで出力し、�
 
   assert.match(dm.expr, /\(\{指令の加護\}\/3\)/);
   assert.doesNotMatch(dm.expr, /floor|>=|<=|>|</);
-  // 閾値条件は比較演算子ではなく、切り捨て除算の商（0か1）で表現する。
-  assert.match(mt.expr, /\(\{指令の加護\}\/9\)/);
-  assert.match(mdt.expr, /\(\{指令の加護\}\/9\)/);
+  // 最大値9との完全一致は、整数入力0〜9で9のときだけ1になる。
+  const exactMatch = generator.collectOwnUniqueScales(state).find((entry) => entry.buff === "指令の加護" && entry.kind === "match");
+  const evaluateMatch = new Function("x", "return " + exactMatch.expr.replaceAll("{指令の加護}", "x"));
+  for (let value = 0; value <= 9; value++) {
+    assert.equal(evaluateMatch(value), value === 9 ? 1 : 0, "固有値=" + value);
+  }
   assert.doesNotMatch(mt.expr, /floor|>=|<=|>|</);
   assert.doesNotMatch(mdt.expr, /floor|>=|<=|>|</);
 });
@@ -149,13 +152,17 @@ test("固有バフ名を分子にしたスケーリング記述はそのバフ�
   assert.match(dm.expr, /\(\{指令の加護\}\/3\)/);
 });
 
-test("上限が閾値の2倍以上ある固有バフも、比較条件を過大計上せず式へ変換する", () => {
+test("上限が閾値の2倍以上ある固有バフも、整数全域で正確な0/1条件にする", () => {
   const generator = loadGenerator();
   const state = createState();
   state.uniqueBuffs = [{ name: "呼吸加護", max: 20, desc: "数値が3以上ならマッチ威力+1" }];
 
-  const mt = generator.resolveFormulas(state).find((formula) => formula.name === "MT");
-  assert.match(mt.expr, /\(\(\{呼吸加護\}\+18\)\/21\)/);
+  const parsed = generator.collectOwnUniqueScales(state).find((entry) => entry.buff === "呼吸加護" && entry.kind === "match");
+  assert.ok(parsed);
+  const evaluate = new Function("x", "return " + parsed.expr.replaceAll("{呼吸加護}", "x"));
+  for (let value = 0; value <= 20; value++) {
+    assert.equal(evaluate(value), value >= 3 ? 1 : 0, "固有値=" + value);
+  }
 });
 
 
@@ -579,11 +586,16 @@ test("固有欄の段階表記1以上・指定値を、それぞれ閾値条件�
   const mt=formulas.find((f)=>f.name==="MT");
   const dm=formulas.find((f)=>f.name==="DM");
   assert.match(mt.expr,/作品名：ティビア/);
-  assert.ok(mt.expr.includes("/11"));
   assert.match(dm.expr,/作品名：ティビア/);
-  assert.ok(dm.expr.includes("{作品名：ティビア}+6"));
-  assert.ok(dm.expr.includes("{作品名：ティビア}+5"));
-  assert.ok(dm.expr.includes("*2"));
+  const parsed=generator.collectOwnUniqueScales(state);
+  const atLeastOne=parsed.find((entry)=>entry.buff==="作品名：ティビア"&&entry.kind==="skill");
+  const exactlyFive=parsed.find((entry)=>entry.buff==="作品名：ティビア"&&entry.kind==="damage");
+  const evalAtLeastOne=new Function("x","return "+atLeastOne.expr.replaceAll("{作品名：ティビア}","x"));
+  const evalExactlyFive=new Function("x","return "+exactlyFive.expr.replaceAll("{作品名：ティビア}","x"));
+  for(let value=0;value<=10;value++){
+    assert.equal(evalAtLeastOne(value),value>=1?1:0,"1以上の閾値、固有値="+value);
+    assert.equal(evalExactlyFive(value),value===5?2:0,"5との完全一致、固有値="+value);
+  }
 });
 
 test("固有説明文のS1・S2指定と句点後の補正を各スキル式へ継承する", () => {
@@ -648,7 +660,9 @@ test("固有欄の最大値条件は、数値が上限値と一致する場合�
   const formula=generator.resolveFormulas(state).find((entry)=>entry.name==="MT");
   assert.ok(formula);
   assert.ok(formula.expr.includes("敵陣走破"));
-  assert.ok(formula.expr.includes("/5"),"最大値5の一致条件を表す式を生成する");
+  const exact=parsed.find((entry)=>entry.buff==="敵陣走破"&&entry.kind==="skill");
+  const evaluate=new Function("x","return "+exact.expr.replaceAll("{敵陣走破}","x"));
+  for(let value=0;value<=5;value++)assert.equal(evaluate(value),value===5?1:0,"固有値="+value);
 });
 
 test("固有印スキル条件は、印の付いた特定スキル式だけへ反映する", () => {
@@ -988,4 +1002,25 @@ test("一つの固有説明に複数属性のダメージ補正がある場合�
   assert.ok(formulas.some((entry)=>entry.name==="DM_S1"&&entry.expr.includes("戦闘感覚")));
   assert.ok(formulas.some((entry)=>entry.name==="DM_S2"&&entry.expr.includes("戦闘感覚")));
   assert.equal(formulas.some((entry)=>entry.name==="DM_S3"),false);
+});
+
+
+test("Nごとの固有値補正は小数でなく段階数を整数全域で正確に返す", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"段階試験",max:20,desc:"数値3ごとにダメージ量+1（最大7）"}];
+  const parsed=generator.collectOwnUniqueScales(state).find((entry)=>entry.buff==="段階試験"&&entry.kind==="damage");
+  assert.ok(parsed);
+  const evaluate=new Function("x","return "+parsed.expr.replaceAll("{段階試験}","x"));
+  for(let value=0;value<=20;value++){
+    assert.equal(evaluate(value),Math.min(Math.floor(value/3),7),"固有値="+value);
+  }
+});
+
+test("広い値域で安全な整数閾値式を作れない場合は誤計算せず自動補正を保留する", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"広域段階",max:99,desc:"数値が50以上ならスキル威力+1"}];
+  const parsed=generator.collectOwnUniqueScales(state);
+  assert.equal(parsed.some((entry)=>entry.buff==="広域段階"),false);
 });
