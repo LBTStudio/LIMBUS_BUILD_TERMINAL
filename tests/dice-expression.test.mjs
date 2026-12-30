@@ -773,11 +773,13 @@ test("固有欄の斬撃威力補正は斬撃スキルの式だけへ反映す�
   state.uniqueBuffs=[{name:"研磨",max:10,initial:0,desc:"研磨が10以上の時、斬撃威力+1"}];
   state.skills=[
     {rank:"スキル1",name:"斬撃",type:"斬撃",effect:"",dice:[{roll:"1d6",effect:""}]},
-    {rank:"スキル2",name:"貫通",type:"貫通",effect:"",dice:[{roll:"1d6",effect:""}]}
+    {rank:"スキル2",name:"横薙ぎ",type:"斬撃",effect:"",dice:[{roll:"1d6",effect:""}]},
+    {rank:"スキル3",name:"穿つ",type:"貫通",effect:"",dice:[{roll:"1d6",effect:""}]}
   ];
   const formulas=generator.resolveFormulas(state);
   assert.ok(formulas.some((f)=>f.name==="MT_S1"&&f.expr.includes("研磨")));
-  assert.equal(formulas.some((f)=>f.name==="MT_S2"),false,"貫通スキルに斬撃補正を広げない");
+  assert.ok(formulas.some((f)=>f.name==="MT_S2"&&f.expr.includes("研磨")),"別名の斬撃スキルにも適用する");
+  assert.equal(formulas.some((f)=>f.name==="MT_S3"),false,"貫通スキルに斬撃補正を広げない");
   assert.doesNotMatch(formulas.find((f)=>f.name==="MT").expr,/研磨/,"斬撃限定補正を共通式へ混ぜない");
 });
 
