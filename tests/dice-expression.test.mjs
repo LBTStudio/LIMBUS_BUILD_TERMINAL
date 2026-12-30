@@ -941,3 +941,32 @@ test("固有欄でスキル名と固有名の両方を指定した条件は、�
   assert.equal(formulas.some((f)=>f.name==="DM_S3"),false);
   assert.doesNotMatch(formulas.find((f)=>f.name==="DM").expr,/連携/);
 });
+
+
+test("対象補正に付いた斬撃指定を、後続の別種別補正へ引き継がない", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"戦闘感覚",max:9,initial:0,desc:"斬撃ダメージ量+1、マッチ威力+2"}];
+  state.skills=[
+    {rank:"スキル1",name:"一閃",type:"斬撃",effect:"",dice:[{roll:"1d6",effect:""}]},
+    {rank:"スキル2",name:"穿つ",type:"貫通",effect:"",dice:[{roll:"1d6",effect:""}]}
+  ];
+  const parsed=generator.collectOwnUniqueScales(state);
+  const damage=parsed.find((entry)=>entry.kind==="damage");
+  const match=parsed.find((entry)=>entry.kind==="match");
+  assert.equal(damage.scope.type,"斬撃");
+  assert.equal(match.scope.type,"","斬撃ダメージの指定を後続のマッチ威力へ持ち越さない");
+  const formulas=generator.resolveFormulas(state);
+  assert.ok(formulas.find((entry)=>entry.name==="DM_S1")?.expr.includes("戦闘感覚"));
+  assert.equal(formulas.some((entry)=>entry.name==="DM_S2"),false);
+  assert.ok(formulas.find((entry)=>entry.name==="MT")?.expr.includes("戦闘感覚"));
+});
+
+test("スキル属性条件は同じ条件句に属する複数の補正へ共有する", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"戦闘感覚",max:9,initial:0,desc:"斬撃スキルなら、ダメージ量+1、マッチ威力+2"}];
+  const parsed=generator.collectOwnUniqueScales(state);
+  assert.equal(parsed.length,2);
+  assert.ok(parsed.every((entry)=>entry.scope.type==="斬撃"));
+});
