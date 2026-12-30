@@ -548,9 +548,6 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
   if(!targets.length)return [];
   const rawMax=Number(buff.max), max=Number.isFinite(rawMax)&&rawMax>0?Math.floor(rawMax):0;
   const rank=ownUniqueScaleRank(sourceSkill);
-  const rankTokens=Array.from(text.matchAll(/S(\d+)(?:-(\d+))?/gu));
-  const explicitRanks=rankTokens.map((token)=>({slot:Number(token[1]),sub:token[2]==null?null:Number(token[2])}));
-  const explicit=explicitRanks.length===1?explicitRanks[0]:null;
   const output=[];
   targets.forEach((m,index)=>{
     // 外部対象条件より後ろにある補正は自己完結できないため計算しない。
@@ -566,6 +563,10 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
     const nextTarget=index+1<targets.length?targets[index+1].index:text.length;
     const targetText=text.slice(m.index,nextTarget);
     const segment=targetText.slice(m[0].length);
+    const scopeText=effectPrefix+localPrefix+targetText;
+    const rankTokens=Array.from(scopeText.matchAll(/S(\d+)(?:-(\d+))?/gu));
+    const explicitRanks=rankTokens.map((token)=>({slot:Number(token[1]),sub:token[2]==null?null:Number(token[2])}));
+    const explicit=explicitRanks.length===1?explicitRanks[0]:null;
     const step=effectPrefix.match(new RegExp("(?:消費した)?"+subject+"(?:の数値|の数)?(\\d+)(?:ごとに|ごと|につき)","u"));
     const stepAfter=segment.match(/(?:数値|数)(\d+)(?:ごとに|ごと|につき)(?:\d+)?増加/u);
     const div=effectPrefix.match(new RegExp(subject+"(?:の数値)?[/÷](\\d+)だけ","u"));
@@ -577,8 +578,9 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
     const dynamicAfterMatch=segment.match(new RegExp("(?:"+escaped+"|数値|数)([+-]\\d+)?だけ(?:増加)?","u"));
     const dynamicAfter=!!dynamicAfterMatch;
     // 自分の速度・HP・SAN・他の一般状態など、固有ステータス以外に依存する条件は計算に混ぜない。
-    const unsupportedSelfCondition=!effectPrefix.includes(compact) && !/数値/u.test(effectPrefix)
-      && /(?:速度|HP|SAN|電圧|呼吸|火傷|破裂|出血|沈潜|振動|武装|共鳴)(?:が|は|の数|の合計|以上|以下|[/÷]|\d+(?:ごとに|ごと|につき))/u.test(effectPrefix);
+    const conditionPrefix=(effectPrefix+localPrefix).replace(new RegExp(escaped,"gu"),"");
+    const unsupportedSelfCondition=!/数値/u.test(conditionPrefix)
+      && /(?:速度|HP|SAN|電圧|呼吸|火傷|破裂|出血|沈潜|振動|武装|共鳴)(?:が|は|の数|の合計|以上|以下|[/÷]|\d+(?:ごとに|ごと|につき))/u.test(conditionPrefix);
     if(unsupportedSelfCondition)return;
     // 効果量が別ステータス（例: 電圧/2）で決まる場合は、固有値だけで代用しない。
     const ownRatio=new RegExp("(?:数値|数|"+escaped+")(?:の数値)?[/÷]\\d+だけ","u").test(targetText);
@@ -661,12 +663,12 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
       sub:explicit?explicit.sub:null,
       ranks:explicitRanks.length?explicitRanks:null,
       die:sourceDie||null,
-      first:/最初のダイス/u.test(text),
-      last:/最後のダイス/u.test(text),
-      dieEffectContains:/火傷を付与するダイス/u.test(text)?"火傷":/銃撃ダイス/u.test(text)?"銃撃":/弾丸を消費するダイス/u.test(text)?"弾丸":"",
-      basic:/基本(?:攻撃)?スキル/u.test(text),
-      sin:["憤怒","怠惰","傲慢","暴食","色欲","憂鬱","嫉妬"].find((v)=>text.includes(v+"属性のスキル")||text.includes(v+"ダメージ量"))||"",
-      type:["斬撃","貫通","打撃","銃撃"].find((v)=>text.includes(v+"スキル")||text.includes(v+"ダメージ量")||text.includes(v+"威力"))||""
+      first:/最初のダイス/u.test(scopeText),
+      last:/最後のダイス/u.test(scopeText),
+      dieEffectContains:/火傷を付与するダイス/u.test(scopeText)?"火傷":/銃撃ダイス/u.test(scopeText)?"銃撃":/弾丸を消費するダイス/u.test(scopeText)?"弾丸":"",
+      basic:/基本(?:攻撃)?スキル/u.test(scopeText),
+      sin:["憤怒","怠惰","傲慢","暴食","色欲","憂鬱","嫉妬"].find((v)=>scopeText.includes(v+"属性のスキル")||scopeText.includes(v+"ダメージ量"))||"",
+      type:["斬撃","貫通","打撃","銃撃"].find((v)=>scopeText.includes(v+"スキル")||scopeText.includes(v+"ダメージ量")||scopeText.includes(v+"威力"))||""
     };
     const kind=/マッチ威力/u.test(m[1])?"match":
       /(?:スキル威力|(?:斬撃|貫通|打撃|銃撃)威力)/u.test(m[1])?"skill":
