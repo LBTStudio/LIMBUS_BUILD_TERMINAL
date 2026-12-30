@@ -538,12 +538,12 @@ function ownUniqueScaleStep(variable, step, amount, cap, max, sourceMax=max) {
 function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=false) {
   const name=String(buff && buff.name || "").trim(), compact=name.replace(/\s/g,"");
   let text=String(clause || "").replace(/\s/g,"");
-  if(!compact || (!text.includes(compact) && !(implicit && (/(?:数値|数だけ|数ごと|数につき)/u.test(text) || /(?:^|[・-])\d+(?:以上)?[：:]/u.test(text) || /(?:マッチ威力|スキル威力|ダイス威力|スキルd値|d値|スキルd数|d数|ダメージ量|与ダメージ量)(?:[+-]\d+|\d+増加|増加\d+)/u.test(text))))) return [];
+  if(!compact || (!text.includes(compact) && !(implicit && (/(?:数値|数だけ|数ごと|数につき)/u.test(text) || /(?:^|[・-])\d+(?:以上)?[：:]/u.test(text) || /(?:マッチ威力|スキル威力|(?:斬撃|貫通|打撃|銃撃)威力|ダイス威力|スキルd値|d値|スキルd数|d数|ダメージ量|与ダメージ量)(?:[+-]\d+|\d+増加|増加\d+)/u.test(text))))) return [];
   if(sourceSkill && !ownUniqueScaleRank(sourceSkill)) return [];
   const externalRe=/(?:対象(?:の|に|が|へ|から|を|より|と)|敵(?:の|に|が|へ|から|全体|討伐|を|より|と)|味方(?:の|に|が|へ|全体|より|と)|相手(?:の|に|が|へ|から|より|と)|自分以外|メインターゲット|サブターゲット|全対象|全てのキャラクター|被ダメージ|受ける|次のR|次R|前のR|前R|攻撃後|R終了時|HPダメージ|固定ダメージ|SAN|クリティカル|破裂爆発|振動爆発|爆発ダメージ量|％|%)/u;
   const escaped=compact.replace(/[.*+?^$()|[\]\\]/g,"\\$&");
   const subject="(?:"+escaped+"|数値|数)";
-  const targetRe=/(マッチ威力|スキル威力|ダイス威力|スキルd値|d値|スキルd数|d数|ダメージ量|与ダメージ量)/gu;
+  const targetRe=/(マッチ威力|スキル威力|(?:斬撃|貫通|打撃|銃撃)威力|ダイス威力|スキルd値|d値|スキルd数|d数|ダメージ量|与ダメージ量)/gu;
   const targets=Array.from(text.matchAll(targetRe));
   if(!targets.length)return [];
   const rawMax=Number(buff.max), max=Number.isFinite(rawMax)&&rawMax>0?Math.floor(rawMax):0;
@@ -586,7 +586,7 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
     const dynamicBeforeMatch=effectPrefix.match(new RegExp(subject+"([+-]\\d+)だけ","u"));
     const linear=new RegExp(subject+"(?:の数|の数値)?だけ","u").test(effectPrefix) || dynamicAfter || !!dynamicBeforeMatch;
     const implicitStatic=implicit && !step && !div && !decrement && !threshold && !tableThreshold && !presence && !linear
-      && /(?:マッチ威力|スキル威力|ダイス威力|スキルd値|d値|スキルd数|d数|ダメージ量|与ダメージ量)(?:[+-]\d+|\d+増加|増加\d+)/u.test(targetText);
+      && /(?:マッチ威力|スキル威力|(?:斬撃|貫通|打撃|銃撃)威力|ダイス威力|スキルd値|d値|スキルd数|d数|ダメージ量|与ダメージ量)(?:[+-]\d+|\d+増加|増加\d+)/u.test(targetText);
     if(!before.includes(compact) && !(implicit && (/(?:数値|数だけ|数ごと|数につき)/u.test(effectPrefix) || tableThreshold || implicitStatic || stepAfter)))return;
     // 「過熱燃料状態なら消費した燃料Nごと」のように、別資源の消費量を参照する文は自己固有だけでは計算できない。
     if(before.includes("消費した")&&!step&&!new RegExp(escaped+"(?:の数|の数値)?だけ","u").test(before))return;
@@ -669,7 +669,7 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
       type:["斬撃","貫通","打撃","銃撃"].find((v)=>text.includes(v+"スキル")||text.includes(v+"ダメージ量")||text.includes(v+"威力"))||""
     };
     const kind=/マッチ威力/u.test(m[1])?"match":
-      /(?:スキル威力)/u.test(m[1])?"skill":
+      /(?:スキル威力|(?:斬撃|貫通|打撃|銃撃)威力)/u.test(m[1])?"skill":
       /ダイス威力/u.test(m[1])?"dPlus":
       /(?:スキルd値|d値)/u.test(m[1])?"dPlus":
       /(?:スキルd数|d数)/u.test(m[1])?"dCnt":"damage";
