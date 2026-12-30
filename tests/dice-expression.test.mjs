@@ -871,3 +871,21 @@ test("スキル共通の固有d値・d数補正は、追加のダイス限定補
   assert.match(palette,/DPLUS_S4_D2/);
   assert.match(palette,/DCNT_S4_D2/);
 });
+
+
+test("属性限定の固有値倍率は旧式の共通注入へ漏らさず、該当属性だけの式へ反映する", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{
+    name:"戦闘感覚",max:9,initial:0,
+    desc:"斬撃スキル使用時、数値/3だけダメージ量増加"
+  }];
+  state.skills=[
+    {rank:"スキル1",name:"一閃",type:"斬撃",effect:"",dice:[{roll:"1d6",effect:""}]},
+    {rank:"スキル2",name:"穿つ",type:"貫通",effect:"",dice:[{roll:"1d6",effect:""}]}
+  ];
+  const formulas=generator.resolveFormulas(state);
+  assert.ok(formulas.find((f)=>f.name==="DM_S1")?.expr.includes("戦闘感覚"));
+  assert.equal(formulas.some((f)=>f.name==="DM_S2"),false);
+  assert.doesNotMatch(formulas.find((f)=>f.name==="DM").expr,/戦闘感覚/,"共通DMへ漏らさない");
+});
