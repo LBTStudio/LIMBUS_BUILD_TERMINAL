@@ -219,7 +219,10 @@
       const line = clean(rawLine);
       const normalized = forMatch(line);
       if (!line) continue;
-      if (/^(固有|人格コンセプト|派生戦術|外付け補正)/.test(normalized) || /固有/.test(sectionTitle(line)) || (buffHeaderAt(lines, lineIndex) && current)) { push(); break; }
+      if (/^(固有|人格コンセプト|派生戦術|外付け補正)/.test(normalized)
+        || /^【\s*固有(?:\s*[-－ー][^】]*)?\s*】$/.test(normalized)
+        || /固有/.test(sectionTitle(line))
+        || (buffHeaderAt(lines, lineIndex) && current)) { push(); break; }
       const header = normalized.match(/^【\s*戦術\s*スキル\s*([^】]+)】/);
       if (header) { start(header[1], ""); continue; }
       if (/^【\s*戦術\s*】/.test(normalized)) continue;
