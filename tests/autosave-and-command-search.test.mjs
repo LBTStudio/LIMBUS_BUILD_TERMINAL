@@ -22,6 +22,20 @@ test("端末内自動保存は成功と失敗を区別し、保存不能時に�
   assert.match(app, /return \(\) => indicator\.remove\(\);/);
 });
 
+test("自動保存エラーは原因別診断・安全な限定再試行・JSON退避を表示する", () => {
+  assert.match(state, /STORAGE_DIAGNOSTIC_GUIDES/);
+  assert.match(state, /function recordStorageDiagnostic/);
+  assert.match(state, /function classifyStorageException/);
+  assert.match(state, /retryAttempt < 2/);
+  assert.match(state, /diagnostic\.retryable === true/);
+  assert.match(state, /window\.LBT_storageDiagnostics/);
+  assert.match(app, /autosave-diagnostic-panel/);
+  assert.match(app, /技術的な原因・診断コード/);
+  assert.match(app, /作業状態をJSONへ退避/);
+  assert.match(app, /protectUnsavedWork/);
+  assert.match(app, /retrySave\(\)/);
+});
+
 test("保存導線の用語を統一し、部分復元前に適用範囲を要約する", () => {
   assert.match(app, /label: "\\u73FE\\u5728\\u306E\\u4F5C\\u696D\\u72B6\\u614B\\u3092\\u4FDD\\u5B58"/);
   assert.match(app, /keywords: \["\\u72B6\\u614B\\u3092\\u30A8\\u30AF\\u30B9\\u30DD\\u30FC\\u30C8"/);
