@@ -123,13 +123,25 @@
       if (match && !detectBuffHeader(lines[index])) definitions.push({ index, key: match[1] });
     }
     const definedKeys = new Set(definitions.map((entry) => entry.key));
+    const reservedBuffKeys = new Set(
+      lines
+        .map(detectBuffHeader)
+        .filter((header) => header && /^[a-z]$/.test(header.name))
+        .map((header) => header.name)
+    );
     const inlineKeys = new Set();
     for (const line of lines) {
       // 脚注参照は直前の語や角括弧名へ接続される。[a] の単独見出しは候補に含めない。
-      for (const match of line.matchAll(/(?<=\S)\[([a-z])\]/g)) inlineKeys.add(match[1]);
+      for (const match of line.matchAll(/(?<=\S)\[([a-z])\]/g)) {
+        if (!reservedBuffKeys.has(match[1])) inlineKeys.add(match[1]);
+      }
     }
+    // 一文字の実在固有名は脚注キーと衝突しても優先して残す。
+    const usableDefinedKeys = new Set([...definedKeys].filter((key) => !reservedBuffKeys.has(key)));
     // 脚注一覧が貼り付け範囲外でも、本文へ直結した複数種類の単文字参照がある場合だけ推定する。
-    const keys = definedKeys.size ? definedKeys : (inlineKeys.size >= 3 ? inlineKeys : new Set());
+    const keys = definedKeys.size
+      ? usableDefinedKeys
+      : (inlineKeys.size >= 3 ? inlineKeys : new Set());
     if (keys.size) {
       const firstDefinition = definitions.length
         ? Math.min(...definitions.map((entry) => entry.index))
