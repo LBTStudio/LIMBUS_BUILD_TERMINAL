@@ -653,9 +653,10 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
     const ownRatio=new RegExp("(?:数値|数|"+escaped+")(?:の数値)?[/÷]\\d+だけ","u").test(targetText);
     if(/[^、。()（）]+[/÷]\d+だけ/u.test(targetText)&&!ownRatio)return;
     const dynamicBeforeMatch=effectPrefix.match(new RegExp(subject+"([+-]\\d+)だけ","u"));
-    const linear=new RegExp(subject+"(?:の数|の数値)?だけ","u").test(effectPrefix) || dynamicAfter || !!dynamicBeforeMatch;
+    const proportional=new RegExp(escaped+"の段階に比例","u").test(effectPrefix)||/数値の段階に比例/u.test(effectPrefix);
+    const linear=new RegExp(subject+"(?:の数|の数値)?だけ","u").test(effectPrefix) || dynamicAfter || !!dynamicBeforeMatch || proportional;
     const implicitStatic=implicit && !step && !div && !decrement && !threshold && !tableThreshold && !presence && !linear
-      && /(?:マッチ威力|スキル威力|(?:斬撃|貫通|打撃|銃撃)威力|ダイス威力|スキルd値|d値|スキルd数|d数|ダメージ量|与ダメージ量)(?:[+-]\d+|\d+増加|増加\d+)/u.test(targetText);
+      && /(?:マッチ威力|スキル威力|(?:斬撃|貫通|打撃|銃撃)威力|ダイス威力|スキルd値|d値|スキルd数|d数|ダメージ量|与ダメージ量)(?:[+-]\d+|\d+増加|増加\d+|減少\d+)/u.test(targetText);
     if(!before.includes(compact) && !(implicit && (/(?:数値|数だけ|数ごと|数につき)/u.test(effectPrefix) || tableThreshold || implicitStatic || stepAfter || threshold || presence || div || decrement || linear || dynamicAfter)))return;
     // 「過熱燃料状態なら消費した燃料Nごと」のように、別資源の消費量を参照する文は自己固有だけでは計算できない。
     if(before.includes("消費した")&&!step&&!new RegExp(escaped+"(?:の数|の数値)?だけ","u").test(before))return;
