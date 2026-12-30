@@ -723,7 +723,7 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
       const value=threshold?(threshold[1]==="最大"||threshold[1]==="最大値"?max:Number(threshold[1])):tableThreshold?Number(tableThreshold[1]):1;
       let gate="";
       if((presence||implicitStatic)&&!threshold&&!tableThreshold)gate=ownUniqueScaleGate(variable,1,max);
-      else if((threshold&&threshold[2])||(tableThreshold&&tableThreshold[2]))gate=max<value*2?"("+variable+"/"+value+")":ownUniqueScaleGate(variable,value,max);
+      else if((threshold&&threshold[2])||(tableThreshold&&tableThreshold[2]))gate=ownUniqueScaleGate(variable,value,max);
       else gate=ownUniqueScaleEquality(variable,value,max);
       if(gate&&gate!=="0"){
         if(dynamicAfter||dynamicBeforeMatch){
