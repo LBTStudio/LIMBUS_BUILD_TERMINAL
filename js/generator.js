@@ -688,18 +688,30 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
     const exprs=[];
     if(mode==="decrement"){
       exprs.push("("+variable+"-"+Number(decrement[1])+")");
-    } else if(mode==="step"||mode==="div"){
-      const stride=mode==="step"?Number(step?step[1]:stepAfter[1]):Number(div[1]);
+    } else if(mode==="step"){
+      const stride=Number(step?step[1]:stepAfter[1]);
       if(consumeMax!=null){
         const steps=Math.floor(consumeMax/Math.max(1,stride));
         const inferredCap=cap==null?steps*Math.abs(amount):cap;
         exprs.push(ownUniqueScaleStep(variable,stride,amount,inferredCap,max,consumeMax));
       } else if(cap!=null){
-        exprs.push(ownUniqueScaleStep(variable,stride,amount,cap,max,consumeMax==null?max:consumeMax));
+        exprs.push(ownUniqueScaleStep(variable,stride,amount,cap,max,max));
       } else {
         // 「Nごとに」は整数段階数。上限省略時も最大取り得る値までの段階表を四則演算で補間する。
-        const inferredCap=Math.floor(Math.min(max,consumeMax==null?max:consumeMax)/stride)*Math.abs(amount);
-        exprs.push(ownUniqueScaleStep(variable,stride,amount,inferredCap,max,consumeMax==null?max:consumeMax));
+        const inferredCap=Math.floor(max/stride)*Math.abs(amount);
+        exprs.push(ownUniqueScaleStep(variable,stride,amount,inferredCap,max,max));
+      }
+    } else if(mode==="div"){
+      // 「数値/ Nだけ」は商そのもの。Nごとの整数段階数とは意味が異なる。
+      if(cap!=null){
+        if(max>OWN_UNIQUE_MAX_EXACT_RANGE)return [];
+        const divisor=Number(div[1]);
+        const values=Array.from({length:max+1},(_,value)=>Math.sign(amount)*Math.min(value/divisor* Math.abs(amount),cap));
+        exprs.push(ownUniqueScaleNewton(variable,values));
+      } else {
+        const divisor=Number(div[1]);
+        const multiplier=amount==null?1:amount;
+        exprs.push(multiplier===1?"("+variable+"/"+divisor+")":"(("+variable+"/"+divisor+")*"+multiplier+")");
       }
     } else if(mode==="linear"){
       if(dynamicAfter||dynamicBeforeMatch){
