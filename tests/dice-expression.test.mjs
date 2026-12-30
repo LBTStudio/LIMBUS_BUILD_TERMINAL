@@ -1024,3 +1024,28 @@ test("広い値域で安全な整数閾値式を作れない場合は誤計算�
   const parsed=generator.collectOwnUniqueScales(state);
   assert.equal(parsed.some((entry)=>entry.buff==="広域段階"),false);
 });
+
+
+test("上限が明記されないNごとの固有値補正も整数段階数として計算する", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"段階上昇",max:12,desc:"数値4ごとにダメージ量+2"}];
+  const parsed=generator.collectOwnUniqueScales(state).find((entry)=>entry.buff==="段階上昇"&&entry.kind==="damage");
+  assert.ok(parsed);
+  const evaluate=new Function("x","return "+parsed.expr.replaceAll("{段階上昇}","x"));
+  for(let value=0;value<=12;value++){
+    assert.equal(evaluate(value),Math.floor(value/4)*2,"固有値="+value);
+  }
+});
+
+test("大きな最大値でも端点から数段階以内の閾値は正確な整数判定にする", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"大型端点",max:99,desc:"数値が3以上ならマッチ威力+1"}];
+  const parsed=generator.collectOwnUniqueScales(state).find((entry)=>entry.buff==="大型端点"&&entry.kind==="match");
+  assert.ok(parsed);
+  const evaluate=new Function("x","return "+parsed.expr.replaceAll("{大型端点}","x"));
+  for(let value=0;value<=99;value++){
+    assert.equal(evaluate(value),value>=3?1:0,"固有値="+value);
+  }
+});
