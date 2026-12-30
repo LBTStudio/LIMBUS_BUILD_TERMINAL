@@ -197,3 +197,28 @@ test("アカウント索引の読み取り失敗を未作成扱いせず、索�
   assert.equal(storage.getItem(indexKey), originalIndex);
   assert.equal(storage.getItem(bodyKey), originalBody);
 });
+
+
+test("新規アカウントID候補の読み取り失敗では既存領域へ書き込まない", () => {
+  const storage = createStorage({ [LEGACY_KEY]: legacyState() });
+  const accounts = loadAccounts(storage);
+  const originalSetItem = storage.setItem.bind(storage);
+  const bodyWrites = [];
+  const originalGetItem = storage.getItem.bind(storage);
+  let bodyReads = 0;
+  storage.getItem = (key) => {
+    if (String(key).startsWith(ACCOUNT_PREFIX)) {
+      bodyReads += 1;
+      if (bodyReads === 2) throw new Error("injected candidate ID read failure");
+    }
+    return originalGetItem(key);
+  };
+  storage.setItem = (key, value) => {
+    if (String(key).startsWith(ACCOUNT_PREFIX)) bodyWrites.push(String(key));
+    return originalSetItem(key, value);
+  };
+
+  assert.equal(accounts.create("candidate read failure", ""), null);
+  assert.equal(accounts.getStorageDiagnostic()?.code, "storage-read-failed");
+  assert.equal(bodyWrites.length, 0);
+});

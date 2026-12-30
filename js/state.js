@@ -3852,6 +3852,7 @@ function readAccountsIndex() {
     !entry || typeof entry.id !== "string" || !entry.id);
   if (hasInvalidEntries) {
     const recovered = recoverAccountsFromStorage();
+    if (readFailed()) return failClosed();
     if (recovered.length) {
       const knownIds = new Set(accounts.map((entry) => entry.id));
       const merged = [
@@ -3884,6 +3885,7 @@ function readAccountsIndex() {
    Prefer browser crypto for a wider random suffix; the bounded retry also makes
    deterministic/failed RNG degrade safely instead of clobbering data. */
 function newAccountId(existingAccounts = []) {
+  const readSequence = STORAGE_READ_FAILURE_SEQUENCE;
   const usedIds = new Set((Array.isArray(existingAccounts) ? existingAccounts : [])
     .map((entry) => String(entry?.id || "")).filter(Boolean));
   const storage = lbtStorage();
@@ -3907,8 +3909,16 @@ function newAccountId(existingAccounts = []) {
     const id = `acc-${Date.now().toString(36)}-${suffix}-${attempt.toString(36)}`;
     if (usedIds.has(id)) continue;
     if (storage && readStorageRaw(ACCOUNT_PREFIX + id) != null) continue;
+    if (STORAGE_READ_FAILURE_SEQUENCE !== readSequence) {
+      blockSaveForLoadFailure(null, "storage-read-failed");
+      return null;
+    }
     /* 削除・リセット前に開いていたタブの保存世代を誤って再利用しない。 */
     if (readStorageRaw(ACCOUNT_EPOCH_PREFIX + id) != null) continue;
+    if (STORAGE_READ_FAILURE_SEQUENCE !== readSequence) {
+      blockSaveForLoadFailure(null, "storage-read-failed");
+      return null;
+    }
     return id;
   }
   return null;
@@ -4475,7 +4485,12 @@ function readAccountTrash() {
   }
 }
 function purgeTrashedAccount() {
+  const readSequence = STORAGE_READ_FAILURE_SEQUENCE;
   const meta = readAccountTrash();
+  if (STORAGE_READ_FAILURE_SEQUENCE !== readSequence) {
+    blockSaveForLoadFailure(null, "storage-read-failed");
+    return false;
+  }
   if (!meta) return true;
   /* 本体退避の削除に失敗した場合も、索引メタだけ消すと「元に戻せない本体」が
      残る。meta の失敗は次回の削除時に再試行されるので、ここでは本体を優先する。 */
@@ -4591,7 +4606,14 @@ function deleteAccount(id) {
   }
   if (!latestIndex.accounts.some((entry) => entry.id === id)) {
     if (wasActive) {
-      const active = latestIndex.accounts.find((entry) => entry.id === readStorageRaw(ACCOUNT_ACTIVE_KEY));
+      const activeReadAt = STORAGE_READ_FAILURE_SEQUENCE;
+      const currentActiveId = readStorageRaw(ACCOUNT_ACTIVE_KEY);
+      if (STORAGE_READ_FAILURE_SEQUENCE !== activeReadAt) {
+        blockSaveForLoadFailure(id, "storage-read-failed");
+        if (previousActiveId) writeStorageRaw(ACCOUNT_ACTIVE_KEY, previousActiveId);
+        return false;
+      }
+      const active = latestIndex.accounts.find((entry) => entry.id === currentActiveId);
       const fallbackId = active?.id || latestIndex.accounts[0]?.id;
       if (fallbackId) writeStorageRaw(ACCOUNT_ACTIVE_KEY, fallbackId);
       else removeStorageRaw(ACCOUNT_ACTIVE_KEY);
@@ -4603,7 +4625,15 @@ function deleteAccount(id) {
     return false;
   }
   const next = latestIndex.accounts.filter((entry) => entry.id !== id);
-  if (wasActive && !next.some((entry) => entry.id === readStorageRaw(ACCOUNT_ACTIVE_KEY))
+  const currentActiveReadAt = STORAGE_READ_FAILURE_SEQUENCE;
+  const currentActiveId = wasActive ? readStorageRaw(ACCOUNT_ACTIVE_KEY) : null;
+  if (STORAGE_READ_FAILURE_SEQUENCE !== currentActiveReadAt) {
+    restoreAccountIndexAfterFailedDelete(originalEntry, originalPosition);
+    if (previousActiveId) writeStorageRaw(ACCOUNT_ACTIVE_KEY, previousActiveId);
+    blockSaveForLoadFailure(id, "storage-read-failed");
+    return false;
+  }
+  if (wasActive && !next.some((entry) => entry.id === currentActiveId)
     && !writeStorageRaw(ACCOUNT_ACTIVE_KEY, next[0].id)) {
     writeStorageRaw(ACCOUNT_ACTIVE_KEY, id);
     return false;
@@ -4663,6 +4693,12 @@ function deleteAccount(id) {
     /* Re-read after the body moved out of the primary namespace. This also
        removes a row another stale tab may have reattached during the delete. */
     const afterTrash = readAccountsIndex();
+    if (afterTrash.readFailed) {
+      writeStorageRaw(storageKey, previousState);
+      restoreAccountIndexAfterFailedDelete(originalEntry, originalPosition);
+      if (wasActive && previousActiveId) writeStorageRaw(ACCOUNT_ACTIVE_KEY, previousActiveId);
+      return false;
+    }
     const withoutDeleted = afterTrash.accounts.filter((entry) => entry.id !== id);
     if (!writeAccountsIndex(withoutDeleted)) return false;
     /* アイコンはごみ箱の間は保持する（Undoでそのまま復帰）。完全削除の
