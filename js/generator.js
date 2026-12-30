@@ -166,7 +166,8 @@ function scanEffectParagraphs(text) {
   const roundMarkerRe = new RegExp("^" + ROUND_STAGE_MARKER);
   // DB prose can intentionally join PDF paragraphs. Recover an explicit
   // timing heading after a full stop at rendering time, not by rewriting DB.
-  const commaMarkerRe = new RegExp("^" + TIMING_MARKER + "、");
+  const criticalCommaMarkers = ["クリティカル的中時", "クリティカル成功時"].map(timingWordPattern).join("|");
+  const commaMarkerRe = new RegExp("^(?!(?:" + criticalCommaMarkers + ")、)" + TIMING_MARKER + "、");
   const out = [];
   for (const line of lines) {
     let buf = "";
