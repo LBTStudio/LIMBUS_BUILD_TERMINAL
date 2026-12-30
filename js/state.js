@@ -4810,6 +4810,13 @@ window.LBT_storageDiagnostics = {
       storage.setItem(key, "1");
       const ok = storage.getItem(key) === "1";
       storage.removeItem(key);
+      if (storage.getItem(key) != null) {
+        const diagnostic = recordStorageDiagnostic("storage-remove-failed", {
+          operation: "probe-cleanup",
+          scope: "browser-storage"
+        });
+        return { ok: false, diagnostic };
+      }
       if (!ok) {
         const diagnostic = recordStorageDiagnostic("storage-readback-mismatch", {
           operation: "probe-storage",
@@ -8748,6 +8755,19 @@ function useAppState() {
   const [state, dispatch] = React.useReducer(appReducer, INIT_STATE, (init) => {
     clearSaveBlock();
     try {
+      /* Detect blocked, read-only or full local storage before the first edit. A
+         temporary key is removed immediately and contains no user data. */
+      window.__LBT_STORAGE_PROBE_RESULT__ = window.LBT_storageDiagnostics?.probe?.() || null;
+    } catch (error) {
+      window.__LBT_STORAGE_PROBE_RESULT__ = {
+        ok: false,
+        diagnostic: recordStorageDiagnostic("storage-unavailable", {
+          operation: "probe-storage",
+          scope: "browser-storage"
+        }, error)
+      };
+    }
+    try {
       /* 起動時点のアクティブアカウントへ保存を束縛する。切替は active キーの
          書換+再読込で行うため、この束縛が無いと旧画面の遅延保存が新アカウント
          へ書き込む競合が生じ得る。 */
@@ -8819,6 +8839,19 @@ function useAppState() {
     const persist = (options = {}) => {
       const retryAttempt = Math.max(0, Number(options.retryAttempt) || 0);
       const accountId = window.__LBT_BOOT_ACCOUNT_ID || null;
+      if (window.__LBT_STORAGE_PROBE_RESULT__?.ok === false) {
+        /* Re-probe only after a failure (or an explicit retry) so a recovered
+           browser storage backend can resume without reloading the whole app. */
+        const probe = window.LBT_storageDiagnostics?.probe?.()
+          || { ok: false, diagnostic: getStorageDiagnostic() };
+        window.__LBT_STORAGE_PROBE_RESULT__ = probe;
+        if (!probe.ok) {
+          const diagnostic = probe.diagnostic || getStorageDiagnostic()
+            || recordStorageDiagnostic("storage-unavailable", { operation: "probe-storage", scope: "browser-storage" });
+          setSaveStatus({ phase: "error", savedAt: null, error: diagnostic.code, diagnostic });
+          return;
+        }
+      }
       setSaveStatus((previous) => ({
         phase: retryAttempt > 0 ? "retrying" : "saving",
         savedAt: previous.savedAt,
