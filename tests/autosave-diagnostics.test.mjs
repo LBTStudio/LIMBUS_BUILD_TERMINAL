@@ -1,0 +1,126 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import vm from "node:vm";
+
+const stateSource = readFileSync(new URL("../js/state.js", import.meta.url), "utf8");
+const LEGACY_KEY = "lbt_v46_state";
+const ACCOUNT_PREFIX = "lbt_account_";
+
+function createStorage(initial = {}) {
+  const map = new Map(Object.entries(initial));
+  return {
+    getItem: (key) => map.has(String(key)) ? map.get(String(key)) : null,
+    setItem: (key, value) => { map.set(String(key), String(value)); },
+    removeItem: (key) => { map.delete(String(key)); },
+    key: (index) => Array.from(map.keys())[index] ?? null,
+    get length() { return map.size; },
+    keys: () => Array.from(map.keys())
+  };
+}
+function loadStateWithWindow(windowObject) {
+  const context = {
+    window: windowObject, console, setTimeout, clearTimeout, Blob, URL, Date, Math
+  };
+  context.globalThis = context;
+  vm.createContext(context);
+  vm.runInContext(stateSource, context);
+  return context;
+}
+function loadAccounts(storage) {
+  return loadStateWithWindow({ localStorage: storage }).window.LBT_accounts;
+}
+function legacyState() {
+  return JSON.stringify({
+    schemaVersion: 5,
+    charName: "診断テスト",
+    roster: { personas: [], egos: [], supports: [], spirits: [] }
+  });
+}
+
+test("localStorage getter が SecurityError を返した場合、保存領域へのアクセス拒否として記録する", () => {
+  const windowObject = {};
+  Object.defineProperty(windowObject, "localStorage", {
+    configurable: true,
+    get() {
+      const error = new Error("The operation is insecure.");
+      error.name = "SecurityError";
+      throw error;
+    }
+  });
+  const context = loadStateWithWindow(windowObject);
+  assert.equal(windowObject.LBT_accounts.storageAvailable(), false);
+  assert.equal(windowObject.LBT_accounts.getStorageDiagnostic()?.code, "storage-access-denied");
+  assert.equal(windowObject.LBT_accounts.getStorageDiagnostic()?.errorName, "SecurityError");
+});
+
+test("保存容量超過は revision-write-failed と根本原因の quota を分けて記録し、保存本体を保持する", () => {
+  const storage = createStorage({ [LEGACY_KEY]: legacyState() });
+  const accounts = loadAccounts(storage);
+  const activeId = accounts.getActiveId();
+  const bodyKey = ACCOUNT_PREFIX + activeId;
+  const original = storage.getItem(bodyKey);
+  const normalSetItem = storage.setItem.bind(storage);
+  storage.setItem = (key, value) => {
+    if (String(key) === "lbt_revision_account_" + activeId) {
+      const error = new Error("Quota exceeded");
+      error.name = "QuotaExceededError";
+      throw error;
+    }
+    return normalSetItem(key, value);
+  };
+
+  assert.equal(accounts.saveActive({ schemaVersion: 5, charName: "上書きされない" }, activeId), false);
+  const diagnostic = accounts.getStorageDiagnostic();
+  assert.equal(diagnostic.code, "revision-write-failed");
+  assert.equal(diagnostic.causeCode, "storage-quota-exceeded");
+  assert.equal(diagnostic.errorName, "");
+  assert.equal(storage.getItem(bodyKey), original);
+});
+
+test("別タブが先に保存世代を進めた場合、古いタブは上書きせず競合理由を記録する", () => {
+  const storage = createStorage({ [LEGACY_KEY]: legacyState() });
+  const tabA = loadAccounts(storage);
+  const tabB = loadAccounts(storage);
+  const activeId = tabA.getActiveId();
+  tabB.getActiveId();
+  const originalBody = storage.getItem(ACCOUNT_PREFIX + activeId);
+
+  assert.equal(tabA.saveActive({ schemaVersion: 5, charName: "タブAの新しい内容" }, activeId), true);
+  const afterA = storage.getItem(ACCOUNT_PREFIX + activeId);
+  assert.notEqual(afterA, originalBody);
+  assert.equal(tabB.saveActive({ schemaVersion: 5, charName: "古いタブBの内容" }, activeId), false);
+  assert.equal(tabB.getStorageDiagnostic()?.code, "account-cross-tab-conflict");
+  assert.equal(storage.getItem(ACCOUNT_PREFIX + activeId), afterA);
+});
+
+test("保存ロック競合は一時的な理由として示し、自動再試行可能にする", async () => {
+  const storage = createStorage({ [LEGACY_KEY]: legacyState() });
+  const accounts = loadAccounts(storage);
+  const activeId = accounts.getActiveId();
+  storage.setItem("lbt_write_lock_account_" + activeId, String(Date.now()) + "|other-tab");
+
+  assert.equal(await accounts.saveActiveAsync({ schemaVersion: 5, charName: "競合中" }, activeId), false);
+  const diagnostic = accounts.getStorageDiagnostic();
+  assert.equal(diagnostic.code, "account-lock-busy");
+  assert.equal(diagnostic.retryable, true);
+});
+
+test("保存領域の事前診断は一時キーを残さず、読み書き失敗を報告する", () => {
+  const storage = createStorage();
+  const context = loadStateWithWindow({ localStorage: storage });
+  const result = context.window.LBT_storageDiagnostics.probe();
+  assert.equal(result.ok, true);
+  assert.equal(storage.keys().some((key) => key.startsWith("lbt_storage_probe_")), false);
+
+  const failingStorage = createStorage();
+  failingStorage.setItem = () => {
+    const error = new Error("Quota exceeded");
+    error.name = "QuotaExceededError";
+    throw error;
+  };
+  const failingContext = loadStateWithWindow({ localStorage: failingStorage });
+  const failed = failingContext.window.LBT_storageDiagnostics.probe();
+  assert.equal(failed.ok, false);
+  assert.equal(failed.diagnostic.code, "storage-quota-exceeded");
+});
