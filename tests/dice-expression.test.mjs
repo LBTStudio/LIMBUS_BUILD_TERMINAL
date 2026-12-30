@@ -970,3 +970,22 @@ test("スキル属性条件は同じ条件句に属する複数の補正へ共�
   assert.equal(parsed.length,2);
   assert.ok(parsed.every((entry)=>entry.scope.type==="斬撃"));
 });
+
+
+test("一つの固有説明に複数属性のダメージ補正がある場合、属性ごとに別のスキルへ適用する", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"戦闘感覚",max:3,initial:0,desc:"数値だけ憤怒ダメージ量増加2、暴食ダメージ量増加1"}];
+  state.skills=[
+    {rank:"スキル1",name:"憤怒攻撃",type:"斬撃",sin:"憤怒",effect:"",dice:[{roll:"1d6",effect:""}]},
+    {rank:"スキル2",name:"暴食攻撃",type:"斬撃",sin:"暴食",effect:"",dice:[{roll:"1d6",effect:""}]},
+    {rank:"スキル3",name:"色欲攻撃",type:"斬撃",sin:"色欲",effect:"",dice:[{roll:"1d6",effect:""}]}
+  ];
+  const parsed=generator.collectOwnUniqueScales(state).filter((entry)=>entry.buff==="戦闘感覚"&&entry.kind==="damage");
+  assert.ok(parsed.some((entry)=>entry.scope.sin==="憤怒"));
+  assert.ok(parsed.some((entry)=>entry.scope.sin==="暴食"));
+  const formulas=generator.resolveFormulas(state);
+  assert.ok(formulas.some((entry)=>entry.name==="DM_S1"&&entry.expr.includes("戦闘感覚")));
+  assert.ok(formulas.some((entry)=>entry.name==="DM_S2"&&entry.expr.includes("戦闘感覚")));
+  assert.equal(formulas.some((entry)=>entry.name==="DM_S3"),false);
+});
