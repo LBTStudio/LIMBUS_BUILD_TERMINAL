@@ -4014,7 +4014,8 @@ function saveActiveAccountState(state, accountId) {
     if (STORAGE_READ_FAILURE_SEQUENCE === readFailureAtStart) return false;
     const previous = getStorageDiagnostic();
     if (targetId) blockSaveForLoadFailure(targetId, "storage-read-failed");
-    return fail("storage-read-failed", { operation, scope, causeCode: previous?.causeCode || (previous?.code !== "storage-read-failed" ? previous?.code : "") });
+    fail("storage-read-failed", { operation, scope, causeCode: previous?.causeCode || (previous?.code !== "storage-read-failed" ? previous?.code : "") });
+    return true;
   };
   if (stopAfterReadFailure("resolve-account", "account-index")) return false;
   if (targetId && !saveBlockedFor(targetId)) clearStorageDiagnostic();
