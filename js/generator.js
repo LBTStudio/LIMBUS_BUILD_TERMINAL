@@ -512,7 +512,7 @@ function ownUniqueScaleClauses(text) {
   return String(text || "").replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0)-0xFEE0))
     .replace(/[＋]/g,"+").replace(/[－−―]/g,"-").split(/[。\n；;]/u).map((v)=>v.trim()).filter(Boolean);
 }
-const OWN_UNIQUE_MAX_EXACT_RANGE = 24;
+const OWN_UNIQUE_MAX_EXACT_RANGE = 20;
 const OWN_UNIQUE_MAX_LARGE_RANGE = 120;
 const OWN_UNIQUE_MAX_LAGRANGE_TERMS = 16;
 const OWN_UNIQUE_MAX_GATE_FORMULA_LENGTH = 20000;
