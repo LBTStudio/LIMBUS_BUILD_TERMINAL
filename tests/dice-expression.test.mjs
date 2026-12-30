@@ -11,6 +11,11 @@ function loadGenerator() {
   return context.window.LBT_gen;
 }
 
+function assertNear(actual, expected, message) {
+  assert.ok(Number.isFinite(actual) && Math.abs(actual - expected) <= 1e-6,
+    message || `expected ${expected}, got ${actual}`);
+}
+
 function createState() {
   return {
     charName: "式検証", plName: "", color: "#c8a84b", hp: 100, san: 45, speed: "1d5", bullets: "×", resS: "普通", resP: "普通", resB: "普通", initiative: 0,
@@ -120,9 +125,12 @@ test("固有バフ由来の自動代入式は四則演算だけで出力し、�
 
   assert.match(dm.expr, /\(\{指令の加護\}\/3\)/);
   assert.doesNotMatch(dm.expr, /floor|>=|<=|>|</);
-  // 閾値条件は比較演算子ではなく、切り捨て除算の商（0か1）で表現する。
-  assert.match(mt.expr, /\(\{指令の加護\}\/9\)/);
-  assert.match(mdt.expr, /\(\{指令の加護\}\/9\)/);
+  // 最大値9との完全一致は、整数入力0〜9で9のときだけ1になる。
+  const exactMatch = generator.collectOwnUniqueScales(state).find((entry) => entry.buff === "指令の加護" && entry.kind === "match");
+  const evaluateMatch = new Function("x", "return " + exactMatch.expr.replaceAll("{指令の加護}", "x"));
+  for (let value = 0; value <= 9; value++) {
+    assertNear(evaluateMatch(value), value === 9 ? 1 : 0, "固有値=" + value);
+  }
   assert.doesNotMatch(mt.expr, /floor|>=|<=|>|</);
   assert.doesNotMatch(mdt.expr, /floor|>=|<=|>|</);
 });
@@ -149,13 +157,17 @@ test("固有バフ名を分子にしたスケーリング記述はそのバフ�
   assert.match(dm.expr, /\(\{指令の加護\}\/3\)/);
 });
 
-test("上限が閾値の2倍以上ある固有バフも、比較条件を過大計上せず式へ変換する", () => {
+test("上限が閾値の2倍以上ある固有バフも、整数全域で正確な0/1条件にする", () => {
   const generator = loadGenerator();
   const state = createState();
   state.uniqueBuffs = [{ name: "呼吸加護", max: 20, desc: "数値が3以上ならマッチ威力+1" }];
 
-  const mt = generator.resolveFormulas(state).find((formula) => formula.name === "MT");
-  assert.match(mt.expr, /\(\(\{呼吸加護\}\+18\)\/21\)/);
+  const parsed = generator.collectOwnUniqueScales(state).find((entry) => entry.buff === "呼吸加護" && entry.kind === "match");
+  assert.ok(parsed);
+  const evaluate = new Function("x", "return " + parsed.expr.replaceAll("{呼吸加護}", "x"));
+  for (let value = 0; value <= 20; value++) {
+    assertNear(evaluate(value), value >= 3 ? 1 : 0, "固有値=" + value);
+  }
 });
 
 
@@ -357,7 +369,7 @@ test("自分の固有値を参照するスキル効果は、そのスキル専�
 test("固有値を参照するダイス本文のd値補正は指定ダイスだけへ反映する", () => {
   const generator = loadGenerator();
   const state = createState();
-  state.uniqueBuffs = [{ name:"デリバリーキャリア", max:99, initial:0, desc:"" }];
+  state.uniqueBuffs = [{ name:"デリバリーキャリア", max:20, initial:0, desc:"" }];
   state.skills = [{
     rank:"スキル4", name:"配達補助", type:"斬撃", effect:"",
     dice:[
@@ -479,8 +491,11 @@ test("最初・最後のダイス指定は該当ダイスだけに固有補正�
   const lastDieFormula=formulas.find((f)=>f.name==="DM_S4_D2");
   assert.ok(lastDieFormula,"最後のダイス専用DM式を作る");
   assert.match(lastDieFormula.expr,/血炎/);
-  assert.match(lastDieFormula.expr,/\/4/,"血炎が1以上という存在条件を計算する");
-  assert.match(lastDieFormula.expr,/\*2/,"固定された+2の威力を保持する");
+  const parsed=generator.collectOwnUniqueScales(state).find((entry)=>entry.buff==="血炎"&&entry.kind==="damage");
+  assert.ok(parsed);
+  const evaluate=new Function("x","return "+parsed.expr.replaceAll("{血炎}","x"));
+  assertNear(evaluate(0),0,"状態がないとき補正しない");
+  for(let value=1;value<=3;value++)assertNear(evaluate(value),2,"状態を保有中は+2");
   assert.equal(formulas.some((f)=>f.name==="DM_S4_D1"),false,"最初のダイスには波及しない");
 });
 
@@ -563,9 +578,11 @@ test("固有欄の静的効果は、固有値を1以上保有する条件付き�
   const mt=formulas.find((f)=>f.name==="MT");
   const dm=formulas.find((f)=>f.name==="DM");
   assert.match(mt.expr,/自家発電/);
-  assert.ok(mt.expr.includes("/21"));
-  assert.ok(mt.expr.includes("*2"));
   assert.match(dm.expr,/自家発電/);
+  const parsed=generator.collectOwnUniqueScales(state).find((entry)=>entry.buff==="自家発電"&&entry.kind==="skill");
+  assert.ok(parsed);
+  const evaluate=new Function("x","return "+parsed.expr.replaceAll("{自家発電}","x"));
+  for(let value=0;value<=20;value++)assertNear(evaluate(value),value>=1?2:0,"固有値="+value);
 });
 
 test("固有欄の段階表記1以上・指定値を、それぞれ閾値条件として扱う", () => {
@@ -579,11 +596,16 @@ test("固有欄の段階表記1以上・指定値を、それぞれ閾値条件�
   const mt=formulas.find((f)=>f.name==="MT");
   const dm=formulas.find((f)=>f.name==="DM");
   assert.match(mt.expr,/作品名：ティビア/);
-  assert.ok(mt.expr.includes("/11"));
   assert.match(dm.expr,/作品名：ティビア/);
-  assert.ok(dm.expr.includes("{作品名：ティビア}+6"));
-  assert.ok(dm.expr.includes("{作品名：ティビア}+5"));
-  assert.ok(dm.expr.includes("*2"));
+  const parsed=generator.collectOwnUniqueScales(state);
+  const atLeastOne=parsed.find((entry)=>entry.buff==="作品名：ティビア"&&entry.kind==="skill");
+  const exactlyFive=parsed.find((entry)=>entry.buff==="作品名：ティビア"&&entry.kind==="damage");
+  const evalAtLeastOne=new Function("x","return "+atLeastOne.expr.replaceAll("{作品名：ティビア}","x"));
+  const evalExactlyFive=new Function("x","return "+exactlyFive.expr.replaceAll("{作品名：ティビア}","x"));
+  for(let value=0;value<=10;value++){
+    assertNear(evalAtLeastOne(value),value>=1?1:0,"1以上の閾値、固有値="+value);
+    assertNear(evalExactlyFive(value),value===5?2:0,"5との完全一致、固有値="+value);
+  }
 });
 
 test("固有説明文のS1・S2指定と句点後の補正を各スキル式へ継承する", () => {
@@ -616,7 +638,10 @@ test("固有説明文の複数ランク表記S1S2は両スキルだけへ適用�
     const dm = formulas.find((formula) => formula.name === "DM_S"+rank);
     assert.ok(dm, "S"+rank+"にダメージ式を生成する");
     assert.match(dm.expr,/演技集中/);
-    assert.ok(dm.expr.includes("{演技集中}/1"),"固有値の数値が1ごとの倍率として式に入る");
+    const parsed=generator.collectOwnUniqueScales(state).find((entry)=>entry.buff==="演技集中"&&entry.kind==="damage"&&entry.scope.ranks);
+    assert.ok(parsed,"S1/S2だけに固有値補正を抽出する");
+    const evaluate=new Function("x","return "+parsed.expr.replaceAll("{演技集中}","x"));
+    for(let value=0;value<=3;value++)assertNear(evaluate(value),value,"固有値="+value);
   }
   assert.ok(formulas.some((formula) => formula.name === "MT_S3" && formula.expr.includes("演技集中")));
   assert.ok(formulas.some((formula) => formula.name === "DM_S3" && formula.expr.includes("演技集中")));
@@ -648,7 +673,9 @@ test("固有欄の最大値条件は、数値が上限値と一致する場合�
   const formula=generator.resolveFormulas(state).find((entry)=>entry.name==="MT");
   assert.ok(formula);
   assert.ok(formula.expr.includes("敵陣走破"));
-  assert.ok(formula.expr.includes("/5"),"最大値5の一致条件を表す式を生成する");
+  const exact=parsed.find((entry)=>entry.buff==="敵陣走破"&&entry.kind==="skill");
+  const evaluate=new Function("x","return "+exact.expr.replaceAll("{敵陣走破}","x"));
+  for(let value=0;value<=5;value++)assertNear(evaluate(value),value===5?1:0,"固有値="+value);
 });
 
 test("固有印スキル条件は、印の付いた特定スキル式だけへ反映する", () => {
@@ -704,7 +731,7 @@ test("属性別の自己固有ダメージ補正は同属性スキルにだけ�
 test("一つのダイスだけに固有d値補正があっても、他ダイスの既存d値自動検出を維持する", () => {
   const generator=loadGenerator();
   const state=createState();
-  state.uniqueBuffs=[{name:"デリバリーキャリア",max:99,initial:0,desc:""}];
+  state.uniqueBuffs=[{name:"デリバリーキャリア",max:20,initial:0,desc:""}];
   state.skills=[{
     rank:"スキル4",name:"複合d値検証",type:"斬撃",
     effect:"このスキルのd値+1",
@@ -727,14 +754,18 @@ test("一つの固有説明文に複数補正が読点で続いても、それ�
     desc:"数値/3だけダメージ量増加、数値が9ならマッチ威力+1"
   }];
   const parsed=generator.collectOwnUniqueScales(state);
-  assert.ok(parsed.some((entry)=>entry.kind==="damage"&&entry.expr.includes("/3")));
-  assert.ok(parsed.some((entry)=>entry.kind==="match"&&entry.expr.includes("/9")));
+  const division=parsed.find((entry)=>entry.kind==="damage");
+  const exact=parsed.find((entry)=>entry.kind==="match");
+  assert.ok(division&&division.expr.includes("{指令の加護}/3"),"数値/3だけは直接除算を維持する");
+  assert.ok(exact,"9との完全一致式を生成する");
+  const evaluateExact=new Function("x","return "+exact.expr.replaceAll("{指令の加護}","x"));
+  for(let value=0;value<=9;value++)assertNear(evaluateExact(value),value===9?1:0,"完全一致、固有値="+value);
   const formulas=generator.resolveFormulas(state);
   const dm=formulas.find((f)=>f.name==="DM");
   const mt=formulas.find((f)=>f.name==="MT");
   assert.ok(dm.expr.includes("{指令の加護}/3"));
-  assert.ok(mt.expr.includes("{指令の加護}/9"));
-  assert.equal((mt.expr.match(/指令の加護/g)||[]).length,1,"前段の数値/3をマッチ威力へ再利用しない");
+  assert.ok(mt.expr.includes("{指令の加護}"));
+  assert.doesNotMatch(mt.expr,/\{指令の加護\}\/3/,"前段の直接除算をマッチ威力へ再利用しない");
 });
 
 test("固有説明文でスキル名を指定した追加効果は、そのスキル専用式だけへ反映する", () => {
@@ -819,7 +850,7 @@ test("固有欄の「20以上なら」は固有値20以上の条件として解�
   const generator=loadGenerator();
   const state=createState();
   state.uniqueBuffs=[{
-    name:"デリバリーキャリア",max:99,initial:0,
+    name:"デリバリーキャリア",max:20,initial:0,
     desc:"20以上ならマッチ威力増加1、斬撃ダメージ量増加2を得る"
   }];
   state.skills=[
@@ -829,10 +860,16 @@ test("固有欄の「20以上なら」は固有値20以上の条件として解�
   const parsed=generator.collectOwnUniqueScales(state);
   const matchBonus=parsed.find((entry)=>entry.kind==="match");
   const slashDamage=parsed.find((entry)=>entry.kind==="damage");
-  assert.ok(matchBonus&&matchBonus.expr.includes("/100"));
+  assert.ok(matchBonus&&matchBonus.expr.includes("デリバリーキャリア"));
   assert.equal(matchBonus.scope.type,"","斬撃ダメージ量の属性指定をマッチ威力へ漏らさない");
-  assert.ok(slashDamage&&slashDamage.expr.includes("/100"));
+  assert.ok(slashDamage&&slashDamage.expr.includes("デリバリーキャリア"));
   assert.equal(slashDamage.scope.type,"斬撃");
+  const matchEval=new Function("x","return "+matchBonus.expr.replaceAll("{デリバリーキャリア}","x"));
+  const damageEval=new Function("x","return "+slashDamage.expr.replaceAll("{デリバリーキャリア}","x"));
+  for(let value=0;value<=20;value++){
+    assertNear(matchEval(value),value===20?1:0,"マッチ補正、固有値="+value);
+    assertNear(damageEval(value),value===20?2:0,"斬撃ダメージ補正、固有値="+value);
+  }
   const formulas=generator.resolveFormulas(state);
   assert.ok(formulas.find((entry)=>entry.name==="MT").expr.includes("デリバリーキャリア"));
   assert.ok(formulas.find((entry)=>entry.name==="DM_S1").expr.includes("デリバリーキャリア"));
@@ -906,8 +943,16 @@ test("一つの固有説明文にS1とS2の補正が続く場合、それぞれ�
   assert.ok(formulas.find((f)=>f.name==="DM_S1")?.expr.includes("固有値"));
   assert.ok(formulas.find((f)=>f.name==="DM_S2")?.expr.includes("固有値"));
   assert.equal(formulas.some((f)=>f.name==="DM_S3"),false);
-  assert.equal((formulas.find((f)=>f.name==="DM_S1").expr.match(/固有値/g)||[]).length,1);
-  assert.equal((formulas.find((f)=>f.name==="DM_S2").expr.match(/固有値/g)||[]).length,1);
+  const parsed=generator.collectOwnUniqueScales(state).filter((entry)=>entry.buff==="固有値"&&entry.kind==="damage"&&entry.scope.ranks);
+  const s1=parsed.find((entry)=>entry.scope.ranks.some((rank)=>rank.slot===1));
+  const s2=parsed.find((entry)=>entry.scope.ranks.some((rank)=>rank.slot===2));
+  assert.ok(s1&&s2,"S1とS2の補正をそれぞれ別に抽出する");
+  const evaluate1=new Function("x","return "+s1.expr.replaceAll("{固有値}","x"));
+  const evaluate2=new Function("x","return "+s2.expr.replaceAll("{固有値}","x"));
+  assertNear(evaluate1(0),0);
+  assertNear(evaluate1(1),1);
+  assertNear(evaluate2(0),0);
+  assertNear(evaluate2(1),2);
   assert.doesNotMatch(formulas.find((f)=>f.name==="DM").expr,/固有値/);
 });
 
@@ -988,4 +1033,100 @@ test("一つの固有説明に複数属性のダメージ補正がある場合�
   assert.ok(formulas.some((entry)=>entry.name==="DM_S1"&&entry.expr.includes("戦闘感覚")));
   assert.ok(formulas.some((entry)=>entry.name==="DM_S2"&&entry.expr.includes("戦闘感覚")));
   assert.equal(formulas.some((entry)=>entry.name==="DM_S3"),false);
+});
+
+
+test("Nごとの固有値補正は小数でなく段階数を整数全域で正確に返す", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"段階試験",max:20,desc:"数値3ごとにダメージ量+1（最大7）"}];
+  const parsed=generator.collectOwnUniqueScales(state).find((entry)=>entry.buff==="段階試験"&&entry.kind==="damage");
+  assert.ok(parsed);
+  const evaluate=new Function("x","return "+parsed.expr.replaceAll("{段階試験}","x"));
+  for(let value=0;value<=20;value++){
+    assertNear(evaluate(value),Math.min(Math.floor(value/3),7),"固有値="+value);
+  }
+});
+
+test("広い値域で安全な整数閾値式を作れない場合は誤計算せず自動補正を保留する", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"広域段階",max:99,desc:"数値が50以上ならスキル威力+1"}];
+  const parsed=generator.collectOwnUniqueScales(state);
+  assert.equal(parsed.some((entry)=>entry.buff==="広域段階"),false);
+});
+
+
+test("上限が明記されないNごとの固有値補正も整数段階数として計算する", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"段階上昇",max:12,desc:"数値4ごとにダメージ量+2"}];
+  const parsed=generator.collectOwnUniqueScales(state).find((entry)=>entry.buff==="段階上昇"&&entry.kind==="damage");
+  assert.ok(parsed);
+  const evaluate=new Function("x","return "+parsed.expr.replaceAll("{段階上昇}","x"));
+  for(let value=0;value<=12;value++){
+    assertNear(evaluate(value),Math.floor(value/4)*2,"固有値="+value);
+  }
+});
+
+test("大きな最大値でも端点から数段階以内の閾値は正確な整数判定にする", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"大型端点",max:99,desc:"数値が3以上ならマッチ威力+1"}];
+  const parsed=generator.collectOwnUniqueScales(state).find((entry)=>entry.buff==="大型端点"&&entry.kind==="match");
+  assert.ok(parsed);
+  const evaluate=new Function("x","return "+parsed.expr.replaceAll("{大型端点}","x"));
+  for(let value=0;value<=99;value++){
+    assertNear(evaluate(value),value>=3?1:0,"固有値="+value);
+  }
+});
+
+
+test("固有説明文のダメージ量減少は負の補正として保有中だけ適用する", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"錆び",max:1,initial:0,desc:"ダメージ量減少3と振動付与量減少1を得る"}];
+  const parsed=generator.collectOwnUniqueScales(state).find((entry)=>entry.buff==="錆び"&&entry.kind==="damage");
+  assert.ok(parsed);
+  const evaluate=new Function("x","return "+parsed.expr.replaceAll("{錆び}","x"));
+  assertNear(evaluate(0),0);
+  assertNear(evaluate(1),-3);
+  const dm=generator.resolveFormulas(state).find((entry)=>entry.name==="DM");
+  assert.ok(dm.expr.includes("{錆び}"));
+});
+
+test("段階に比例する自己固有の威力補正は段階数に応じて上限まで増加する", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"血染めの鋏の刃",max:3,initial:0,desc:"使用時：自分の血染めの鋏の刃の段階に比例し、マッチ威力+1（最大3）"}];
+  const parsed=generator.collectOwnUniqueScales(state).find((entry)=>entry.buff==="血染めの鋏の刃"&&entry.kind==="match");
+  assert.ok(parsed);
+  const evaluate=new Function("x","return "+parsed.expr.replaceAll("{血染めの鋏の刃}","x"));
+  for(let value=0;value<=3;value++)assertNear(evaluate(value),value);
+});
+
+
+test("上限99で10ごとの段階式を安全に表現できない場合は該当ダイス補正を保留する", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"デリバリーキャリア",max:99,initial:0,desc:""}];
+  state.skills=[{
+    rank:"スキル4",name:"高上限d値補正",type:"斬撃",effect:"",
+    dice:[{roll:"1d8",effect:"自分のデリバリーキャリア10ごとにスキルd値+1"}]
+  }];
+  const parsed=generator.collectOwnUniqueScales(state);
+  assert.equal(parsed.some((entry)=>entry.buff==="デリバリーキャリア"),false,
+    "長大または不安定な補間式を近似で代入しない");
+  assert.equal(generator.resolveFormulas(state).some((entry)=>entry.name==="DPLUS_S4_D1"),false);
+});
+
+
+test("上限24の段階補正は整数の各値で厳密な段階数を返す", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"二十四段階",max:24,desc:"数値5ごとにダメージ量+3（最大9）"}];
+  const parsed=generator.collectOwnUniqueScales(state).find((entry)=>entry.buff==="二十四段階"&&entry.kind==="damage");
+  assert.ok(parsed);
+  const evaluate=new Function("x","return "+parsed.expr.replaceAll("{二十四段階}","x"));
+  for(let value=0;value<=24;value++)assertNear(evaluate(value),Math.min(Math.floor(value/5)*3,9),"固有値="+value);
 });

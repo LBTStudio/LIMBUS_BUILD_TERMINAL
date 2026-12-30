@@ -512,33 +512,93 @@ function ownUniqueScaleClauses(text) {
   return String(text || "").replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0)-0xFEE0))
     .replace(/[＋]/g,"+").replace(/[－−―]/g,"-").split(/[。\n；;]/u).map((v)=>v.trim()).filter(Boolean);
 }
+const OWN_UNIQUE_MAX_EXACT_RANGE = 20;
+const OWN_UNIQUE_MAX_LARGE_RANGE = 120;
+const OWN_UNIQUE_MAX_LAGRANGE_TERMS = 16;
+const OWN_UNIQUE_MAX_GATE_FORMULA_LENGTH = 20000;
+const OWN_UNIQUE_MAX_FORMULA_LENGTH = 20000;
+function ownUniqueScaleNewton(variable, values) {
+  let row=values.map((value)=>Number(value));
+  const coefficients=[];
+  while(row.length){
+    coefficients.push(row[0]);
+    const next=[];
+    for(let index=0;index<row.length-1;index++)next.push(row[index+1]-row[index]);
+    row=next;
+  }
+  let inner=String(coefficients[coefficients.length-1]||0);
+  for(let order=coefficients.length-2;order>=1;order--){
+    inner="("+coefficients[order]+"+("+variable+"-"+order+")/"+(order+1)+"*"+inner+")";
+  }
+  return "("+coefficients[0]+"+"+variable+"*("+inner+"))";
+}
+function ownUniqueScaleLagrangeNode(variable, node, max) {
+  const factors=[];
+  for(let value=0;value<=max;value++){
+    if(value===node)continue;
+    const numerator=value===0?variable:"("+variable+"-"+value+")";
+    factors.push("("+numerator+"/"+(node-value)+")");
+  }
+  return factors.length ? "("+factors.join("*")+")" : "1";
+}
 function ownUniqueScaleGate(variable, threshold, max) {
-  const n=Math.floor(Number(threshold));
-  if (!Number.isFinite(n)) return "";
-  if (n<=0) return "1";
-  if (!max || n>max) return "0";
-  return "(("+variable+"+"+(max+1-n)+")/"+(max+1)+")";
+  const n=Math.floor(Number(threshold)),upper=Math.floor(Number(max));
+  if(!Number.isFinite(n)||!Number.isFinite(upper)||upper<=0)return "";
+  if(n<=0)return "1";
+  if(n>upper)return "0";
+  if(upper<=OWN_UNIQUE_MAX_EXACT_RANGE){
+    const values=Array.from({length:upper+1},(_,value)=>value>=n?1:0);
+    return ownUniqueScaleNewton(variable,values);
+  }
+  // 高次数の中間閾値は巨大・不安定な式になるため、端点から4段階以内だけ補間する。
+  const lowerCount=n,upperCount=upper-n+1,terms=Math.min(lowerCount,upperCount);
+  if(upper>OWN_UNIQUE_MAX_LARGE_RANGE||terms>OWN_UNIQUE_MAX_LAGRANGE_TERMS)return "";
+  if(lowerCount<=upperCount){
+    const excluded=[];
+    for(let node=0;node<n;node++)excluded.push(ownUniqueScaleLagrangeNode(variable,node,upper));
+    const formula="(1-("+excluded.join("+")+"))";
+    return formula.length<=OWN_UNIQUE_MAX_GATE_FORMULA_LENGTH?formula:"";
+  }
+  const included=[];
+  for(let node=n;node<=upper;node++)included.push(ownUniqueScaleLagrangeNode(variable,node,upper));
+  const formula="("+included.join("+")+")";
+  return formula.length<=OWN_UNIQUE_MAX_GATE_FORMULA_LENGTH?formula:"";
 }
 function ownUniqueScaleEquality(variable, threshold, max) {
-  const a=ownUniqueScaleGate(variable,threshold,max), b=ownUniqueScaleGate(variable,Number(threshold)+1,max);
-  return !a || a==="0" ? a : b && b!=="0" ? "("+a+"-"+b+")" : a;
+  const n=Math.floor(Number(threshold));
+  const at=ownUniqueScaleGate(variable,n,max);
+  if(!at)return "";
+  if(n>Number(max))return "0";
+  const above=ownUniqueScaleGate(variable,n+1,max);
+  if(!above)return "";
+  return "("+at+"-"+above+")";
 }
 function ownUniqueScaleStep(variable, step, amount, cap, max, sourceMax=max) {
-  const stride=Math.max(1,Math.floor(Number(step)||1)), unit=Math.abs(Number(amount)), limit=Math.floor(Number(cap));
+  const stride=Math.max(1,Math.floor(Number(step)||1)),unit=Math.abs(Number(amount)),limit=Math.floor(Number(cap));
   const upper=Math.min(max,Math.max(0,Number(sourceMax)||0));
-  if (!max || !unit || !limit || !upper) return "0";
+  if(!max||!unit||!limit||!upper)return "0";
+  if(max<=OWN_UNIQUE_MAX_EXACT_RANGE){
+    const values=Array.from({length:max+1},(_,value)=>{
+      const steps=Math.floor(Math.min(value,upper)/stride);
+      return Math.sign(Number(amount))*Math.min(steps*unit,limit);
+    });
+    return ownUniqueScaleNewton(variable,values);
+  }
   const terms=[];
-  for(let n=1;n*stride<=upper && (n-1)*unit<limit;n++){
+  for(let n=1;n*stride<=upper&&(n-1)*unit<limit;n++){
     const delta=Math.min(n*unit,limit)-Math.min((n-1)*unit,limit);
     const gate=ownUniqueScaleGate(variable,n*stride,max);
-    if(delta && gate && gate!=="0") terms.push((amount<0?"-":"")+delta+"*"+gate);
+    if(!gate)return "";
+    if(delta&&gate!=="0")terms.push((amount<0?"-":"")+delta+"*"+gate);
   }
-  return terms.length ? "("+terms.join("+").replace(/\+\-/g,"-")+")" : "0";
+  if(!terms.length)return "0";
+  const formula="("+terms.join("+").replace(/\+\-/g,"-")+")";
+  return formula.length<=OWN_UNIQUE_MAX_FORMULA_LENGTH?formula:"";
 }
 function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=false) {
   const name=String(buff && buff.name || "").trim(), compact=name.replace(/\s/g,"");
   let text=String(clause || "").replace(/\s/g,"");
-  if(!compact || (!text.includes(compact) && !(implicit && (/(?:数値|数だけ|数ごと|数につき|最大値(?:の場合|なら|の時|のとき))/u.test(text) || /(?:^|[・-])\d+(?:以上)?[：:]/u.test(text) || /(?:マッチ威力|スキル威力|(?:斬撃|貫通|打撃|銃撃)威力|ダイス威力|スキルd値|d値|スキルd数|d数|ダメージ量|与ダメージ量)(?:[+-]\d+|\d+増加|増加\d+)/u.test(text))))) return [];
+  if(!compact || (!text.includes(compact) && !(implicit && (/(?:数値|数だけ|数ごと|数につき|最大値(?:の場合|なら|の時|のとき))/u.test(text) || /(?:^|[・-])\d+(?:以上)?[：:]/u.test(text) || /(?:マッチ威力|スキル威力|(?:斬撃|貫通|打撃|銃撃)威力|ダイス威力|スキルd値|d値|スキルd数|d数|ダメージ量|与ダメージ量)(?:[+-]\d+|\d+増加|増加\d+|減少\d+)/u.test(text))))) return [];
   if(sourceSkill && !ownUniqueScaleRank(sourceSkill)) return [];
   const externalRe=/(?:対象(?:の|に|が|へ|から|を|より|と)|敵(?:の|に|が|へ|から|全体|討伐|を|より|と)|味方(?:の|に|が|へ|全体|より|と)|相手(?:の|に|が|へ|から|より|と)|自分以外|メインターゲット|サブターゲット|全対象|全てのキャラクター|被ダメージ|受ける|次のR|次R|前のR|前R|攻撃後|R終了時|HPダメージ|固定ダメージ|SAN|クリティカル|破裂爆発|振動爆発|爆発ダメージ量|％|%)/u;
   const escaped=compact.replace(/[.*+?^$()|[\]\\]/g,"\\$&");
@@ -599,9 +659,10 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
     const ownRatio=new RegExp("(?:数値|数|"+escaped+")(?:の数値)?[/÷]\\d+だけ","u").test(targetText);
     if(/[^、。()（）]+[/÷]\d+だけ/u.test(targetText)&&!ownRatio)return;
     const dynamicBeforeMatch=effectPrefix.match(new RegExp(subject+"([+-]\\d+)だけ","u"));
-    const linear=new RegExp(subject+"(?:の数|の数値)?だけ","u").test(effectPrefix) || dynamicAfter || !!dynamicBeforeMatch;
+    const proportional=new RegExp(escaped+"の段階に比例","u").test(effectPrefix)||/数値の段階に比例/u.test(effectPrefix);
+    const linear=new RegExp(subject+"(?:の数|の数値)?だけ","u").test(effectPrefix) || dynamicAfter || !!dynamicBeforeMatch || proportional;
     const implicitStatic=implicit && !step && !div && !decrement && !threshold && !tableThreshold && !presence && !linear
-      && /(?:マッチ威力|スキル威力|(?:斬撃|貫通|打撃|銃撃)威力|ダイス威力|スキルd値|d値|スキルd数|d数|ダメージ量|与ダメージ量)(?:[+-]\d+|\d+増加|増加\d+)/u.test(targetText);
+      && /(?:マッチ威力|スキル威力|(?:斬撃|貫通|打撃|銃撃)威力|ダイス威力|スキルd値|d値|スキルd数|d数|ダメージ量|与ダメージ量)(?:[+-]\d+|\d+増加|増加\d+|減少\d+)/u.test(targetText);
     if(!before.includes(compact) && !(implicit && (/(?:数値|数だけ|数ごと|数につき)/u.test(effectPrefix) || tableThreshold || implicitStatic || stepAfter || threshold || presence || div || decrement || linear || dynamicAfter)))return;
     // 「過熱燃料状態なら消費した燃料Nごと」のように、別資源の消費量を参照する文は自己固有だけでは計算できない。
     if(before.includes("消費した")&&!step&&!new RegExp(escaped+"(?:の数|の数値)?だけ","u").test(before))return;
@@ -627,16 +688,30 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
     const exprs=[];
     if(mode==="decrement"){
       exprs.push("("+variable+"-"+Number(decrement[1])+")");
-    } else if(mode==="step"||mode==="div"){
-      const stride=mode==="step"?Number(step?step[1]:stepAfter[1]):Number(div[1]);
+    } else if(mode==="step"){
+      const stride=Number(step?step[1]:stepAfter[1]);
       if(consumeMax!=null){
         const steps=Math.floor(consumeMax/Math.max(1,stride));
         const inferredCap=cap==null?steps*Math.abs(amount):cap;
         exprs.push(ownUniqueScaleStep(variable,stride,amount,inferredCap,max,consumeMax));
       } else if(cap!=null){
-        exprs.push(ownUniqueScaleStep(variable,stride,amount,cap,max));
+        exprs.push(ownUniqueScaleStep(variable,stride,amount,cap,max,max));
       } else {
-        exprs.push(amount===1?"("+variable+"/"+stride+")":"(("+variable+"/"+stride+")*"+amount+")");
+        // 「Nごとに」は整数段階数。上限省略時も最大取り得る値までの段階表を四則演算で補間する。
+        const inferredCap=Math.floor(max/stride)*Math.abs(amount);
+        exprs.push(ownUniqueScaleStep(variable,stride,amount,inferredCap,max,max));
+      }
+    } else if(mode==="div"){
+      // 「数値/ Nだけ」は商そのもの。Nごとの整数段階数とは意味が異なる。
+      if(cap!=null){
+        if(max>OWN_UNIQUE_MAX_EXACT_RANGE)return [];
+        const divisor=Number(div[1]);
+        const values=Array.from({length:max+1},(_,value)=>Math.sign(amount)*Math.min(value/divisor* Math.abs(amount),cap));
+        exprs.push(ownUniqueScaleNewton(variable,values));
+      } else {
+        const divisor=Number(div[1]);
+        const multiplier=amount==null?1:amount;
+        exprs.push(multiplier===1?"("+variable+"/"+divisor+")":"(("+variable+"/"+divisor+")*"+multiplier+")");
       }
     } else if(mode==="linear"){
       if(dynamicAfter||dynamicBeforeMatch){
@@ -648,8 +723,7 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
       const value=threshold?(threshold[1]==="最大"||threshold[1]==="最大値"?max:Number(threshold[1])):tableThreshold?Number(tableThreshold[1]):1;
       let gate="";
       if((presence||implicitStatic)&&!threshold&&!tableThreshold)gate=ownUniqueScaleGate(variable,1,max);
-      else if((threshold&&threshold[2])||(tableThreshold&&tableThreshold[2]))gate=max<value*2?"("+variable+"/"+value+")":ownUniqueScaleGate(variable,value,max);
-      else if((threshold||tableThreshold)&&value===max)gate="("+variable+"/"+value+")";
+      else if((threshold&&threshold[2])||(tableThreshold&&tableThreshold[2]))gate=ownUniqueScaleGate(variable,value,max);
       else gate=ownUniqueScaleEquality(variable,value,max);
       if(gate&&gate!=="0"){
         if(dynamicAfter||dynamicBeforeMatch){
@@ -667,7 +741,8 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
       const conditionGate=threshold[2]
         ? (max<conditionValue*2 ? "("+variable+"/"+conditionValue+")" : ownUniqueScaleGate(variable,conditionValue,max))
         : (conditionValue===max ? "("+variable+"/"+conditionValue+")" : ownUniqueScaleEquality(variable,conditionValue,max));
-      if(conditionGate&&conditionGate!=="0")expr="("+expr+"*"+conditionGate+")";
+      if(!conditionGate||conditionGate==="0")return;
+      expr="("+expr+"*"+conditionGate+")";
     }
     if(!expr)return;
     const scope={
@@ -782,7 +857,7 @@ function ownUniqueScaleResolve(state, base) {
   const mods=ownUniqueScaleCollect(state||{}), formulas=base.map((v)=>({...v})), byName=new Map(formulas.map((v)=>[v.name,v]));
   const global=(m)=>!m.scope.key&&m.scope.slot==null&&!m.scope.ranks&&!m.scope.basic&&!m.scope.die&&!m.scope.first&&!m.scope.last&&!m.scope.dieEffectContains&&!m.scope.sin&&!m.scope.type;
   const globalMods=mods.filter(global);
-  const add=(formula,expr)=>{if(formula&&!formula.expr.includes(expr))formula.expr+="+"+expr;};
+  const add=(formula,expr)=>{if(!formula||formula.expr.includes(expr))return;const next=formula.expr+"+"+expr;if(next.length<=OWN_UNIQUE_MAX_FORMULA_LENGTH)formula.expr=next;};
   globalMods.forEach((m)=>{
     const targets=m.kind==="match"?["MT","MDT"]:m.kind==="skill"?["MT","DM","DT","MDT"]:m.kind==="damage"?["DM"]:[];
     targets.forEach((name)=>add(byName.get(name),m.expr));

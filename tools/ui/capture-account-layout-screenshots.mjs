@@ -195,11 +195,25 @@ async function prepare(page) {
 }
 
 async function openAccountManager(page) {
-  if (await page.locator(".acct-panel").isVisible().catch(() => false)) return;
-  // A real account switch reloads into SINNER SELECT; reopen the generic manager
-  // through the same App event so the workflow can continue from either surface.
-  await page.evaluate(() => window.dispatchEvent(new Event("lbt:open-accounts")));
-  await page.locator(".acct-panel").waitFor({ state: "visible", timeout: 12000 });
+  const panel = page.locator(".acct-panel");
+  if (await panel.isVisible().catch(() => false)) return;
+  // A real account switch reloads into SINNER SELECT. App boot restores its
+  // React event listener after the DB promise resolves, so a single event sent
+  // immediately after navigation can be lost. Retry the same idempotent open
+  // event until the manager appears, with a bounded wait instead of racing boot.
+  const deadline = Date.now() + 12000;
+  let opened = false;
+  while (Date.now() < deadline) {
+    await page.evaluate(() => window.dispatchEvent(new Event("lbt:open-accounts")));
+    try {
+      await panel.waitFor({ state: "visible", timeout: 650 });
+      opened = true;
+      break;
+    } catch {
+      await page.waitForTimeout(100);
+    }
+  }
+  if (!opened) throw new Error("Account manager did not reopen after app hydration");
   await page.locator(".acct-panel-accounts > .acct-grid--manager").waitFor({ state: "visible", timeout: 8000 });
 }
 
