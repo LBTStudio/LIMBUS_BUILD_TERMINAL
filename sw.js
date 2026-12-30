@@ -21,7 +21,7 @@
 "use strict";
 
 /* ==== GENERATED (tools/sync-asset-versions.mjs) ==== */
-const CACHE_NAME = "lbt-4a796b23";
+const CACHE_NAME = "lbt-0f894c95";
 const PRECACHE_URLS = [
   "index.html",
   "share.html",
@@ -82,12 +82,12 @@ const PRECACHE_URLS = [
   "js/garasumado-import-ui.js?v=79fcb6db",
   "js/garasumado-memo-parse.js?v=ca90da72",
   "js/garasumado-roster-import.js?v=3925c3a4",
-  "js/generator.js?v=5e90c5bb",
+  "js/generator.js?v=7b4d4304",
   "js/icon-cropper.js?v=20900dc8",
   "js/ledger-import-reconcile.js?v=cd2638b5",
   "js/ledger-provenance.js?v=564bc607",
   "js/name-fuzzy.js?v=d3eb29a1",
-  "js/persona-draft-import.js?v=83a8be7f",
+  "js/persona-draft-import.js?v=683f5d52",
   "js/persona-inventory-audit.js?v=4e2ed017",
   "js/result-log-parser.js?v=e1bc2df5",
   "js/result-text-import.js?v=dc80c16c",
