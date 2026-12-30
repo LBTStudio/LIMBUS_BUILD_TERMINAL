@@ -765,3 +765,49 @@ test("敵の印という名前の固有状態も、自分の値なら外部対�
   assert.ok(formula);
   assert.match(formula.expr,/敵の印/);
 });
+
+
+test("固有欄の斬撃威力補正は斬撃スキルの式だけへ反映する", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"研磨",max:10,initial:0,desc:"研磨が10以上の時、斬撃威力+1"}];
+  state.skills=[
+    {rank:"スキル1",name:"斬撃",type:"斬撃",effect:"",dice:[{roll:"1d6",effect:""}]},
+    {rank:"スキル2",name:"貫通",type:"貫通",effect:"",dice:[{roll:"1d6",effect:""}]}
+  ];
+  const formulas=generator.resolveFormulas(state);
+  assert.ok(formulas.some((f)=>f.name==="MT_S1"&&f.expr.includes("研磨")));
+  assert.equal(formulas.some((f)=>f.name==="MT_S2"),false,"貫通スキルに斬撃補正を広げない");
+  assert.doesNotMatch(formulas.find((f)=>f.name==="MT").expr,/研磨/,"斬撃限定補正を共通式へ混ぜない");
+});
+
+test("補正文の後半に敵・対象の条件がある場合も、その文章全体を自己固有計算から除外する", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"あなたの盾",max:10,initial:0,desc:""}];
+  state.skills=[{
+    rank:"スキル1",name:"対象条件を含む攻撃",type:"斬撃",
+    effect:"自分のあなたの盾が5以上ならスキル威力+2、対象の出血が6以上ならダメージ量+1",
+    dice:[{roll:"1d6",effect:""}]
+  }];
+  assert.equal(generator.collectOwnUniqueScales(state).length,0);
+  const formulas=generator.resolveFormulas(state);
+  assert.equal(formulas.some((f)=>f.name==="MT_S1"||f.name==="DM_S1"),false);
+});
+
+test("固有欄内の自分の速度条件を、別の弾丸固有値の条件として誤参照しない", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{
+    name:"弾丸-灼熱推進弾",max:20,initial:0,
+    desc:"弾丸を消費するダイスのダメージ量+2。自分の速度が6以上なら追加でダメージ量+3"
+  }];
+  state.skills=[{
+    rank:"スキル4",name:"弾丸攻撃",type:"斬撃",effect:"",
+    dice:[{roll:"1d6",effect:"弾丸を1消費して攻撃"}]
+  }];
+  const parsed=generator.collectOwnUniqueScales(state);
+  assert.equal(parsed.length,1,"速度条件の+3は弾丸の数値に結び付けない");
+  assert.equal(parsed[0].scope.dieEffectContains,"弾丸");
+  assert.match(parsed[0].expr,/\\*2/);
+});
