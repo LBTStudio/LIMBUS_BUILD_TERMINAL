@@ -3978,9 +3978,16 @@ function rebaseActiveAccountAfterRestore(accountId = null) {
 function saveActiveAccountState(state, accountId) {
   const targetId = accountId || migrateLegacyAccounts().activeId;
   const fail = (code, details = {}, error = null) => {
-    recordStorageDiagnostic(code, { operation: "save", scope: "account-data", ...details }, error);
+    const previous = getStorageDiagnostic();
+    recordStorageDiagnostic(code, {
+      operation: "save",
+      scope: "account-data",
+      causeCode: details.causeCode || (previous && previous.code !== canonicalStorageDiagnosticCode(code) ? previous.code : ""),
+      ...details
+    }, error);
     return false;
   };
+  if (targetId && !saveBlockedFor(targetId)) clearStorageDiagnostic();
   if (!targetId) return fail("account-not-selected", { scope: "active-account" });
 
   const lockKey = ACCOUNT_WRITE_LOCK_PREFIX + targetId;
