@@ -1049,3 +1049,27 @@ test("大きな最大値でも端点から数段階以内の閾値は正確な�
     assert.equal(evaluate(value),value>=3?1:0,"固有値="+value);
   }
 });
+
+
+test("固有説明文のダメージ量減少は負の補正として保有中だけ適用する", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"錆び",max:1,initial:0,desc:"ダメージ量減少3と振動付与量減少1を得る"}];
+  const parsed=generator.collectOwnUniqueScales(state).find((entry)=>entry.buff==="錆び"&&entry.kind==="damage");
+  assert.ok(parsed);
+  const evaluate=new Function("x","return "+parsed.expr.replaceAll("{錆び}","x"));
+  assert.equal(evaluate(0),0);
+  assert.equal(evaluate(1),-3);
+  const dm=generator.resolveFormulas(state).find((entry)=>entry.name==="DM");
+  assert.ok(dm.expr.includes("{錆び}"));
+});
+
+test("段階に比例する自己固有の威力補正は段階数に応じて上限まで増加する", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"血染めの鋏の刃",max:3,initial:0,desc:"使用時：自分の血染めの鋏の刃の段階に比例し、マッチ威力+1（最大3）"}];
+  const parsed=generator.collectOwnUniqueScales(state).find((entry)=>entry.buff==="血染めの鋏の刃"&&entry.kind==="match");
+  assert.ok(parsed);
+  const evaluate=new Function("x","return "+parsed.expr.replaceAll("{血染めの鋏の刃}","x"));
+  for(let value=0;value<=3;value++)assert.equal(evaluate(value),value);
+});
