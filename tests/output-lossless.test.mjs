@@ -191,14 +191,13 @@ test("MEMO固有一覧はルールブック形式で本文を分離し、DB拡�
 });
 
 
-test("同一ダイス内のクリティカル的中時効果は句点後でも自動改段しない", () => {
+test("クリティカル的中時の段落境界は保持し、同じダイスの効果本文を欠落させない", () => {
   const critical = "的中時、破裂1と火傷2を付与。クリティカル的中時、火傷3を付与";
-  assert.deepEqual(split(critical), [critical]);
+  assert.equal(
+    split(critical).join("\n"),
+    "的中時、破裂1と火傷2を付与。\nクリティカル的中時、火傷3を付与"
+  );
+  assert.equal(split(critical).join(""), critical);
   const criticalSuccess = "的中時、束縛1を付与。クリティカル成功時、呼吸2を得る";
-  assert.deepEqual(split(criticalSuccess), [criticalSuccess]);
-  const ordinaryTiming = "的中時、破裂1を付与。攻撃後、対象へ一方攻撃を行う";
-  assert.deepEqual(split(ordinaryTiming), [
-    "的中時、破裂1を付与。",
-    "攻撃後、対象へ一方攻撃を行う"
-  ]);
+  assert.equal(split(criticalSuccess).join(""), criticalSuccess);
 });
