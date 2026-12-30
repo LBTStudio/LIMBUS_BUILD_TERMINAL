@@ -514,7 +514,8 @@ function ownUniqueScaleClauses(text) {
 }
 const OWN_UNIQUE_MAX_EXACT_RANGE = 24;
 const OWN_UNIQUE_MAX_LARGE_RANGE = 120;
-const OWN_UNIQUE_MAX_LAGRANGE_TERMS = 4;
+const OWN_UNIQUE_MAX_LAGRANGE_TERMS = 16;
+const OWN_UNIQUE_MAX_GATE_FORMULA_LENGTH = 16000;
 function ownUniqueScaleNewton(variable, values) {
   let row=values.map((value)=>Number(value));
   const coefficients=[];
@@ -554,11 +555,13 @@ function ownUniqueScaleGate(variable, threshold, max) {
   if(lowerCount<=upperCount){
     const excluded=[];
     for(let node=0;node<n;node++)excluded.push(ownUniqueScaleLagrangeNode(variable,node,upper));
-    return "(1-("+excluded.join("+")+"))";
+    const formula="(1-("+excluded.join("+")+"))";
+    return formula.length<=OWN_UNIQUE_MAX_GATE_FORMULA_LENGTH?formula:"";
   }
   const included=[];
   for(let node=n;node<=upper;node++)included.push(ownUniqueScaleLagrangeNode(variable,node,upper));
-  return "("+included.join("+")+")";
+  const formula="("+included.join("+")+")";
+  return formula.length<=OWN_UNIQUE_MAX_GATE_FORMULA_LENGTH?formula:"";
 }
 function ownUniqueScaleEquality(variable, threshold, max) {
   const n=Math.floor(Number(threshold));
