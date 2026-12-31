@@ -194,7 +194,7 @@ async function prepare(page) {
   return { seeded, metrics, errors };
 }
 
-async function verifyAutosaveRoundTrip(page, viewportName) {
+async function verifyAutosaveRoundTrip(browser, page, viewportName) {
   const written = await page.evaluate(async () => {
     const accounts = window.LBT_accounts;
     const activeId = accounts?.getActiveId?.() || accounts?.list?.()?.activeId || null;
@@ -265,7 +265,34 @@ async function verifyAutosaveRoundTrip(page, viewportName) {
   }
 
   /* 元Documentは保存先束縛を解除済み。新しいDocumentでlocalStorageを読み直す。 */
-  const verificationPage = await page.context().newPage();
+  const storageState = await page.context().storageState();
+  const verificationContext = await browser.newContext({
+    viewport: page.viewportSize(),
+    deviceScaleFactor: viewportName === "1024-tablet" ? 2 : 1,
+    isMobile: viewportName === "390",
+    hasTouch: viewportName !== "1440",
+    storageState
+  });
+  const verificationPage = await verificationContext.newPage();
+  await verificationPage.addInitScript((bodyKey) => {
+    window.__LBT_AUTOSAVE_PREBOOT_RAW__ = localStorage.getItem(bodyKey);
+    const writes = [];
+    const originalSetItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key === bodyKey) {
+        let parsed = null;
+        try { parsed = JSON.parse(String(value)); } catch (_) {}
+        writes.push({
+          hasResult: parsed?.results?.some(item => String(item?.id || "").startsWith("res-autosave-")) || false,
+          hasEntry: parsed?.entries?.some(item => String(item?.id || "").startsWith("entry-autosave-")) || false,
+          personaCount: Array.isArray(parsed?.roster?.personas) ? parsed.roster.personas.length : null,
+          name: parsed?.charName || null
+        });
+      }
+      return originalSetItem.call(this, key, value);
+    };
+    window.__LBT_AUTOSAVE_BOOT_WRITES__ = writes;
+  }, "lbt_account_" + written.activeId);
   let restored;
   try {
     await verificationPage.goto(page.url(), { waitUntil: "load", timeout: 90000 });
@@ -282,8 +309,14 @@ async function verifyAutosaveRoundTrip(page, viewportName) {
       const rawResult = rawState?.results?.find(item => item?.id === resultId);
       const rawEntry = rawState?.entries?.find(item => item?.id === entryId);
       const rawPersona = rawState?.roster?.personas?.find(item => item?.uid === personaUid);
+      const preboot = window.__LBT_AUTOSAVE_PREBOOT_RAW__;
+      const prebootState = preboot ? JSON.parse(preboot) : null;
       return {
         activeId: actualActiveId,
+        prebootHasResult: !!prebootState?.results?.some(item => item?.id === resultId),
+        prebootHasEntry: !!prebootState?.entries?.some(item => item?.id === entryId),
+        prebootHasPersona: !!prebootState?.roster?.personas?.some(item => item?.uid === personaUid),
+        bootWrites: window.__LBT_AUTOSAVE_BOOT_WRITES__ || [],
         rawBodyPresent: !!raw,
         rawHasResult: !!rawResult,
         rawHasEntry: !!rawEntry,
@@ -299,7 +332,7 @@ async function verifyAutosaveRoundTrip(page, viewportName) {
       };
     }, written);
   } finally {
-    await verificationPage.close();
+    await verificationContext.close();
   }
   if (!restored.ok) {
     throw new Error(`${viewportName}: saved ledger data did not survive a fresh document load: ${JSON.stringify({ written, restored })}`);
@@ -514,7 +547,7 @@ async function capture(browser, name, width, height) {
     const page = await context.newPage();
     const { seeded, metrics, errors } = await prepare(page);
     const lifecycle = await verifyAccountHitTargetsAfterFormReturn(page, name);
-    const autosave = await verifyAutosaveRoundTrip(page, name);
+    const autosave = await verifyAutosaveRoundTrip(browser, page, name);
     await page.screenshot({
       path: path.join(OUT, `account-manager-${name}.png`),
       fullPage: false,
