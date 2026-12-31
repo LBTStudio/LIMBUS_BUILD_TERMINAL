@@ -38,6 +38,10 @@ test("端末内自動保存は成功と失敗を区別し、保存不能時に�
   assert.match(state, /staleLeaseRetryAt > Date\.now\(\)/,
     "異常終了したタブのlease失効時刻に合わせて保存を再試行する");
   assert.match(state, /error\?\.name === "AbortError" \? "write-lock-busy" : "account-lock-failed"/);
+  assert.doesNotMatch(state, /if \(!callbackStarted\) return fallback\(\)/,
+    "Web Locks の非同期拒否後に localStorage lease へ切り替えない");
+  assert.match(state, /return Promise\.resolve\(failClosed\(error\)\)/,
+    "Web Locks API 自体の同期例外も同じ排他方式のまま失敗として返す");
   assert.match(state, /window\.__LBT_EXIT_SAVE_FAILURE__ = failure/);
   assert.match(app, /const saveStateLabel = saveStatus\.phase === "idle" \? "アカウント未選択"/);
   assert.match(app, /backup\.textContent = "JSONへ退避"/);
