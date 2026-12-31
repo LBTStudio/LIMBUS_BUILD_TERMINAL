@@ -435,6 +435,26 @@ test("Web Locks 非対応端末ではロックキーの容量不足時に重複�
     "最古の重複復旧世代だけを整理する");
 });
 
+test("時刻が壊れた孤立ロックマーカーは回収して自動保存を続行する", async () => {
+  const id = "acc-malformed-tablet-lease";
+  const original = JSON.stringify({ schemaVersion: 5, charName: "保存前" });
+  const index = JSON.stringify({ version: 1, accounts: [
+    { id, name: "不正lease", purpose: "", createdAt: 1, updatedAt: 1 }
+  ] });
+  const storage = createStorage({
+    [INDEX_KEY]: index,
+    [ACCOUNT_PREFIX + id]: original,
+    [ACTIVE_KEY]: id,
+    ["lbt_accounts_index_write_lock"]: "broken-marker"
+  });
+  const accounts = loadAccounts(storage);
+  const next = { schemaVersion: 5, charName: "不正lease回収後" };
+
+  assert.equal(await accounts.saveActiveAsync(next, id), true,
+    "時刻不明のマーカーで永続的に保存を止めない");
+  assert.equal(JSON.parse(storage.getItem(ACCOUNT_PREFIX + id)).charName, next.charName);
+});
+
 test("バックグラウンド終了で残ったロックは期限切れ直後に再試行して保存できる", async () => {
   const id = "acc-expired-tablet-lease";
   const now = 1_700_000_000_000;
