@@ -513,9 +513,6 @@ function ownUniqueScaleClauses(text) {
     .replace(/[＋]/g,"+").replace(/[－−―]/g,"-").split(/[。\n；;]/u).map((v)=>v.trim()).filter(Boolean);
 }
 const OWN_UNIQUE_MAX_EXACT_RANGE = 20;
-const OWN_UNIQUE_MAX_LARGE_RANGE = 120;
-const OWN_UNIQUE_MAX_LAGRANGE_TERMS = 16;
-const OWN_UNIQUE_MAX_GATE_FORMULA_LENGTH = 20000;
 const OWN_UNIQUE_MAX_FORMULA_LENGTH = 20000;
 function ownUniqueScaleNewton(variable, values) {
   let row=values.map((value)=>Number(value));
@@ -532,37 +529,16 @@ function ownUniqueScaleNewton(variable, values) {
   }
   return "("+coefficients[0]+"+"+variable+"*("+inner+"))";
 }
-function ownUniqueScaleLagrangeNode(variable, node, max) {
-  const factors=[];
-  for(let value=0;value<=max;value++){
-    if(value===node)continue;
-    const numerator=value===0?variable:"("+variable+"-"+value+")";
-    factors.push("("+numerator+"/"+(node-value)+")");
-  }
-  return factors.length ? "("+factors.join("*")+")" : "1";
-}
+/* 固有値は 0〜max の整数。BCDice の整数除算（F=切り捨て）を使えば、
+   しきい値 n 以上の真偽値は巨大な補間多項式なしで正確に表せる。
+   x が 0..max の範囲なら floor((x + max - n) / max) は、
+   x<n で0、x>=n で1になる。 */
 function ownUniqueScaleGate(variable, threshold, max) {
   const n=Math.floor(Number(threshold)),upper=Math.floor(Number(max));
   if(!Number.isFinite(n)||!Number.isFinite(upper)||upper<=0)return "";
   if(n<=0)return "1";
   if(n>upper)return "0";
-  if(upper<=OWN_UNIQUE_MAX_EXACT_RANGE){
-    const values=Array.from({length:upper+1},(_,value)=>value>=n?1:0);
-    return ownUniqueScaleNewton(variable,values);
-  }
-  // 高次数の中間閾値は巨大・不安定な式になるため、端点から4段階以内だけ補間する。
-  const lowerCount=n,upperCount=upper-n+1,terms=Math.min(lowerCount,upperCount);
-  if(upper>OWN_UNIQUE_MAX_LARGE_RANGE||terms>OWN_UNIQUE_MAX_LAGRANGE_TERMS)return "";
-  if(lowerCount<=upperCount){
-    const excluded=[];
-    for(let node=0;node<n;node++)excluded.push(ownUniqueScaleLagrangeNode(variable,node,upper));
-    const formula="(1-("+excluded.join("+")+"))";
-    return formula.length<=OWN_UNIQUE_MAX_GATE_FORMULA_LENGTH?formula:"";
-  }
-  const included=[];
-  for(let node=n;node<=upper;node++)included.push(ownUniqueScaleLagrangeNode(variable,node,upper));
-  const formula="("+included.join("+")+")";
-  return formula.length<=OWN_UNIQUE_MAX_GATE_FORMULA_LENGTH?formula:"";
+  return "(("+variable+"+"+(upper-n)+")/"+upper+")";
 }
 function ownUniqueScaleEquality(variable, threshold, max) {
   const n=Math.floor(Number(threshold));
@@ -577,13 +553,6 @@ function ownUniqueScaleStep(variable, step, amount, cap, max, sourceMax=max) {
   const stride=Math.max(1,Math.floor(Number(step)||1)),unit=Math.abs(Number(amount)),limit=Math.floor(Number(cap));
   const upper=Math.min(max,Math.max(0,Number(sourceMax)||0));
   if(!max||!unit||!limit||!upper)return "0";
-  if(max<=OWN_UNIQUE_MAX_EXACT_RANGE){
-    const values=Array.from({length:max+1},(_,value)=>{
-      const steps=Math.floor(Math.min(value,upper)/stride);
-      return Math.sign(Number(amount))*Math.min(steps*unit,limit);
-    });
-    return ownUniqueScaleNewton(variable,values);
-  }
   const terms=[];
   for(let n=1;n*stride<=upper&&(n-1)*unit<limit;n++){
     const delta=Math.min(n*unit,limit)-Math.min((n-1)*unit,limit);
@@ -697,7 +666,7 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
       } else if(cap!=null){
         exprs.push(ownUniqueScaleStep(variable,stride,amount,cap,max,max));
       } else {
-        // 「Nごとに」は整数段階数。上限省略時も最大取り得る値までの段階表を四則演算で補間する。
+        // 「Nごとに」は整数段階数。各境界を短い整数閾値ゲートに分け、段階数を合算する。
         const inferredCap=Math.floor(max/stride)*Math.abs(amount);
         exprs.push(ownUniqueScaleStep(variable,stride,amount,inferredCap,max,max));
       }
