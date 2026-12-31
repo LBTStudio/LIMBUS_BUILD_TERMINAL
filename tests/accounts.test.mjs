@@ -497,10 +497,29 @@ test("ロック待ちの後に古い保存要求が無効化された場合は�
     [ACCOUNT_PREFIX + id]: original,
     [ACTIVE_KEY]: id
   });
-  const accounts = loadAccounts(storage);
+  let releaseIndexLock;
+  const navigator = {
+    locks: {
+      request(name, _options, callback) {
+        if (name === "lbt-accounts-index") {
+          return new Promise((resolve, reject) => {
+            releaseIndexLock = () => Promise.resolve().then(callback).then(resolve, reject);
+          });
+        }
+        return Promise.resolve().then(callback);
+      }
+    }
+  };
+  const accounts = loadAccounts(storage, { navigator });
   const stale = { schemaVersion: 5, charName: "ロック待ち中の古いstate" };
+  let effectIsCurrent = true;
+  const pendingSave = accounts.saveActiveAsync(stale, id, () => effectIsCurrent);
 
-  assert.equal(await accounts.saveActiveAsync(stale, id, () => false), true,
+  assert.equal(typeof releaseIndexLock, "function", "非同期ロック待ちを発生させる");
+  effectIsCurrent = false; // React effect cleanup / state generation changed
+  await releaseIndexLock();
+
+  assert.equal(await pendingSave, true,
     "古い要求は成功扱いのno-opとして終了する");
   assert.equal(storage.getItem(ACCOUNT_PREFIX + id), original,
     "同期フラッシュで保存された最新本体を古いstateで巻き戻さない");
