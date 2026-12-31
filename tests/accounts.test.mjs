@@ -435,6 +435,37 @@ test("Web Locks 非対応端末ではロックキーの容量不足時に重複�
     "最古の重複復旧世代だけを整理する");
 });
 
+test("バックグラウンド終了で残ったロックは期限切れ直後に再試行して保存できる", async () => {
+  const id = "acc-expired-tablet-lease";
+  const now = 1_700_000_000_000;
+  let currentTime = now;
+  class ClockDate extends Date { static now() { return currentTime; } }
+  const original = JSON.stringify({ schemaVersion: 5, charName: "保存前" });
+  const index = JSON.stringify({ version: 1, accounts: [
+    { id, name: "期限切れlease", purpose: "", createdAt: 1, updatedAt: 1 }
+  ] });
+  const storage = createStorage({
+    [INDEX_KEY]: index,
+    [ACCOUNT_PREFIX + id]: original,
+    [ACTIVE_KEY]: id,
+    ["lbt_accounts_index_write_lock"]: String(now - 29000) + "|orphaned"
+  });
+  const accounts = loadAccounts(storage, { Date: ClockDate });
+  const next = { schemaVersion: 5, charName: "復帰後の保存" };
+
+  assert.equal(await accounts.saveActiveAsync(next, id), false,
+    "期限内のロックマーカーを奪わない");
+  assert.equal(accounts.__testWindow.__LBT_LOCK_RETRY_AFTER__, now + 1000,
+    "実際のロック失効時刻を記録する");
+  assert.equal(storage.getItem(ACCOUNT_PREFIX + id), original,
+    "ロック回収前に本体を書き換えない");
+
+  currentTime = now + 1001;
+  assert.equal(await accounts.saveActiveAsync(next, id), true,
+    "期限切れ後は残存leaseを回収して保存できる");
+  assert.equal(JSON.parse(storage.getItem(ACCOUNT_PREFIX + id)).charName, next.charName);
+});
+
 test("ロック待ちの後に古い保存要求が無効化された場合は最新本体を上書きしない", async () => {
   const id = "acc-stale-async-save";
   const original = JSON.stringify({ schemaVersion: 5, charName: "離脱時に同期保存された最新状態" });
