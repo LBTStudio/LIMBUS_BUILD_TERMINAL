@@ -3821,12 +3821,17 @@ function saveActiveAccountState(state, accountId) {
   const lockKey = ACCOUNT_WRITE_LOCK_PREFIX + targetId;
   const lockToken = ACTIVE_ACCOUNT_LOCKS.get(targetId) || null;
   const lockMarker = readStorageRaw(lockKey);
+  window.__LBT_LOCK_RETRY_AFTER__ = 0;
   if (lockMarker && lockMarker !== lockToken) {
     const lockedAt = Number(String(lockMarker).split("|")[0]) || 0;
-    if (!lockedAt || Date.now() - lockedAt < 30000) {
+    const now = Date.now();
+    if (lockedAt && now >= lockedAt && now - lockedAt < 30000) {
       window.__LBT_LAST_SAVE_FAILURE__ = "write-lock-busy";
+      window.__LBT_LOCK_RETRY_AFTER__ = lockedAt + 30000;
       return false;
     }
+    /* 同期フラッシュも非同期leaseと同じ基準を使う。
+       時刻不明・未来時刻の壊れたマーカーで離脱保存を永久停止させない。 */
     removeStorageRaw(lockKey);
   }
 
@@ -8979,23 +8984,29 @@ function useAppState() {
     /* 400ms debounce の間にタブを閉じる・再読込すると最終編集が無音で失われるため、
        離脱経路では同期フラッシュし、成否を保存しておく。 */
     const flushOnHide = () => persist({ silent: true });
+    const retryAfterRestore = () => {
+      /* BFCacheから戻ると visibilitychange が再発火しない場合がある。
+         保存失敗を保持したまま画面だけ復元された場合も再試行する。 */
+      if (!window.__LBT_EXIT_SAVE_FAILURE__) return;
+      window.__LBT_EXIT_SAVE_FAILURE__ = null;
+      persist();
+    };
     const flushOnVis = () => {
       if (document.visibilityState === "hidden") {
         flushOnHide();
         return;
       }
-      if (window.__LBT_EXIT_SAVE_FAILURE__) {
-        window.__LBT_EXIT_SAVE_FAILURE__ = null;
-        persist();
-      }
+      retryAfterRestore();
     };
     window.addEventListener("pagehide", flushOnHide);
+    window.addEventListener("pageshow", retryAfterRestore);
     document.addEventListener("visibilitychange", flushOnVis);
     return () => {
       if (saveGenerationRef.current === effectGeneration) saveGenerationRef.current += 1;
       clearTimeout(t);
       if (retryTimer != null) clearTimeout(retryTimer);
       window.removeEventListener("pagehide", flushOnHide);
+      window.removeEventListener("pageshow", retryAfterRestore);
       document.removeEventListener("visibilitychange", flushOnVis);
     };
   }, [state]);
