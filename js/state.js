@@ -4052,7 +4052,7 @@ function updateAccountAsync(id, patch) {
 function switchAccountAsync(id) {
   return withAccountWriteLockAsync(id, () => switchAccount(id));
 }
-function saveActiveAccountStateAsync(state, accountId) {
+function saveActiveAccountStateAsync(state, accountId, shouldCommit) {
   window.__LBT_STORAGE_WRITE_FAILURE__ = null;
   window.__LBT_LAST_SAVE_FAILURE__ = null;
   const targetId = accountId || migrateLegacyAccounts().activeId;
@@ -4060,7 +4060,13 @@ function saveActiveAccountStateAsync(state, accountId) {
     window.__LBT_LAST_SAVE_FAILURE__ = "no-active-account";
     return Promise.resolve(false);
   }
-  return withAccountWriteLockAsync(targetId, () => saveActiveAccountState(state, targetId));
+  return withAccountWriteLockAsync(targetId, () => {
+    /* 画面stateが更新されるとReact effectの世代が無効になる。
+       ロック待ちの古いpayloadが後から実行され、pagehide同期フラッシュ後の
+       新しい本体を巻き戻さないよう、実際の書き込み直前に世代を再確認する。 */
+    if (typeof shouldCommit === "function" && !shouldCommit()) return true;
+    return saveActiveAccountState(state, targetId);
+  });
 }
 function deleteAccountAsync(id) {
   return withAccountWriteLockAsync(id, () => deleteAccount(id));
@@ -8855,8 +8861,11 @@ function useAppState() {
         return;
       }
 
-      const result = window.LBT_accounts?.saveActiveAsync?.(payload, window.__LBT_BOOT_ACCOUNT_ID || undefined)
-        ?? window.LBT_accounts?.saveActive?.(payload, window.__LBT_BOOT_ACCOUNT_ID || undefined);
+      const result = window.LBT_accounts?.saveActiveAsync?.(
+        payload,
+        window.__LBT_BOOT_ACCOUNT_ID || undefined,
+        () => isCurrentEffect()
+      ) ?? window.LBT_accounts?.saveActive?.(payload, window.__LBT_BOOT_ACCOUNT_ID || undefined);
       Promise.resolve(result).then((saved) => {
         if (!saved) {
           const failure = saveFailureDetails("storage-write-failed");
