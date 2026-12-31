@@ -2632,15 +2632,15 @@ const App = () => {
     indicator.className = `topbar-save-state is-${saveStatus.phase}`;
     indicator.setAttribute("role", "status");
     indicator.setAttribute("aria-atomic", "true");
-    indicator.title = saveStatus.phase === "saved" && saveStatus.savedAt ? `\u7AEF\u672B\u5185\u4FDD\u5B58: ${new Date(saveStatus.savedAt).toLocaleTimeString()}` : saveStateLabel;
+    indicator.title = saveStatus.phase === "error" ? (saveStatus.message || saveStateLabel) : saveStatus.phase === "saved" && saveStatus.savedAt ? `端末内保存: ${new Date(saveStatus.savedAt).toLocaleTimeString()}` : saveStateLabel;
     const label = document.createElement("span");
     label.textContent = saveStateLabel;
     indicator.replaceChildren(label);
     if (saveStatus.phase === "error") {
       const backup = document.createElement("button");
       backup.type = "button";
-      backup.textContent = "\u4F5C\u696D\u72B6\u614B\u3092\u4FDD\u5B58";
-      backup.title = "\u73FE\u5728\u306E\u4F5C\u696D\u72B6\u614B\u3092\u30D5\u30A1\u30A4\u30EB\u3068\u3057\u3066\u4FDD\u5B58";
+      backup.textContent = "JSONへ退避";
+      backup.title = saveStatus.message || "現在の作業状態をJSONファイルとして保存";
       backup.onclick = () => exportState(state);
       indicator.appendChild(backup);
     }
