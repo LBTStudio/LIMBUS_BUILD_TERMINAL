@@ -2726,6 +2726,40 @@ const App = () => {
      保存領域そのものが使えない端末（LBT_accounts が機能しない）ときだけ
      素通しにする。ここで止めると作業の入り口が完全に塞がるため。 */
   const [accountGateOpen, setAccountGateOpen] = React.useState(() => window.LBT_accounts?.storageAvailable?.() !== false);
+  /* ページ再読込を使わないアカウント切替では pagehide が発火しない。
+     400ms debounce に残った編集を旧アカウントへ確実に保存してから activeId を変える。 */
+  const flushAccountBeforeSwitch = React.useCallback(async () => {
+    const accountId = window.__LBT_BOOT_ACCOUNT_ID || null;
+    if (!accountId) return true;
+    const accounts = window.LBT_accounts;
+    if (!accounts?.saveActiveAsync && !accounts?.saveActive) return false;
+    let payload;
+    try {
+      const { ui, ...rest } = state;
+      payload = {
+        ...rest,
+        ui: {
+          previewTab: ui.previewTab,
+          currentSection: ui.currentSection,
+          layoutVersion: ui.layoutVersion,
+          codexMode: ui.codexMode,
+          codexExpanded: ui.codexExpanded,
+          previewCollapsed: ui.previewCollapsed || {}
+        }
+      };
+    } catch (_) {
+      return false;
+    }
+    try {
+      const saved = accounts.saveActiveAsync
+        ? await accounts.saveActiveAsync(payload, accountId, () => window.__LBT_BOOT_ACCOUNT_ID === accountId)
+        : accounts.saveActive(payload, accountId);
+      if (saved === true) window.__LBT_EXIT_SAVE_FAILURE__ = null;
+      return saved === true;
+    } catch (_) {
+      return false;
+    }
+  }, [state]);
   /* ゲートでアカウントを選んだ通知。ページ再読込はせず、そのアカウントの
      保存領域で state を作り直す。保存の束縛先も選んだアカウントに更新する。 */
   React.useEffect(() => {
@@ -2737,6 +2771,9 @@ const App = () => {
       window.__LBT_BOOT_ACCOUNT_ID = id;
       window.LBT_accounts?.rebaseAfterRestore?.(id);
       dispatch({ type: "RELOAD_ACCOUNT" });
+      /* 実行中の切替なら管理パネルだけ閉じ、表示中の作業画面は維持する。 */
+      setAccountSwitcherOpen(false);
+      setAccountSwitcherInitialEditId(null);
       setAccountGateOpen(false);
     };
     window.addEventListener("lbt:accounts-entered", onAccountsEntered);
@@ -2853,6 +2890,7 @@ const App = () => {
         open: accountSwitcherOpen,
         initialEditId: accountSwitcherInitialEditId,
         existingResults: state.results || [],
+        onBeforeSwitch: flushAccountBeforeSwitch,
         onClose: () => { setAccountSwitcherOpen(false); setAccountSwitcherInitialEditId(null); }
       })
     );
@@ -2870,7 +2908,7 @@ const App = () => {
     if (f) importStateFromFile(f, dispatch);
     e.target.value = "";
   } })
-), /* @__PURE__ */ React.createElement("button", { type: "button", className: "utility-trigger", "aria-label": "操作・保存", onClick: openUtilities, "aria-haspopup": "dialog", "aria-expanded": utilityOpen }, /* @__PURE__ */ React.createElement(Icon, { name: "grid", size: 15 }), /* @__PURE__ */ React.createElement("span", null, "操作・保存"))), /* @__PURE__ */ React.createElement(RailNavigation, { sections: SECTIONS, current, dispatch, state, saveStatus, importRouterOpen, onOpenUtilities: openUtilities, onOpenImportRouter: openImportRouter }), /* @__PURE__ */ React.createElement("main", { className: "focus", id: "main-content", tabIndex: -1 }, React.createElement("div", { className: "focus-inner" }, renderSection())), React.createElement(MobileBottomNavigation, { current, isBuildWorkspace, importRouterOpen, utilityOpen, dispatch, onOpenImportRouter: openImportRouter, onOpenUtilities: openUtilities }), isBuildWorkspace && previewOpen ? React.createElement(LivePreview, { state, dispatch }) : null, /* プレビューはワークベンチ内でのみ表示する。ホームや記録画面の横幅を奪わない。 */ isBuildWorkspace ? React.createElement("button", { type: "button", id: "lbt-preview-edge-toggle", className: `preview-edge-toggle${previewOpen ? " is-open" : " is-collapsed"}`, onClick: togglePreview, title: previewOpen ? "プレビューを格納" : "プレビューを展開", "aria-label": previewOpen ? "プレビューを格納" : "プレビューを展開", "aria-controls": previewOpen ? "preview-panel" : void 0, "aria-expanded": previewOpen }, previewOpen ? "◀ 格納" : "▶ 展開") : null, /* R15 utility sheet */ utilityOpen && /* @__PURE__ */ React.createElement(UtilitySheet, { open: utilityOpen, onClose: closeUtilities, actions: utilityActions, sections: utilitySections, currentSection: current, onNavigate: (id) => dispatch({ type: "SET_UI", ui: { currentSection: id, ...(id === "settings" ? { settingsView: "overview" } : {}), ...(id === "shop" ? { shopView: "overview" } : {}), ...(id === "roster" ? { libraryTab: "home" } : {}) } }) }), importRouterOpen && React.createElement(ImportRouterDialog, { onClose: closeImportRouter, onSelect: selectImportRoute }), /* @__PURE__ */ React.createElement(DisclaimerSheet, { open: disclaimerOpen, onClose: () => setDisclaimerOpen(false) }), /* @__PURE__ */ React.createElement(CommandPalette, { open: cpOpen, onClose: () => setCpOpen(false), state, dispatch }), /* @__PURE__ */ React.createElement(QualityInspector, { open: qiOpen, onClose: () => setQiOpen(false) }), /* @__PURE__ */ React.createElement(AccountSwitcher, { open: accountSwitcherOpen, initialEditId: accountSwitcherInitialEditId, existingResults: state.results || [], onClose: () => { setAccountSwitcherOpen(false); setAccountSwitcherInitialEditId(null); } }), importData && /* @__PURE__ */ React.createElement("div", { className: "share-modal-backdrop", onClick: (e) => { if (e.target === e.currentTarget) setImportData(null); }, style: { position: "fixed", inset: 0, zIndex: 9999, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 } }, /* @__PURE__ */ React.createElement("div", { ref: importDialogRef, className: "card import-scope-dialog", role: "dialog", "aria-modal": "true", "aria-labelledby": "import-scope-title", "aria-describedby": "import-scope-description", tabIndex: -1, style: { maxWidth: 520, width: "100%", background: "var(--surface-1, #1a1715)", border: "1px solid var(--line)", borderRadius: 6, padding: 16 } },
+), /* @__PURE__ */ React.createElement("button", { type: "button", className: "utility-trigger", "aria-label": "操作・保存", onClick: openUtilities, "aria-haspopup": "dialog", "aria-expanded": utilityOpen }, /* @__PURE__ */ React.createElement(Icon, { name: "grid", size: 15 }), /* @__PURE__ */ React.createElement("span", null, "操作・保存"))), /* @__PURE__ */ React.createElement(RailNavigation, { sections: SECTIONS, current, dispatch, state, saveStatus, importRouterOpen, onOpenUtilities: openUtilities, onOpenImportRouter: openImportRouter }), /* @__PURE__ */ React.createElement("main", { className: "focus", id: "main-content", tabIndex: -1 }, React.createElement("div", { className: "focus-inner" }, renderSection())), React.createElement(MobileBottomNavigation, { current, isBuildWorkspace, importRouterOpen, utilityOpen, dispatch, onOpenImportRouter: openImportRouter, onOpenUtilities: openUtilities }), isBuildWorkspace && previewOpen ? React.createElement(LivePreview, { state, dispatch }) : null, /* プレビューはワークベンチ内でのみ表示する。ホームや記録画面の横幅を奪わない。 */ isBuildWorkspace ? React.createElement("button", { type: "button", id: "lbt-preview-edge-toggle", className: `preview-edge-toggle${previewOpen ? " is-open" : " is-collapsed"}`, onClick: togglePreview, title: previewOpen ? "プレビューを格納" : "プレビューを展開", "aria-label": previewOpen ? "プレビューを格納" : "プレビューを展開", "aria-controls": previewOpen ? "preview-panel" : void 0, "aria-expanded": previewOpen }, previewOpen ? "◀ 格納" : "▶ 展開") : null, /* R15 utility sheet */ utilityOpen && /* @__PURE__ */ React.createElement(UtilitySheet, { open: utilityOpen, onClose: closeUtilities, actions: utilityActions, sections: utilitySections, currentSection: current, onNavigate: (id) => dispatch({ type: "SET_UI", ui: { currentSection: id, ...(id === "settings" ? { settingsView: "overview" } : {}), ...(id === "shop" ? { shopView: "overview" } : {}), ...(id === "roster" ? { libraryTab: "home" } : {}) } }) }), importRouterOpen && React.createElement(ImportRouterDialog, { onClose: closeImportRouter, onSelect: selectImportRoute }), /* @__PURE__ */ React.createElement(DisclaimerSheet, { open: disclaimerOpen, onClose: () => setDisclaimerOpen(false) }), /* @__PURE__ */ React.createElement(CommandPalette, { open: cpOpen, onClose: () => setCpOpen(false), state, dispatch }), /* @__PURE__ */ React.createElement(QualityInspector, { open: qiOpen, onClose: () => setQiOpen(false) }), /* @__PURE__ */ React.createElement(AccountSwitcher, { open: accountSwitcherOpen, initialEditId: accountSwitcherInitialEditId, existingResults: state.results || [], onBeforeSwitch: flushAccountBeforeSwitch, onClose: () => { setAccountSwitcherOpen(false); setAccountSwitcherInitialEditId(null); } }), importData && /* @__PURE__ */ React.createElement("div", { className: "share-modal-backdrop", onClick: (e) => { if (e.target === e.currentTarget) setImportData(null); }, style: { position: "fixed", inset: 0, zIndex: 9999, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 } }, /* @__PURE__ */ React.createElement("div", { ref: importDialogRef, className: "card import-scope-dialog", role: "dialog", "aria-modal": "true", "aria-labelledby": "import-scope-title", "aria-describedby": "import-scope-description", tabIndex: -1, style: { maxWidth: 520, width: "100%", background: "var(--surface-1, #1a1715)", border: "1px solid var(--line)", borderRadius: 6, padding: 16 } },
     /* @__PURE__ */ React.createElement("div", { id: "import-scope-title", style: { fontFamily: "var(--f-display)", fontWeight: 700, fontSize: "var(--fs-15)", color: "var(--gold)", marginBottom: 4 } }, "\u30BB\u30FC\u30D6\u30C7\u30FC\u30BF\u306E\u8AAD\u307F\u8FBC\u307F"),
     /* @__PURE__ */ React.createElement("div", { id: "import-scope-description", style: { fontSize: "var(--fs-11)", color: "var(--tx-2)", marginBottom: 12, lineHeight: 1.6 } }, "\u8AAD\u307F\u8FBC\u3080\u9805\u76EE\u3092\u9078\u629E\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u73FE\u5728\u306E\u72B6\u614B\u306F\u4E0A\u66F8\u304D\u3055\u308C\u307E\u3059\u304C\u3001Ctrl+Z\u3067\u5DEE\u3057\u623B\u305B\u307E\u3059\u3002"),
     /* @__PURE__ */ React.createElement("div", { className: "import-apply-summary", role: "status", "aria-live": "polite", style: { fontSize: "var(--fs-11)", color: "var(--gold)", marginBottom: 10, padding: "7px 9px", background: "var(--surface-inset)", border: "1px solid var(--line-dim)", borderRadius: 4, lineHeight: 1.5 } }, "\u4ECA\u56DE\u306E\u9069\u7528\u7BC4\u56F2\uFF1A", selectedImportLabel),
