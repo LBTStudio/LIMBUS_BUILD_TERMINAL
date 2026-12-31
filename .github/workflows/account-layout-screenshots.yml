@@ -26,7 +26,7 @@ jobs:
         run: npm install --no-save playwright@1.64.0
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
-      - name: Capture 1440px, 1024px tablet and 390px account manager/autosave states
+      - name: Capture 1440px, 1024px/768px tablet and 390px account manager/autosave states
         run: node tools/ui/capture-account-layout-screenshots.mjs
       - name: Upload exact-width screenshots
         if: always()
