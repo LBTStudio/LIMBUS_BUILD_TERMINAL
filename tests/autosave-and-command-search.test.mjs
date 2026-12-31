@@ -14,7 +14,7 @@ test("端末内自動保存は成功と失敗を区別し、保存不能時に�
   assert.match(state, /phase: "error", savedAt: null, error:/);
   assert.match(state, /saveStatus/);
   assert.match(app, /const saveStateLabel = saveStatus\.phase/);
-  assert.match(app, /backup\.textContent = "\\u4F5C\\u696D\\u72B6\\u614B\\u3092\\u4FDD\\u5B58"/);
+  assert.match(app, /backup\.textContent = "JSONへ退避"/);
   assert.match(app, /anchor\.dataset\.autosave = saveStateLabel/);
   assert.match(app, /anchor\.dataset\.autosaveState = saveStatus\.phase/);
   assert.ok(app.includes("anchor.setAttribute") && app.includes("${QUICK_SEARCH_SHORTCUT}") && app.includes("saveStateLabel"), "検索ボタンの読み上げ名にOS別キーと保存状態を含める");
