@@ -21,8 +21,11 @@
 "use strict";
 
 /* ==== GENERATED (tools/sync-asset-versions.mjs) ==== */
-const CACHE_NAME = "lbt-a9d1ebab";
+const CACHE_NAME = "lbt-d22d8faa";
 const PRECACHE_URLS = [
+  "index.html",
+  "share.html",
+  "mobile-preview.html",
   "assets/b-type-ui-parity.css?v=eafe7886",
   "assets/b-type-workbench.css?v=e376f9b4",
   "assets/cloud-backup.css?v=51cbaecb",
@@ -58,7 +61,6 @@ const PRECACHE_URLS = [
   "data/items.json?v=b185394a",
   "data/provenance/persona-origins.json?v=29d99df2",
   "data/special-items.json?v=aaa21cfb",
-  "index.html",
   "js/App.js?v=29a6ad44",
   "js/DataQuality.js?v=a8365c72",
   "js/InlineEffectGlossary.js?v=394bdc47",
@@ -94,8 +96,6 @@ const PRECACHE_URLS = [
   "js/share-viewer.js?v=e7677c97",
   "js/state.js?v=d4e3d106",
   "js/ui.js?v=cec73d70",
-  "mobile-preview.html",
-  "share.html",
   "vendor/react-dom.min.js?v=35f4f974",
   "vendor/react.min.js?v=d949f1c3",
 ];
