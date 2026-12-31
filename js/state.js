@@ -3899,6 +3899,7 @@ function saveActiveAccountState(state, accountId) {
 
   const nextRevision = currentRevision + 1;
   const revisionKey = ACCOUNT_REVISION_PREFIX + targetId;
+  const previousRevisionRaw = readStorageRaw(revisionKey);
   const revisionWritten = retryAccountStorageWriteAfterBackupPrune(() =>
     writeStorageRaw(revisionKey, String(nextRevision))
       && readStorageRaw(revisionKey) === String(nextRevision)
@@ -3907,7 +3908,7 @@ function saveActiveAccountState(state, accountId) {
     const revisionAfterFailure = readStorageRaw(revisionKey);
     /* revision が従来値のままなら本体は未変更。容量回復後の再試行を許し、
        不正な読み込みブロックを立てない。 */
-    if (revisionAfterFailure === (currentRevision > 0 ? String(currentRevision) : null)) {
+    if (revisionAfterFailure === previousRevisionRaw) {
       window.__LBT_LAST_SAVE_FAILURE__ =
         window.__LBT_STORAGE_WRITE_FAILURE__?.code || "revision-write-failed";
       return false;
@@ -4009,13 +4010,18 @@ function withAccountWriteLockAsync(accountId, operation) {
   };
   const locks = window.navigator && window.navigator.locks;
   if (!locks || typeof locks.request !== "function") {
-    try { return Promise.resolve(run()); } catch (_) { return Promise.resolve(false); }
+    try { return Promise.resolve(run()); } catch (error) {
+      window.__LBT_LAST_SAVE_FAILURE__ =
+        error?.name === "QuotaExceededError" ? "storage-quota" : "account-lock-failed";
+      return Promise.resolve(false);
+    }
   }
   /* Global index first, then per-account, always in the same order. */
   return locks.request("lbt-accounts-index", { mode: "exclusive" }, () =>
     locks.request(`lbt-account-save:${id}`, { mode: "exclusive" }, run)
   ).catch((error) => {
-    blockSaveForLoadFailure(id, error?.name || "account-lock-failed");
+    window.__LBT_LAST_SAVE_FAILURE__ =
+      error?.name === "AbortError" ? "write-lock-busy" : "account-lock-failed";
     return false;
   });
 }
@@ -8672,6 +8678,7 @@ function saveFailureDetails(fallback = "storage-write-failed") {
     "cross-tab-conflict": "同じアカウントを別タブで更新した可能性があります。ほかのLIMBUS BUILD TERMINALのタブを閉じ、最新データを読み直してください。",
     "account-epoch-conflict": "保存中にアカウントの復元またはリセットが行われたため、古い画面からの上書きを停止しました。アカウントを選び直してください。",
     "write-lock-busy": "別タブまたは別の保存処理が保存領域を使用しています。ほかのタブの処理が終わってから再度編集してください。",
+    "account-lock-failed": "ブラウザーの保存ロックを取得できませんでした。保存を停止せず再試行できる状態にしています。ほかのタブを閉じてから再度確認してください。",
     "revision-write-failed": "保存の競合防止情報を書き込めませんでした。端末の保存容量またはサイトデータの利用設定を確認してください。",
     "storage-write-failed": "端末内保存領域への書き込み、または書き込み後の読み戻しに失敗しました。保存容量・ブラウザーのサイトデータ設定を確認してください。",
     "missing-body": "選択中アカウントの保存本体が見つかりません。別のアカウントを選ぶか、復旧コピーから戻してください。",
@@ -8851,6 +8858,7 @@ function useAppState() {
     window.addEventListener("pagehide", flushOnHide);
     document.addEventListener("visibilitychange", flushOnVis);
     return () => {
+      if (saveGenerationRef.current === effectGeneration) saveGenerationRef.current += 1;
       clearTimeout(t);
       if (retryTimer != null) clearTimeout(retryTimer);
       window.removeEventListener("pagehide", flushOnHide);
