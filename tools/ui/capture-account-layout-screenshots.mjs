@@ -194,7 +194,7 @@ async function prepare(page) {
   return { seeded, metrics, errors };
 }
 
-async function verifyAutosaveRoundTrip(page, viewportName, isTouch) {
+async function verifyAutosaveRoundTrip(page, viewportName) {
   const written = await page.evaluate(async () => {
     const accounts = window.LBT_accounts;
     const activeId = accounts?.getActiveId?.() || accounts?.list?.()?.activeId || null;
@@ -489,7 +489,7 @@ async function capture(browser, name, width, height) {
     const page = await context.newPage();
     const { seeded, metrics, errors } = await prepare(page);
     const lifecycle = await verifyAccountHitTargetsAfterFormReturn(page, name);
-    const autosave = await verifyAutosaveRoundTrip(page, name, isTouch);
+    const autosave = await verifyAutosaveRoundTrip(page, name);
     await page.screenshot({
       path: path.join(OUT, `account-manager-${name}.png`),
       fullPage: false,
