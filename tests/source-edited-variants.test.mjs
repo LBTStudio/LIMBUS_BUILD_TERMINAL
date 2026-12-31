@@ -194,6 +194,8 @@ test("UIには人格とE.G.Oの原典／解析後を切り替える選択肢が�
   assert.match(personaUiSource, /同期前（原典）/);
   assert.match(personaUiSource, /同期後（保存版）/);
   assert.match(personaUiSource, /sourceVariant: variant === "source"/);
+  assert.match(personaUiSource, /state\?\.personaViewVariant === "source"/);
+  assert.match(personaUiSource, /const saved = state\.personaViewVariant === "source" \? null/);
   assert.match(egoUiSource, /__variant: "source"/);
   assert.match(egoUiSource, /__variant: "analyzed"/);
   assert.match(egoUiSource, /原典 \/ 解析前/);
