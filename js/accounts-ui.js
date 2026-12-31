@@ -346,7 +346,7 @@ const AccountCard = ({ entry, index, active, editing, selecting = false, draft, 
   );
 };
 
-const AccountSwitcher = ({ open, onClose, initialEditId, existingResults = [] }) => {
+const AccountSwitcher = ({ open, onClose, initialEditId, existingResults = [], onBeforeSwitch }) => {
   const panelRef = React.useRef(null);
   const returnFocusRef = React.useRef(null);
 
@@ -360,6 +360,7 @@ const AccountSwitcher = ({ open, onClose, initialEditId, existingResults = [] })
   const [selectingId, setSelectingId] = React.useState(null);
   const closeTimer = React.useRef(null);
   const selectionTimer = React.useRef(null);
+  const switchInFlightRef = React.useRef(false);
 
   React.useEffect(() => {
     if (!open) {
@@ -493,6 +494,14 @@ const AccountSwitcher = ({ open, onClose, initialEditId, existingResults = [] })
     if (!draft.name.trim()) { toast("キャラクター名を入力してください", "assertive"); return false; }
     return true;
   };
+  const ensureCurrentAccountSaved = async () => {
+    if (typeof onBeforeSwitch !== "function") return true;
+    try {
+      if (await onBeforeSwitch() === true) return true;
+    } catch (_) {}
+    toast("現在のキャラクターを保存できなかったため、切替を中止しました。保存状態を確認してから再試行してください。", "assertive");
+    return false;
+  };
   const saveEdit = async () => {
     if (!requiredName()) return;
     const updated = window.LBT_accounts?.updateAsync
@@ -507,34 +516,54 @@ const AccountSwitcher = ({ open, onClose, initialEditId, existingResults = [] })
     toast("アカウントを更新しました");
   };
   const saveCreate = async () => {
-    if (!requiredName()) return;
-    const created = window.LBT_accounts?.createAsync
-      ? await window.LBT_accounts.createAsync(draft.name.trim(), draft.purpose.trim())
-      : window.LBT_accounts?.create?.(draft.name.trim(), draft.purpose.trim());
-    if (!created) { toast("アカウントを作成できませんでした（保存領域が使用できません）", "assertive"); return; }
+    if (!requiredName() || switchInFlightRef.current || selectionTimer.current !== null) return;
+    switchInFlightRef.current = true;
+    if (!(await ensureCurrentAccountSaved())) { switchInFlightRef.current = false; return; }
+    let created = null;
+    try {
+      created = window.LBT_accounts?.createAsync
+        ? await window.LBT_accounts.createAsync(draft.name.trim(), draft.purpose.trim())
+        : window.LBT_accounts?.create?.(draft.name.trim(), draft.purpose.trim());
+    } catch (_) {}
+    if (!created) {
+      switchInFlightRef.current = false;
+      toast("アカウントを作成できませんでした（保存領域が使用できません）", "assertive");
+      return;
+    }
     const iconSaved = !pendingIcon || window.LBT_accounts?.setIcon?.(created.id, pendingIcon) === true;
     cancelForm();
     announceAccountsChanged();
     if (!iconSaved) {
+      switchInFlightRef.current = false;
       toast("アカウントは作成されましたが、アイコンを保存できませんでした。後から設定できます。", "assertive");
       return;
     }
-    const switched = window.LBT_accounts?.switchAsync
-      ? await window.LBT_accounts.switchAsync(created.id)
-      : window.LBT_accounts?.switch?.(created.id);
+    let switched = false;
+    try {
+      switched = window.LBT_accounts?.switchAsync
+        ? await window.LBT_accounts.switchAsync(created.id)
+        : window.LBT_accounts?.switch?.(created.id);
+    } catch (_) {}
     if (switched) {
       announceAccountsChanged();
       window.dispatchEvent(new CustomEvent(ACCOUNTS_ENTERED_EVENT, { detail: { id: created.id } }));
     } else {
+      switchInFlightRef.current = false;
       toast("アカウントは作成されましたが、切替に失敗しました。一覧から選択してください。", "assertive");
     }
   };
   const doSelect = async (id) => {
-    if (selectionTimer.current !== null) return;
-    const switched = window.LBT_accounts?.switchAsync
-      ? await window.LBT_accounts.switchAsync(id)
-      : window.LBT_accounts?.switch?.(id);
+    if (selectionTimer.current !== null || switchInFlightRef.current) return;
+    switchInFlightRef.current = true;
+    if (!(await ensureCurrentAccountSaved())) { switchInFlightRef.current = false; return; }
+    let switched = false;
+    try {
+      switched = window.LBT_accounts?.switchAsync
+        ? await window.LBT_accounts.switchAsync(id)
+        : window.LBT_accounts?.switch?.(id);
+    } catch (_) {}
     if (!switched) {
+      switchInFlightRef.current = false;
       toast("アカウントを切替できませんでした", "assertive");
       return;
     }
@@ -543,6 +572,7 @@ const AccountSwitcher = ({ open, onClose, initialEditId, existingResults = [] })
     announceAccountsChanged();
     selectionTimer.current = window.setTimeout(() => {
       selectionTimer.current = null;
+      switchInFlightRef.current = false;
       window.dispatchEvent(new CustomEvent(ACCOUNTS_ENTERED_EVENT, { detail: { id } }));
     }, prefersReducedMotion() ? 0 : 180);
   };
