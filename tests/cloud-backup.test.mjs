@@ -353,7 +353,7 @@ test("不完全な端末データは初回保全・手動更新・自動同期�
 
 test("復元前の同一アカウント退避は、一覧で日時順に認識できるキー形式を使う", () => {
   assert.match(client, /\.backup\.\$\{Date\.now\(\)\}\.restore\./);
-  assert.match(storage, /\.backup\.\$\{Date\.now\(\)\}\.\$\{nonce\}/);
+  assert.match(storage, /let timestamp = Date\.now\(\);[\\s\\S]*?const candidate = ACCOUNT_PREFIX \+ accountId \+ "\\.backup\\."[\\s\\S]*?\+ timestamp \+ "\\."[\\s\\S]*?\+ nonce/);
 });
 
 test("クラウドとローカルのアカウント索引が異なっても、端末専用アイコンを残す", () => {
