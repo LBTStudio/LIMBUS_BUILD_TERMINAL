@@ -3878,9 +3878,6 @@ function saveActiveAccountState(state, accountId) {
     return false;
   }
 
-  /* 同じ内容の離脱フラッシュはrevisionも容量も消費しない。 */
-  if (existing === serialized) return true;
-
   const currentRevision = readAccountRevision(targetId);
   const expectedRevision = BOOT_ACCOUNT_REVISIONS.has(targetId)
     ? BOOT_ACCOUNT_REVISIONS.get(targetId) : currentRevision;
@@ -3889,6 +3886,9 @@ function saveActiveAccountState(state, accountId) {
     window.__LBT_LAST_SAVE_FAILURE__ = "cross-tab-conflict";
     return false;
   }
+
+  /* 同じ内容の離脱フラッシュはrevisionも容量も消費しない。 */
+  if (existing === serialized) return true;
 
   if (!sessionBackedUpAccounts.has(targetId) && !preserveAccountBackup(targetId, existing)) {
     blockSaveForLoadFailure(targetId, "backup-failed");
@@ -3942,7 +3942,10 @@ function acquireStorageLease(key) {
   const existing = readStorageRaw(key);
   if (existing) {
     const lockedAt = Number(String(existing).split("|")[0]) || 0;
-    if (!lockedAt || Date.now() - lockedAt < 30000) return null;
+    if (!lockedAt || Date.now() - lockedAt < 30000) {
+      window.__LBT_LAST_SAVE_FAILURE__ = "write-lock-busy";
+      return null;
+    }
     removeStorageRaw(key);
   }
   const marker = `${Date.now()}|${Math.random().toString(36).slice(2)}`;
@@ -8673,6 +8676,15 @@ function useAppState() {
   const sealsRef = React.useRef([]);
   const skipHistoryRef = React.useRef(false);
   const [saveStatus, setSaveStatus] = React.useState({ phase: "saving", savedAt: null, error: "" });
+  React.useEffect(() => {
+    const probe = window.LBT_accounts?.testStorageWritable?.();
+    if (!probe || probe.ok) return;
+    window.__LBT_STORAGE_WRITE_FAILURE__ = { code: probe.code, name: probe.name || "StorageProbe", key: "diagnostic" };
+    window.__LBT_LAST_SAVE_FAILURE__ = probe.code;
+    const failure = saveFailureDetails(probe.code);
+    setSaveStatus({ phase: "error", savedAt: null, ...failure });
+  }, []);
+
   const resetHistory = React.useCallback(() => {
     historyRef.current = { past: [], future: [] };
     sealsRef.current = [];
