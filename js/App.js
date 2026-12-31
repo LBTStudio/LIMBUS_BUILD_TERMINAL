@@ -2647,7 +2647,7 @@ const App = () => {
     }
     anchor.insertAdjacentElement("afterend", indicator);
     return () => indicator.remove();
-  }, [saveStatus.phase, saveStatus.savedAt, saveStateLabel, state]);
+  }, [saveStatus.phase, saveStatus.savedAt, saveStatus.message, saveStateLabel, state]);
   React.useEffect(() => {
     const onKey = (e) => {
       const isCtrl = e.ctrlKey || e.metaKey;
