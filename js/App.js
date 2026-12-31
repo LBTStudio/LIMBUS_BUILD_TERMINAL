@@ -2138,7 +2138,7 @@ const RailNavigation = ({ sections, current, dispatch, onOpenUtilities, onOpenIm
       }, h("span", { className: "rail-icon" }, h(Icon, { name: "upload", size: 18 })), h("span", { className: "rail-label" }, "データ取り込み")) : null
     )),
     h("div", { className: "rail-foot" },
-      h("div", null, "状態：", h("span", { className: "rail-save-state" + (saveStatus?.phase === "error" ? " is-error" : "") }, saveStatus?.phase === "saved" ? "自動保存済み" : saveStatus?.phase === "error" ? "保存を確認" : "自動保存中")),
+      h("div", null, "状態：", h("span", { className: "rail-save-state" + (saveStatus?.phase === "error" ? " is-error" : ""), title: saveStatus?.message || "" }, saveStatus?.phase === "saved" ? "自動保存済み" : saveStatus?.phase === "error" ? (saveStatus?.error === "storage-quota" ? "容量不足" : saveStatus?.error === "cross-tab-conflict" ? "別タブと競合" : "保存を確認") : "自動保存中")),
       h("small", null, "誤操作は上部の元に戻すで戻せます。"),
       h("button", { type: "button", className: "rail-foot-action", onClick: onOpenUtilities, "aria-haspopup": "dialog" }, "保存・共有を開く"))
   );
@@ -2260,7 +2260,7 @@ const HomeLauncher = ({
         ),
         h("div", { className: "btype-home-context" },
           h("span", null, "対象 ", h("strong", null, charName || "キャラクター名未設定")),
-          h("span", { className: "btype-home-save", "data-save-state": saveStatus?.phase || "saving" },
+          h("span", { className: "btype-home-save", "data-save-state": saveStatus?.phase || "saving", title: saveStatus?.message || "" },
             saveStatus?.phase === "saved" ? "自動保存済み" : saveStatus?.phase === "error" ? "保存状態を確認" : "自動保存中"
           )
         ),
@@ -2605,7 +2605,22 @@ const App = () => {
   };
   const selectedImportGroups = importData ? IMPORT_GROUPS.filter((g) => importSel[g.key] && g.fields.some((f) => f in importData)) : [];
   const selectedImportLabel = selectedImportGroups.length ? selectedImportGroups.map((g) => g.label).join("\u30FB") : "\u9078\u629E\u306A\u3057";
-  const saveStateLabel = saveStatus.phase === "error" ? "\u7AEF\u672B\u5185\u4FDD\u5B58\u4E0D\u53EF" : saveStatus.phase === "saved" ? "\u7AEF\u672B\u5185\u306B\u81EA\u52D5\u4FDD\u5B58\u6E08\u307F" : "\u7AEF\u672B\u5185\u3078\u81EA\u52D5\u4FDD\u5B58\u4E2D";
+  const saveStateLabel = saveStatus.phase === "idle" ? "アカウント未選択"
+    : saveStatus.phase === "error"
+    ? saveStatus.error === "storage-quota" ? "保存容量不足"
+      : saveStatus.error === "cross-tab-conflict" ? "別タブと競合"
+        : saveStatus.error === "storage-unavailable" ? "保存領域利用不可"
+          : "端末内保存不可"
+    : saveStatus.phase === "saved" ? "端末内に自動保存済み" : "端末内へ自動保存中";
+  const lastSaveNoticeRef = React.useRef("");
+  React.useEffect(() => {
+    if (saveStatus.phase === "error" && saveStatus.message && lastSaveNoticeRef.current !== saveStatus.message) {
+      lastSaveNoticeRef.current = saveStatus.message;
+      toast(saveStatus.message, "assertive");
+    } else if (saveStatus.phase === "saved") {
+      lastSaveNoticeRef.current = "";
+    }
+  }, [saveStatus.phase, saveStatus.error, saveStatus.message]);
   React.useEffect(() => {
     const host = document.querySelector(".topbar");
     const anchor = host?.querySelector(".topbar-search");
@@ -2618,21 +2633,21 @@ const App = () => {
     indicator.className = `topbar-save-state is-${saveStatus.phase}`;
     indicator.setAttribute("role", "status");
     indicator.setAttribute("aria-atomic", "true");
-    indicator.title = saveStatus.phase === "saved" && saveStatus.savedAt ? `\u7AEF\u672B\u5185\u4FDD\u5B58: ${new Date(saveStatus.savedAt).toLocaleTimeString()}` : saveStateLabel;
+    indicator.title = saveStatus.phase === "error" ? (saveStatus.message || saveStateLabel) : saveStatus.phase === "saved" && saveStatus.savedAt ? `端末内保存: ${new Date(saveStatus.savedAt).toLocaleTimeString()}` : saveStateLabel;
     const label = document.createElement("span");
     label.textContent = saveStateLabel;
     indicator.replaceChildren(label);
     if (saveStatus.phase === "error") {
       const backup = document.createElement("button");
       backup.type = "button";
-      backup.textContent = "\u4F5C\u696D\u72B6\u614B\u3092\u4FDD\u5B58";
-      backup.title = "\u73FE\u5728\u306E\u4F5C\u696D\u72B6\u614B\u3092\u30D5\u30A1\u30A4\u30EB\u3068\u3057\u3066\u4FDD\u5B58";
+      backup.textContent = "JSONへ退避";
+      backup.title = saveStatus.message || "現在の作業状態をJSONファイルとして保存";
       backup.onclick = () => exportState(state);
       indicator.appendChild(backup);
     }
     anchor.insertAdjacentElement("afterend", indicator);
     return () => indicator.remove();
-  }, [saveStatus.phase, saveStatus.savedAt, saveStateLabel, state]);
+  }, [saveStatus.phase, saveStatus.savedAt, saveStatus.message, saveStateLabel, state]);
   React.useEffect(() => {
     const onKey = (e) => {
       const isCtrl = e.ctrlKey || e.metaKey;

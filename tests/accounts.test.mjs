@@ -40,6 +40,7 @@ function createStorage(initial = {}) {
 function loadAccounts(storage, overrides = {}) {
   const win = { localStorage: storage };
   if (Object.hasOwn(overrides, "crypto")) win.crypto = overrides.crypto;
+  if (Object.hasOwn(overrides, "navigator")) win.navigator = overrides.navigator;
   if (Object.hasOwn(overrides, "DB")) win.DB = overrides.DB;
   const context = {
     window: win, console, setTimeout, clearTimeout, Blob, URL,
@@ -49,7 +50,9 @@ function loadAccounts(storage, overrides = {}) {
   context.globalThis = context;
   vm.createContext(context);
   vm.runInContext(stateSource, context);
-  return context.window.LBT_accounts;
+  const accounts = context.window.LBT_accounts;
+  Object.defineProperty(accounts, "__testWindow", { value: context.window });
+  return accounts;
 }
 
 /* useAppState / appReducer を実行するための最小ランタイム。
@@ -339,6 +342,495 @@ test("アクセス時のゲートは保存領域が使えるときだけ出す",
   const blocked = loadAccounts(denied);
   assert.equal(blocked.storageAvailable(), false, "使えない端末では素通し（入口を塞がない）");
 });
+
+test("localStorage の取得はできても書き込み拒否される端末を識別する", () => {
+  const storage = createStorage();
+  storage.setItem = () => {
+    throw Object.assign(new Error("quota exceeded"), { name: "QuotaExceededError", code: 22 });
+  };
+  const accounts = loadAccounts(storage);
+  assert.equal(accounts.storageAvailable(), true, "APIが見えることと書き込み可能性は別");
+  const result = accounts.testStorageWritable();
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "storage-quota");
+});
+
+test("Web Locks 対応端末ではロック用 localStorage が満杯でも自動保存できる", async () => {
+  const id = "acc-tablet-native-lock";
+  const original = JSON.stringify({ schemaVersion: 5, charName: "保存前" });
+  const index = JSON.stringify({ version: 1, accounts: [
+    { id, name: "ネイティブロック", purpose: "", createdAt: 1, updatedAt: 1 }
+  ] });
+  const storage = createStorage({
+    [INDEX_KEY]: index,
+    [ACCOUNT_PREFIX + id]: original,
+    [ACTIVE_KEY]: id
+  });
+  const normalSetItem = storage.setItem.bind(storage);
+  const backupPrefix = ACCOUNT_PREFIX + id + ".backup.";
+  const backupValues = [
+    JSON.stringify({ schemaVersion: 5, charName: "古い復旧A" }),
+    JSON.stringify({ schemaVersion: 5, charName: "古い復旧B" })
+  ];
+  storage.setItem(backupPrefix + "100.old.0", backupValues[0]);
+  storage.setItem(backupPrefix + "200.old.1", backupValues[1]);
+  storage.setItem = (key, value) => {
+    if ((key === "lbt_accounts_index_write_lock" || key.startsWith("lbt_write_lock_account_"))
+      && storage.keys().filter((item) => item.startsWith(backupPrefix)).length >= 2) {
+      throw Object.assign(new Error("quota exceeded"), { name: "QuotaExceededError", code: 22 });
+    }
+    return normalSetItem(key, value);
+  };
+  const navigator = {
+    locks: {
+      request: (_name, _options, callback) => Promise.resolve().then(callback)
+    }
+  };
+  const accounts = loadAccounts(storage, { navigator });
+  const next = { schemaVersion: 5, charName: "ネイティブロックで保存" };
+
+  assert.equal(await accounts.saveActiveAsync(next, id), true,
+    "Web Locks がある端末では補助ロックキーを書かず本体保存へ進む");
+  assert.equal(JSON.parse(storage.getItem(ACCOUNT_PREFIX + id)).charName, next.charName);
+  assert.equal(storage.getItem("lbt_accounts_index_write_lock"), null);
+  assert.equal(storage.getItem("lbt_write_lock_account_" + id), null);
+  assert.equal(storage.getItem(backupPrefix + "100.old.0"), null,
+    "ロックキーを書けるように最古の重複復旧世代だけ整理する");
+  assert.ok(storage.getItem(backupPrefix + "200.old.1"), "最後の復旧コピーは残す");
+});
+
+test("Web Locks 非対応端末ではロックキーの容量不足時に重複復旧世代を整理して再試行する", async () => {
+  const id = "acc-tablet-fallback-lock";
+  const original = JSON.stringify({ schemaVersion: 5, charName: "保存前" });
+  const backupPrefix = ACCOUNT_PREFIX + id + ".backup.";
+  const index = JSON.stringify({ version: 1, accounts: [
+    { id, name: "代替ロック", purpose: "", createdAt: 1, updatedAt: 1 }
+  ] });
+  const storage = createStorage({
+    [INDEX_KEY]: index,
+    [ACCOUNT_PREFIX + id]: original,
+    [ACTIVE_KEY]: id,
+    [backupPrefix + "100.old.0"]: JSON.stringify({ schemaVersion: 5, charName: "古い復旧A" }),
+    [backupPrefix + "200.old.1"]: JSON.stringify({ schemaVersion: 5, charName: "古い復旧B" })
+  });
+  const normalSetItem = storage.setItem.bind(storage);
+  storage.setItem = (key, value) => {
+    if ((key === "lbt_accounts_index_write_lock" || key.startsWith("lbt_write_lock_account_"))
+      && storage.keys().filter((item) => item.startsWith(backupPrefix)).length >= 2) {
+      throw Object.assign(new Error("quota exceeded"), { name: "QuotaExceededError", code: 22 });
+    }
+    return normalSetItem(key, value);
+  };
+  const accounts = loadAccounts(storage);
+  const next = { schemaVersion: 5, charName: "代替ロックで保存" };
+
+  assert.equal(await accounts.saveActiveAsync(next, id), true,
+    "重複復旧世代を一つ整理してロック確保を再試行する");
+  assert.equal(JSON.parse(storage.getItem(ACCOUNT_PREFIX + id)).charName, next.charName);
+  const remainingBackups = storage.keys().filter((key) => key.startsWith(backupPrefix));
+  assert.ok(remainingBackups.length >= 1, "最後の復旧コピーは残す");
+  assert.ok(remainingBackups.some((key) => storage.getItem(key) === original),
+    "保存直前の現行本体を復旧できる");
+  assert.equal(storage.getItem(backupPrefix + "100.old.0"), null,
+    "最古の重複復旧世代だけを整理する");
+});
+
+test("離脱時の同期フラッシュでも壊れた孤立ロックマーカーを回収する", () => {
+  const id = "acc-sync-malformed-lock";
+  const original = JSON.stringify({ schemaVersion: 5, charName: "保存前" });
+  const index = JSON.stringify({ version: 1, accounts: [
+    { id, name: "同期flush", purpose: "", createdAt: 1, updatedAt: 1 }
+  ] });
+  const lockKey = "lbt_write_lock_account_" + id;
+  const storage = createStorage({
+    [INDEX_KEY]: index,
+    [ACCOUNT_PREFIX + id]: original,
+    [ACTIVE_KEY]: id,
+    [lockKey]: "corrupted-lock-marker"
+  });
+  const accounts = loadAccounts(storage);
+  const next = { schemaVersion: 5, charName: "離脱時の同期フラッシュ成功" };
+
+  assert.equal(accounts.saveActive(next, id), true,
+    "同期フラッシュ側でも壊れた時刻不明マーカーを回収する");
+  assert.equal(JSON.parse(storage.getItem(ACCOUNT_PREFIX + id)).charName, next.charName);
+  assert.equal(storage.getItem(lockKey), null,
+    "壊れた孤立マーカーを回収してから同期フラッシュを終える");
+});
+
+test("唯一の大きな復旧コピーを現行本体で置換してロック取得の容量を確保する", async () => {
+  const id = "acc-tablet-lock-single-backup";
+  const now = 1_700_000_000_000;
+  class ClockDate extends Date { static now() { return now; } }
+  const original = JSON.stringify({ schemaVersion: 5, charName: "現行本体", memo: "small" });
+  const oldBackup = JSON.stringify({
+    schemaVersion: 5, charName: "旧復旧本体", memo: "x".repeat(3000)
+  });
+  const backupPrefix = ACCOUNT_PREFIX + id + ".backup.";
+  const backupKey = backupPrefix + (now - 1000) + ".only.0";
+  const index = JSON.stringify({ version: 1, accounts: [
+    { id, name: "最後の復旧枠", purpose: "", createdAt: 1, updatedAt: 1 }
+  ] });
+  const storage = createStorage({
+    [INDEX_KEY]: index,
+    [ACCOUNT_PREFIX + id]: original,
+    [ACTIVE_KEY]: id,
+    [backupKey]: oldBackup
+  });
+  const normalSetItem = storage.setItem.bind(storage);
+  storage.setItem = (key, value) => {
+    if ((key === "lbt_accounts_index_write_lock" || key.startsWith("lbt_write_lock_account_"))
+      && storage.getItem(backupKey) === oldBackup) {
+      throw Object.assign(new Error("quota exceeded"), { name: "QuotaExceededError", code: 22 });
+    }
+    return normalSetItem(key, value);
+  };
+  const accounts = loadAccounts(storage, { Date: ClockDate });
+  const next = { schemaVersion: 5, charName: "ロック取得後の保存", memo: "small" };
+
+  assert.equal(await accounts.saveActiveAsync(next, id), true,
+    "唯一の大きな復旧枠を現行本体で置き換えるとロックキーを書ける");
+  assert.equal(storage.getItem(backupKey), original,
+    "最後の復旧コピーは旧世代より新しい現行本体を保持する");
+  assert.equal(JSON.parse(storage.getItem(ACCOUNT_PREFIX + id)).charName, next.charName,
+    "ロック取得後に新しいアカウント本体も保存できる");
+});
+
+test("時刻が壊れた孤立ロックマーカーは回収して自動保存を続行する", async () => {
+  const id = "acc-malformed-tablet-lease";
+  const original = JSON.stringify({ schemaVersion: 5, charName: "保存前" });
+  const index = JSON.stringify({ version: 1, accounts: [
+    { id, name: "不正lease", purpose: "", createdAt: 1, updatedAt: 1 }
+  ] });
+  const storage = createStorage({
+    [INDEX_KEY]: index,
+    [ACCOUNT_PREFIX + id]: original,
+    [ACTIVE_KEY]: id,
+    ["lbt_accounts_index_write_lock"]: "broken-marker"
+  });
+  const accounts = loadAccounts(storage);
+  const next = { schemaVersion: 5, charName: "不正lease回収後" };
+
+  assert.equal(await accounts.saveActiveAsync(next, id), true,
+    "時刻不明のマーカーで永続的に保存を止めない");
+  assert.equal(JSON.parse(storage.getItem(ACCOUNT_PREFIX + id)).charName, next.charName);
+});
+
+test("バックグラウンド終了で残ったロックは期限切れ直後に再試行して保存できる", async () => {
+  const id = "acc-expired-tablet-lease";
+  const now = 1_700_000_000_000;
+  let currentTime = now;
+  class ClockDate extends Date { static now() { return currentTime; } }
+  const original = JSON.stringify({ schemaVersion: 5, charName: "保存前" });
+  const index = JSON.stringify({ version: 1, accounts: [
+    { id, name: "期限切れlease", purpose: "", createdAt: 1, updatedAt: 1 }
+  ] });
+  const storage = createStorage({
+    [INDEX_KEY]: index,
+    [ACCOUNT_PREFIX + id]: original,
+    [ACTIVE_KEY]: id,
+    ["lbt_accounts_index_write_lock"]: String(now - 29000) + "|orphaned"
+  });
+  const accounts = loadAccounts(storage, { Date: ClockDate });
+  const next = { schemaVersion: 5, charName: "復帰後の保存" };
+
+  assert.equal(await accounts.saveActiveAsync(next, id), false,
+    "期限内のロックマーカーを奪わない");
+  assert.equal(accounts.__testWindow.__LBT_LOCK_RETRY_AFTER__, now + 1000,
+    "実際のロック失効時刻を記録する");
+  assert.equal(storage.getItem(ACCOUNT_PREFIX + id), original,
+    "ロック回収前に本体を書き換えない");
+
+  currentTime = now + 1001;
+  assert.equal(await accounts.saveActiveAsync(next, id), true,
+    "期限切れ後は残存leaseを回収して保存できる");
+  assert.equal(JSON.parse(storage.getItem(ACCOUNT_PREFIX + id)).charName, next.charName);
+});
+
+test("ロック待ちの後に古い保存要求が無効化された場合は最新本体を上書きしない", async () => {
+  const id = "acc-stale-async-save";
+  const original = JSON.stringify({ schemaVersion: 5, charName: "離脱時に同期保存された最新状態" });
+  const index = JSON.stringify({ version: 1, accounts: [
+    { id, name: "古い要求の破棄", purpose: "", createdAt: 1, updatedAt: 1 }
+  ] });
+  const storage = createStorage({
+    [INDEX_KEY]: index,
+    [ACCOUNT_PREFIX + id]: original,
+    [ACTIVE_KEY]: id
+  });
+  let releaseIndexLock;
+  const navigator = {
+    locks: {
+      request(name, _options, callback) {
+        if (name === "lbt-accounts-index") {
+          return new Promise((resolve, reject) => {
+            releaseIndexLock = () => Promise.resolve().then(callback).then(resolve, reject);
+          });
+        }
+        return Promise.resolve().then(callback);
+      }
+    }
+  };
+  const accounts = loadAccounts(storage, { navigator });
+  const stale = { schemaVersion: 5, charName: "ロック待ち中の古いstate" };
+  let effectIsCurrent = true;
+  const pendingSave = accounts.saveActiveAsync(stale, id, () => effectIsCurrent);
+
+  assert.equal(typeof releaseIndexLock, "function", "非同期ロック待ちを発生させる");
+  effectIsCurrent = false; // React effect cleanup / state generation changed
+  await releaseIndexLock();
+
+  assert.equal(await pendingSave, true,
+    "古い要求は成功扱いのno-opとして終了する");
+  assert.equal(storage.getItem(ACCOUNT_PREFIX + id), original,
+    "同期フラッシュで保存された最新本体を古いstateで巻き戻さない");
+  assert.equal(storage.getItem("lbt_revision_account_" + id), null,
+    "破棄した要求はrevisionを進めない");
+});
+
+test("ロック用キーの容量不足を解消できない場合は本体と唯一の復旧コピーを保持する", async () => {
+  const id = "acc-tablet-lock-quota-hard-limit";
+  const original = JSON.stringify({
+    schemaVersion: 5, charName: "唯一の保存本体", memo: "x".repeat(1800)
+  });
+  const backup = JSON.stringify({ schemaVersion: 5, charName: "唯一の復旧コピー" });
+  const backupKey = ACCOUNT_PREFIX + id + ".backup.100.only.0";
+  const index = JSON.stringify({ version: 1, accounts: [
+    { id, name: "容量限界", purpose: "", createdAt: 1, updatedAt: 1 }
+  ] });
+  const storage = createStorage({
+    [INDEX_KEY]: index,
+    [ACCOUNT_PREFIX + id]: original,
+    [ACTIVE_KEY]: id,
+    [backupKey]: backup
+  });
+  const normalSetItem = storage.setItem.bind(storage);
+  storage.setItem = (key, value) => {
+    if (key === "lbt_accounts_index_write_lock" || key.startsWith("lbt_write_lock_account_")) {
+      throw Object.assign(new Error("quota exceeded"), { name: "QuotaExceededError", code: 22 });
+    }
+    return normalSetItem(key, value);
+  };
+  const accounts = loadAccounts(storage);
+  const next = { schemaVersion: 5, charName: "上書きしてはいけない" };
+
+  assert.equal(await accounts.saveActiveAsync(next, id), false,
+    "安全にロックを確保できないときは保存成功に見せない");
+  assert.equal(storage.getItem(ACCOUNT_PREFIX + id), original, "唯一の本体を変更しない");
+  assert.equal(storage.getItem(backupKey), backup, "唯一の復旧コピーを削除しない");
+  assert.equal(accounts.__testWindow.__LBT_STORAGE_WRITE_FAILURE__?.code, "storage-quota",
+    "ロック段階の容量不足も正しい理由として保持する");
+});
+
+test("navigator.locks の取得・呼び出しが例外になる端末でも代替ロックで保存を継続する", async () => {
+  const cases = [
+    ["locks getter", Object.defineProperty({}, "locks", {
+      get() { throw new Error("Locks API unavailable"); }
+    })],
+    ["request sync throw", { locks: { request() { throw new Error("Locks request unavailable"); } } }],
+    ["request reject before callback", { locks: {
+      request() { return Promise.reject(Object.assign(new Error("Locks request aborted"), { name: "AbortError" })); }
+    } }]
+  ];
+  for (const [label, navigator] of cases) {
+    const id = "acc-lock-api-fallback-" + label.replace(/\W+/g, "-");
+    const original = JSON.stringify({ schemaVersion: 5, charName: "保存前" });
+    const index = JSON.stringify({ version: 1, accounts: [
+      { id, name: label, purpose: "", createdAt: 1, updatedAt: 1 }
+    ] });
+    const storage = createStorage({
+      [INDEX_KEY]: index,
+      [ACCOUNT_PREFIX + id]: original,
+      [ACTIVE_KEY]: id
+    });
+    const accounts = loadAccounts(storage, { navigator });
+    const next = { schemaVersion: 5, charName: "fallback saved" };
+
+    assert.equal(await accounts.saveActiveAsync(next, id), true, label + "時もleaseへフォールバックする");
+    assert.equal(JSON.parse(storage.getItem(ACCOUNT_PREFIX + id)).charName, next.charName);
+    assert.equal(storage.getItem("lbt_accounts_index_write_lock"), null);
+    assert.equal(storage.getItem("lbt_write_lock_account_" + id), null);
+  }
+});
+
+test("復旧コピーが上限の状態で容量不足になっても、古い重複世代を整理して保存する", () => {
+  const id = "acc-tablet-quota";
+  const index = JSON.stringify({ version: 1, accounts: [{ id, name: "タブレット用", purpose: "", createdAt: 1, updatedAt: 1 }] });
+  const original = JSON.stringify({ schemaVersion: 5, charName: "更新前の本体" });
+  const initial = {
+    [INDEX_KEY]: index,
+    [ACCOUNT_PREFIX + id]: original,
+    [ACTIVE_KEY]: id
+  };
+  for (let i = 0; i < 10; i += 1) {
+    initial[ACCOUNT_PREFIX + id + ".backup." + (100 + i) + ".old." + i] =
+      JSON.stringify({ schemaVersion: 5, charName: "過去の復旧世代" + i });
+  }
+  const storage = createStorage(initial);
+  const setItem = storage.setItem.bind(storage);
+  storage.setItem = (key, value) => {
+    const prefix = ACCOUNT_PREFIX + id + ".backup.";
+    if (String(key).startsWith(prefix) && storage.getItem(key) == null
+      && storage.keys().filter((item) => item.startsWith(prefix)).length >= 10) {
+      throw Object.assign(new Error("quota exceeded"), { name: "QuotaExceededError", code: 22 });
+    }
+    return setItem(key, value);
+  };
+
+  const accounts = loadAccounts(storage);
+  const next = { schemaVersion: 5, charName: "タブレットで更新した本体" };
+  assert.equal(accounts.saveActive(next, id), true, "旧世代整理後に新しい保存へ進める");
+  assert.equal(JSON.parse(storage.getItem(ACCOUNT_PREFIX + id)).charName, "タブレットで更新した本体");
+  const backups = storage.keys().filter((key) => key.startsWith(ACCOUNT_PREFIX + id + ".backup."));
+  assert.equal(backups.length, 10, "復旧コピーの上限を超えない");
+  assert.ok(backups.some((key) => storage.getItem(key) === original), "上書き前の本体は復旧コピーとして残す");
+});
+
+
+test("ローカル復旧世代は変更がある場合だけ1時間ごとに増やす", () => {
+  const id = "acc-hourly-local-backup";
+  const index = JSON.stringify({ version: 1, accounts: [{ id, name: "時間別復旧", purpose: "", createdAt: 1, updatedAt: 1 }] });
+  const original = JSON.stringify({ schemaVersion: 5, charName: "起動時" });
+  const storage = createStorage({
+    [INDEX_KEY]: index,
+    [ACCOUNT_PREFIX + id]: original,
+    [ACTIVE_KEY]: id
+  });
+  let now = 1_700_000_000_000;
+  class ClockDate extends Date {
+    static now() { return now; }
+  }
+  const accounts = loadAccounts(storage, { Date: ClockDate });
+  const stateAtStart = { schemaVersion: 5, charName: "開始後" };
+  assert.equal(accounts.saveActive(stateAtStart, id), true);
+  let backups = () => storage.keys().filter((key) => key.startsWith(ACCOUNT_PREFIX + id + ".backup."));
+  assert.equal(backups().length, 1, "最初の変更前状態を退避する");
+
+  now += 30 * 60 * 1000;
+  /* ページを再読み込みした後でも前回のローカル復旧時刻を参照する。 */
+  const reloadedAccounts = loadAccounts(storage, { Date: ClockDate });
+  const stateAtHalfHour = { schemaVersion: 5, charName: "30分後" };
+  assert.equal(reloadedAccounts.saveActive(stateAtHalfHour, id), true);
+  assert.equal(backups().length, 1, "1時間未満・再読み込み後でも復旧世代を増やさない");
+
+  now += 30 * 60 * 1000 + 1;
+  const stateAfterHour = { schemaVersion: 5, charName: "1時間後" };
+  assert.equal(reloadedAccounts.saveActive(stateAfterHour, id), true);
+  assert.equal(backups().length, 2, "1時間経過後の変更で直前状態を追加する");
+  assert.ok(backups().some((key) => storage.getItem(key) === JSON.stringify(stateAtHalfHour)),
+    "1時間後の保存直前データを復旧できる");
+
+  assert.equal(reloadedAccounts.saveActive(stateAfterHour, id), true);
+  assert.equal(backups().length, 2, "差分のない保存では復旧世代を増やさない");
+  assert.equal(accounts.saveActive({ schemaVersion: 5, charName: "旧タブの上書き" }, id), false,
+    "古いタブのrevisionは競合として拒否する");
+});
+
+test("人格データ本体が増大して容量超過した場合も、重複復旧世代を整理してから本体を書き込む", () => {
+  const id = "acc-tablet-body-growth";
+  const index = JSON.stringify({ version: 1, accounts: [{ id, name: "タブレット用", purpose: "", createdAt: 1, updatedAt: 1 }] });
+  const original = JSON.stringify({ schemaVersion: 5, charName: "更新前の本体" });
+  const initial = {
+    [INDEX_KEY]: index,
+    [ACCOUNT_PREFIX + id]: original,
+    [ACTIVE_KEY]: id,
+    [ACCOUNT_PREFIX + id + ".backup.100.old.0"]: JSON.stringify({ schemaVersion: 5, charName: "さらに古い退避" }),
+    [ACCOUNT_PREFIX + id + ".backup.200.old.1"]: JSON.stringify({ schemaVersion: 5, charName: "古い退避" })
+  };
+  const storage = createStorage(initial);
+  const setItem = storage.setItem.bind(storage);
+  storage.setItem = (key, value) => {
+    const backupPrefix = ACCOUNT_PREFIX + id + ".backup.";
+    const backupCount = storage.keys().filter((item) => item.startsWith(backupPrefix)).length;
+    if (key === ACCOUNT_PREFIX + id && String(value).length > original.length && backupCount >= 3) {
+      throw Object.assign(new Error("quota exceeded"), { name: "QuotaExceededError", code: 22 });
+    }
+    return setItem(key, value);
+  };
+
+  const accounts = loadAccounts(storage);
+  const next = { schemaVersion: 5, charName: "容量増大後の人格・所持金データ", ledger: "x".repeat(4000) };
+  assert.equal(accounts.saveActive(next, id), true, "古い重複バックアップを整理した後に本体保存を再試行する");
+  assert.equal(JSON.parse(storage.getItem(ACCOUNT_PREFIX + id)).charName, next.charName);
+  const backups = storage.keys().filter((key) => key.startsWith(ACCOUNT_PREFIX + id + ".backup."));
+  assert.ok(backups.length >= 1, "対象アカウントの最後の復旧コピーを保持する");
+  assert.ok(backups.some((key) => storage.getItem(key) === original), "保存直前の現行本体を復旧できる");
+});
+
+test("1時間の復旧間隔内に本体だけ増大しても、唯一のバックアップを現行データへ更新して保存する", async () => {
+  const id = "acc-tablet-body-growth-single-backup";
+  const now = 1_700_000_000_000;
+  const original = JSON.stringify({ schemaVersion: 5, charName: "現行", memo: "小さい本体" });
+  const oldBackup = JSON.stringify({
+    schemaVersion: 5, charName: "古い復旧", memo: "x".repeat(2200)
+  });
+  const backupKey = ACCOUNT_PREFIX + id + ".backup." + now + ".only.0";
+  const index = JSON.stringify({ version: 1, accounts: [
+    { id, name: "復旧枠を再利用", purpose: "", createdAt: 1, updatedAt: 1 }
+  ] });
+  const storage = createStorage({
+    [INDEX_KEY]: index,
+    [ACCOUNT_PREFIX + id]: original,
+    [ACTIVE_KEY]: id,
+    [backupKey]: oldBackup
+  });
+  const normalSetItem = storage.setItem.bind(storage);
+  const usage = () => storage.keys().reduce((total, key) =>
+    total + key.length + String(storage.getItem(key) || "").length, 0);
+  const quota = usage() + 300;
+  storage.setItem = (key, value) => {
+    const old = storage.getItem(key);
+    const projected = usage() - (old == null ? 0 : key.length + String(old).length)
+      + key.length + String(value).length;
+    if (projected > quota) {
+      throw Object.assign(new Error("quota exceeded"), { name: "QuotaExceededError", code: 22 });
+    }
+    return normalSetItem(key, value);
+  };
+  class ClockDate extends Date { static now() { return now; } }
+  const accounts = loadAccounts(storage, { Date: ClockDate });
+  const next = {
+    schemaVersion: 5,
+    charName: "更新後",
+    memo: "y".repeat(1200)
+  };
+
+  assert.equal(await accounts.saveActiveAsync(next, id), true,
+    "1時間未満でも、唯一の復旧枠を現行本体に更新して容量を確保する");
+  assert.equal(storage.getItem(backupKey), original,
+    "退避枠は保存直前の本体を保持する");
+  assert.equal(JSON.parse(storage.getItem(ACCOUNT_PREFIX + id)).charName, "更新後",
+    "容量解消後に拡大した本体を保存する");
+});
+
+test("revision書き込みが一時的な容量不足で失敗しても、空き容量回復後に同じ画面から再保存できる", () => {
+  const id = "acc-tablet-retry-revision";
+  const index = JSON.stringify({ version: 1, accounts: [{ id, name: "タブレット用", purpose: "", createdAt: 1, updatedAt: 1 }] });
+  const original = JSON.stringify({ schemaVersion: 5, charName: "更新前" });
+  const storage = createStorage({
+    [INDEX_KEY]: index,
+    [ACCOUNT_PREFIX + id]: original,
+    [ACTIVE_KEY]: id
+  });
+  const setItem = storage.setItem.bind(storage);
+  let quotaBlocked = true;
+  storage.setItem = (key, value) => {
+    if (quotaBlocked && key === "lbt_revision_account_" + id && String(value) === "1") {
+      throw Object.assign(new Error("quota exceeded"), { name: "QuotaExceededError", code: 22 });
+    }
+    return setItem(key, value);
+  };
+
+  const accounts = loadAccounts(storage);
+  const next = { schemaVersion: 5, charName: "再試行後" };
+  assert.equal(accounts.saveActive(next, id), false, "容量不足中は保存成功と扱わない");
+  assert.equal(storage.getItem(ACCOUNT_PREFIX + id), original, "保存本体を変更しない");
+  quotaBlocked = false;
+  assert.equal(accounts.saveActive(next, id), true, "一時的な失敗で永久ブロックしない");
+  assert.equal(JSON.parse(storage.getItem(ACCOUNT_PREFIX + id)).charName, "再試行後");
+});
+
+
 
 
 test("別タブの旧セーブ移行が割り込んでも、両方の作成済み保存本体を索引に残す", () => {

@@ -13,8 +13,30 @@ test("端末内自動保存は成功と失敗を区別し、保存不能時に�
   assert.match(state, /phase: "saved", savedAt: Date\.now\(\), error: ""/);
   assert.match(state, /phase: "error", savedAt: null, error:/);
   assert.match(state, /saveStatus/);
-  assert.match(app, /const saveStateLabel = saveStatus\.phase/);
-  assert.match(app, /backup\.textContent = "\\u4F5C\\u696D\\u72B6\\u614B\\u3092\\u4FDD\\u5B58"/);
+  assert.match(state, /const saveGenerationRef = React\.useRef\(0\)/);
+  assert.match(state, /const LOCAL_ACCOUNT_BACKUP_INTERVAL_MS = 60 \* 60 \* 1000/);
+  assert.match(state, /window\.LBT_accounts\?\.testStorageWritable\?\.\(\)/);
+  const probeIndex = state.indexOf("const probe = window.LBT_accounts?.testStorageWritable?.()");
+  const probeEffectStart = state.lastIndexOf("React.useEffect", probeIndex);
+  assert.ok(probeIndex >= 0 && probeEffectStart >= 0, "storage probe effect exists");
+  assert.doesNotMatch(state.slice(probeEffectStart, probeIndex),
+    /if\s*\(!window\.__LBT_BOOT_ACCOUNT_ID\)\s*return/,
+    "アカウント選択前にも保存領域の読み書き可否を診断する");
+  assert.ok(state.indexOf("const persist = (options = {}) => {") < state.indexOf("const probe = window.LBT_accounts?.testStorageWritable?.()"), "storage probe runs after the save effect is installed");
+  assert.match(state, /isCurrentEffect\(\)/);
+  assert.match(state, /saveActiveAsync\?\.\([\s\S]*?\(\) => isCurrentEffect\(\)/,
+    "ロック待ちの古い保存要求を実書き込み直前に無効化する");
+  assert.match(state, /failure\.code === "write-lock-busy"/);
+  assert.match(state, /window\.addEventListener\("pageshow", retryAfterRestore\)/,
+    "BFCache復帰時にも離脱保存失敗を再試行する");
+  assert.match(state, /window\.removeEventListener\("pageshow", retryAfterRestore\)/,
+    "BFCache復帰リスナーをeffect cleanupで解除する");
+  assert.match(state, /staleLeaseRetryAt > Date\.now\(\)/,
+    "異常終了したタブのlease失効時刻に合わせて保存を再試行する");
+  assert.match(state, /error\?\.name === "AbortError" \? "write-lock-busy" : "account-lock-failed"/);
+  assert.match(state, /window\.__LBT_EXIT_SAVE_FAILURE__ = failure/);
+  assert.match(app, /const saveStateLabel = saveStatus\.phase === "idle" \? "アカウント未選択"/);
+  assert.match(app, /backup\.textContent = "JSONへ退避"/);
   assert.match(app, /anchor\.dataset\.autosave = saveStateLabel/);
   assert.match(app, /anchor\.dataset\.autosaveState = saveStatus\.phase/);
   assert.ok(app.includes("anchor.setAttribute") && app.includes("${QUICK_SEARCH_SHORTCUT}") && app.includes("saveStateLabel"), "検索ボタンの読み上げ名にOS別キーと保存状態を含める");
