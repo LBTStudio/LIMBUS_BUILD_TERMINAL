@@ -242,43 +242,43 @@ async function verifyAutosaveRoundTrip(page, viewportName, isTouch) {
     throw new Error(`${viewportName}: account autosave write failed: ${JSON.stringify(written)}`);
   }
 
-  await page.reload({ waitUntil: "load", timeout: 90000 });
-  await page.waitForSelector(".acct-gate, .rail-item", { timeout: 90000 });
-  const restored = await page.evaluate(({ activeId, marker, resultId, entryId }) => {
-    const accounts = window.LBT_accounts;
-    const actualActiveId = accounts?.getActiveId?.() || accounts?.list?.()?.activeId || null;
-    const raw = localStorage.getItem("lbt_account_" + activeId);
-    const rawState = raw ? JSON.parse(raw) : null;
-    const state = accounts?.loadActive?.();
-    const result = state?.results?.find(item => item?.id === resultId);
-    const entry = state?.entries?.find(item => item?.id === entryId);
-    const rawResult = rawState?.results?.find(item => item?.id === resultId);
-    const rawEntry = rawState?.entries?.find(item => item?.id === entryId);
-    return {
-      activeId: actualActiveId,
-      rawBodyPresent: !!raw,
-      rawHasResult: !!rawResult,
-      rawHasEntry: !!rawEntry,
-      rawCharName: rawState?.charName || null,
-      result: result ? { note: result.note, lp: result.income?.lp, shards: result.income?.shards } : null,
-      entry: entry ? { note: entry.note, lp: entry.cost?.lp, shards: entry.cost?.shards } : null,
-      ok: actualActiveId === activeId &&
-        rawResult?.note === marker && rawResult?.income?.lp === 137 && rawResult?.income?.shards === 29 &&
-        rawEntry?.note === marker && rawEntry?.cost?.lp === 17 && rawEntry?.cost?.shards === 5
-    };
-  }, written);
+  /* 元のページはReactが保持する旧stateでpagehide同期保存するため、同一Contextの
+     新しいDocumentを開いてlocalStorageの永続化を検証する。これによりテスト側の
+     直接保存を古いReact stateで上書きする偽陽性・偽陰性を避ける。 */
+  const verificationPage = await page.context().newPage();
+  let restored;
+  try {
+    await verificationPage.goto(page.url(), { waitUntil: "load", timeout: 90000 });
+    await verificationPage.waitForSelector(".acct-gate, .rail-item", { timeout: 90000 });
+    restored = await verificationPage.evaluate(({ activeId, marker, resultId, entryId }) => {
+      const accounts = window.LBT_accounts;
+      const actualActiveId = accounts?.getActiveId?.() || accounts?.list?.()?.activeId || null;
+      const raw = localStorage.getItem("lbt_account_" + activeId);
+      const rawState = raw ? JSON.parse(raw) : null;
+      const state = accounts?.loadActive?.();
+      const result = state?.results?.find(item => item?.id === resultId);
+      const entry = state?.entries?.find(item => item?.id === entryId);
+      const rawResult = rawState?.results?.find(item => item?.id === resultId);
+      const rawEntry = rawState?.entries?.find(item => item?.id === entryId);
+      return {
+        activeId: actualActiveId,
+        rawBodyPresent: !!raw,
+        rawHasResult: !!rawResult,
+        rawHasEntry: !!rawEntry,
+        rawCharName: rawState?.charName || null,
+        result: result ? { note: result.note, lp: result.income?.lp, shards: result.income?.shards } : null,
+        entry: entry ? { note: entry.note, lp: entry.cost?.lp, shards: entry.cost?.shards } : null,
+        ok: actualActiveId === activeId &&
+          rawResult?.note === marker && rawResult?.income?.lp === 137 && rawResult?.income?.shards === 29 &&
+          rawEntry?.note === marker && rawEntry?.cost?.lp === 17 && rawEntry?.cost?.shards === 5
+      };
+    }, written);
+  } finally {
+    await verificationPage.close();
+  }
   if (!restored.ok) {
-    throw new Error(`${viewportName}: saved ledger data did not survive reload: ${JSON.stringify({ written, restored })}`);
+    throw new Error(`${viewportName}: saved ledger data did not survive a fresh document load: ${JSON.stringify({ written, restored })}`);
   }
-
-  const gate = page.locator(".acct-gate").first();
-  if (await gate.isVisible().catch(() => false)) {
-    const first = gate.locator(".acct-card-hit").first();
-    await first.waitFor({ state: "visible", timeout: 12000 });
-    if (isTouch) await first.tap();
-    else await first.click();
-  }
-  await page.locator(".acct-gate").waitFor({ state: "hidden", timeout: 30000 });
   return { activeId: written.activeId, marker: written.marker, restored };
 }
 
@@ -488,8 +488,8 @@ async function capture(browser, name, width, height) {
   try {
     const page = await context.newPage();
     const { seeded, metrics, errors } = await prepare(page);
-    const autosave = await verifyAutosaveRoundTrip(page, name, isTouch);
     const lifecycle = await verifyAccountHitTargetsAfterFormReturn(page, name);
+    const autosave = await verifyAutosaveRoundTrip(page, name, isTouch);
     await page.screenshot({
       path: path.join(OUT, `account-manager-${name}.png`),
       fullPage: false,
