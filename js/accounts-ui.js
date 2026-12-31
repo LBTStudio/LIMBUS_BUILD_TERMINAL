@@ -522,8 +522,12 @@ const AccountSwitcher = ({ open, onClose, initialEditId, existingResults = [] })
     const switched = window.LBT_accounts?.switchAsync
       ? await window.LBT_accounts.switchAsync(created.id)
       : window.LBT_accounts?.switch?.(created.id);
-    if (switched) location.reload();
-    else toast("アカウントは作成されましたが、切替に失敗しました。一覧から選択してください。", "assertive");
+    if (switched) {
+      announceAccountsChanged();
+      window.dispatchEvent(new CustomEvent(ACCOUNTS_ENTERED_EVENT, { detail: { id: created.id } }));
+    } else {
+      toast("アカウントは作成されましたが、切替に失敗しました。一覧から選択してください。", "assertive");
+    }
   };
   const doSelect = async (id) => {
     if (selectionTimer.current !== null) return;
@@ -534,11 +538,12 @@ const AccountSwitcher = ({ open, onClose, initialEditId, existingResults = [] })
       toast("アカウントを切替できませんでした", "assertive");
       return;
     }
-    // Give the pressed state one visible beat before navigation replaces the view.
+    // Keep the current workspace mounted; App reloads only the selected account's data.
     setSelectingId(id);
+    announceAccountsChanged();
     selectionTimer.current = window.setTimeout(() => {
       selectionTimer.current = null;
-      location.reload();
+      window.dispatchEvent(new CustomEvent(ACCOUNTS_ENTERED_EVENT, { detail: { id } }));
     }, prefersReducedMotion() ? 0 : 180);
   };
   const doRemove = async (entry) => {
