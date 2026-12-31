@@ -2096,7 +2096,7 @@ const [ownedOnly, setOwnedOnly] = React.useState(false);
      「この E.G.O を買う価値があるか」を効果だけ見て判断したい時に使う。 */
   const previewEquip = () => {
     if (!selected) return;
-    dispatch({ type: "SET_EGO_SLOT", rank: selected.rank, value: selected, preview: true, variant: variantOfEgo(selected) });
+    dispatch({ type: "SET_EGO_SLOT", rank: selected.rank, value: selected, variant: variantOfEgo(selected), preview: true });
     toast(`${selected.rank}: 『${selected.name}』を試着しました（所持には入りません）`, "assertive");
   };
   const unequip = () => {
