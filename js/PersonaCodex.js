@@ -1503,7 +1503,8 @@ const addRoster = (p) => {
         }
         pendingDetailFocusRef.current = true;
         const selectedMeta = pool.find((entry) => entry.mode === m && String(entry.p?.no) === String(persona.no));
-        setSelectedPersonaVariant(selectedMeta?.roster?.build ? "saved" : "source");
+        /* 保存版が無い場合は原典データそのものが通常の装備版。source専用状態にはしない。 */
+        setSelectedPersonaVariant("saved");
         setSelectedPersonaMode(m);
         setSelectedPersona(persona);
       },
