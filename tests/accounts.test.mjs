@@ -419,8 +419,10 @@ test("ローカル復旧世代は変更がある場合だけ1時間ごとに増�
   assert.ok(backups().some((key) => storage.getItem(key) === JSON.stringify(stateAtHalfHour)),
     "1時間後の保存直前データを復旧できる");
 
-  assert.equal(accounts.saveActive(stateAfterHour, id), true);
+  assert.equal(reloadedAccounts.saveActive(stateAfterHour, id), true);
   assert.equal(backups().length, 2, "差分のない保存では復旧世代を増やさない");
+  assert.equal(accounts.saveActive({ schemaVersion: 5, charName: "旧タブの上書き" }, id), false,
+    "古いタブのrevisionは競合として拒否する");
 });
 
 test("人格データ本体が増大して容量超過した場合も、重複復旧世代を整理してから本体を書き込む", () => {
