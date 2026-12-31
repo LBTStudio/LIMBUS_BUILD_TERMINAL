@@ -3340,6 +3340,39 @@ function lbtStorage() {
     return null;
   }
 }
+function classifyStorageFailure(error) {
+  const name = String(error?.name || "");
+  const message = String(error?.message || "");
+  const code = Number(error?.code);
+  if (name === "QuotaExceededError" || name === "NS_ERROR_DOM_QUOTA_REACHED"
+    || code === 22 || code === 1014
+    || /quota|storage.{0,20}full|not enough space|exceed.{0,20}storage/i.test(name + " " + message)) {
+    return "storage-quota";
+  }
+  if (name === "SecurityError" || /denied|security|storage.{0,20}disabled|access.{0,20}denied/i.test(name + " " + message)) {
+    return "storage-unavailable";
+  }
+  return "storage-write-failed";
+}
+/* localStorage オブジェクトの取得可否と、実際に書き込めるかは別判定。
+   タブレットのプライベート領域・サイト容量上限も一時キーで検査する。 */
+function testStorageWritable() {
+  const storage = lbtStorage();
+  if (!storage) return { ok: false, code: "storage-unavailable", name: "StorageUnavailable" };
+  const token = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
+  const key = "lbt_storage_probe_" + token;
+  try {
+    storage.setItem(key, token);
+    if (storage.getItem(key) !== token) {
+      return { ok: false, code: "storage-readback-failed", name: "ReadbackMismatch" };
+    }
+    return { ok: true, code: "available" };
+  } catch (error) {
+    return { ok: false, code: classifyStorageFailure(error), name: String(error?.name || "Error") };
+  } finally {
+    try { storage.removeItem(key); } catch (_) {}
+  }
+}
 function readStorageRaw(key) {
   const storage = lbtStorage();
   if (!storage) return null;
@@ -3403,23 +3436,41 @@ function announceBackupSourceChanged(key, operation) {
 }
 function writeStorageRaw(key, value) {
   const storage = lbtStorage();
-  if (!storage) return false;
+  if (!storage) {
+    window.__LBT_STORAGE_WRITE_FAILURE__ = { code: "storage-unavailable", name: "StorageUnavailable", key: String(key || "").slice(0, 120) };
+    return false;
+  }
   try {
     storage.setItem(key, value);
     announceBackupSourceChanged(key, "write");
     return true;
-  } catch (_) {
+  } catch (error) {
+    window.__LBT_STORAGE_WRITE_FAILURE__ = {
+      code: classifyStorageFailure(error),
+      name: String(error?.name || "Error"),
+      message: String(error?.message || ""),
+      key: String(key || "").slice(0, 120)
+    };
     return false;
   }
 }
 function removeStorageRaw(key) {
   const storage = lbtStorage();
-  if (!storage) return false;
+  if (!storage) {
+    window.__LBT_STORAGE_WRITE_FAILURE__ = { code: "storage-unavailable", name: "StorageUnavailable", key: String(key || "").slice(0, 120) };
+    return false;
+  }
   try {
     storage.removeItem(key);
     announceBackupSourceChanged(key, "remove");
     return true;
-  } catch (_) {
+  } catch (error) {
+    window.__LBT_STORAGE_WRITE_FAILURE__ = {
+      code: classifyStorageFailure(error),
+      name: String(error?.name || "Error"),
+      message: String(error?.message || ""),
+      key: String(key || "").slice(0, 120)
+    };
     return false;
   }
 }
@@ -3747,32 +3798,53 @@ function rebaseActiveAccountAfterRestore(accountId = null) {
    アカウントへ旧キャラの状態が混入する競合が構造的に起きない。
    また索引に存在しないIDへは書きません（削除済みアカウントの蘇生防止）。 */
 function saveActiveAccountState(state, accountId) {
+  window.__LBT_STORAGE_WRITE_FAILURE__ = null;
+  window.__LBT_LAST_SAVE_FAILURE__ = null;
   let targetId = accountId || migrateLegacyAccounts().activeId;
-  if (!targetId) return false;
+  if (!targetId) {
+    window.__LBT_LAST_SAVE_FAILURE__ = "no-active-account";
+    return false;
+  }
 
   const lockKey = ACCOUNT_WRITE_LOCK_PREFIX + targetId;
   const lockToken = ACTIVE_ACCOUNT_LOCKS.get(targetId) || null;
   const lockMarker = readStorageRaw(lockKey);
   if (lockMarker && lockMarker !== lockToken) {
     const lockedAt = Number(String(lockMarker).split("|")[0]) || 0;
-    if (!lockedAt || Date.now() - lockedAt < 30000) return false;
-    removeStorageRaw(lockKey); // reclaim an abandoned lease after a crashed/frozen tab
+    if (!lockedAt || Date.now() - lockedAt < 30000) {
+      window.__LBT_LAST_SAVE_FAILURE__ = "write-lock-busy";
+      return false;
+    }
+    removeStorageRaw(lockKey);
   }
 
   const index = readAccountsIndex();
-  if (!index.accounts.some((entry) => entry.id === targetId)) return false;
-  if (saveBlockedFor(targetId)) return false;
+  if (!index.accounts.some((entry) => entry.id === targetId)) {
+    window.__LBT_LAST_SAVE_FAILURE__ = "account-missing";
+    return false;
+  }
+  if (saveBlockedFor(targetId)) {
+    const blocked = window.__LBT_SAVE_BLOCKED__;
+    /* 退避コピー作成だけが失敗した場合は、容量整理後に再試行できる。 */
+    if (blocked?.accountId === targetId && blocked.reason === "backup-failed") clearSaveBlock();
+    else {
+      window.__LBT_LAST_SAVE_FAILURE__ = blocked?.reason || "load-failed";
+      return false;
+    }
+  }
   if (BOOT_ACCOUNT_EPOCHS.has(targetId)
     && readAccountEpoch(targetId) !== BOOT_ACCOUNT_EPOCHS.get(targetId)) {
     blockSaveForLoadFailure(targetId, "account-epoch-conflict");
+    window.__LBT_LAST_SAVE_FAILURE__ = "account-epoch-conflict";
     return false;
   }
 
   let serialized;
   try {
     serialized = JSON.stringify(state);
-    if (typeof serialized !== "string") return false;
+    if (typeof serialized !== "string") throw new Error("serialization-failed");
   } catch (_) {
+    window.__LBT_LAST_SAVE_FAILURE__ = "serialization-error";
     return false;
   }
 
@@ -3780,6 +3852,7 @@ function saveActiveAccountState(state, accountId) {
   const existing = readStorageRaw(key);
   if (existing == null) {
     blockSaveForLoadFailure(targetId, "missing-body");
+    window.__LBT_LAST_SAVE_FAILURE__ = "missing-body";
     return false;
   }
   try {
@@ -3787,42 +3860,49 @@ function saveActiveAccountState(state, accountId) {
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       if (!preserveUnreadable(key, existing)) {
         blockSaveForLoadFailure(targetId, "backup-failed");
+        window.__LBT_LAST_SAVE_FAILURE__ = "backup-failed";
         return false;
       }
       blockSaveForLoadFailure(targetId, "invalid-body");
+      window.__LBT_LAST_SAVE_FAILURE__ = "invalid-body";
       return false;
     }
   } catch (_) {
     if (!preserveUnreadable(key, existing)) {
       blockSaveForLoadFailure(targetId, "backup-failed");
+      window.__LBT_LAST_SAVE_FAILURE__ = "backup-failed";
       return false;
     }
     blockSaveForLoadFailure(targetId, "corrupt-body");
+    window.__LBT_LAST_SAVE_FAILURE__ = "corrupt-body";
     return false;
   }
+
+  /* 同じ内容の離脱フラッシュはrevisionも容量も消費しない。 */
+  if (existing === serialized) return true;
 
   const currentRevision = readAccountRevision(targetId);
   const expectedRevision = BOOT_ACCOUNT_REVISIONS.has(targetId)
     ? BOOT_ACCOUNT_REVISIONS.get(targetId) : currentRevision;
   if (expectedRevision !== currentRevision) {
     blockSaveForLoadFailure(targetId, "cross-tab-conflict");
+    window.__LBT_LAST_SAVE_FAILURE__ = "cross-tab-conflict";
     return false;
   }
 
-  if (!sessionBackedUpAccounts.has(targetId) && existing !== serialized) {
-    if (!preserveAccountBackup(targetId, existing)) {
-      blockSaveForLoadFailure(targetId, "backup-failed");
-      return false;
-    }
-    sessionBackedUpAccounts.add(targetId);
+  if (!sessionBackedUpAccounts.has(targetId) && !preserveAccountBackup(targetId, existing)) {
+    blockSaveForLoadFailure(targetId, "backup-failed");
+    window.__LBT_LAST_SAVE_FAILURE__ = "backup-failed";
+    return false;
   }
+  if (!sessionBackedUpAccounts.has(targetId)) sessionBackedUpAccounts.add(targetId);
 
-  /* Fence old tabs before replacing the primary state. */
   const nextRevision = currentRevision + 1;
   const revisionKey = ACCOUNT_REVISION_PREFIX + targetId;
   if (!writeStorageRaw(revisionKey, String(nextRevision))
     || readAccountRevision(targetId) !== nextRevision) {
     blockSaveForLoadFailure(targetId, "revision-write-failed");
+    window.__LBT_LAST_SAVE_FAILURE__ = "revision-write-failed";
     return false;
   }
   const bodyWriteOk = writeStorageRaw(key, serialized);
@@ -3833,14 +3913,17 @@ function saveActiveAccountState(state, accountId) {
       && readAccountRevision(targetId) === currentRevision;
     if (bodyAfterWrite === existing && revisionRolledBack) {
       BOOT_ACCOUNT_REVISIONS.set(targetId, currentRevision);
+      window.__LBT_LAST_SAVE_FAILURE__ = window.__LBT_STORAGE_WRITE_FAILURE__?.code || "storage-write-failed";
       return false;
     }
     blockSaveForLoadFailure(targetId, "storage-write-failed");
+    window.__LBT_LAST_SAVE_FAILURE__ = window.__LBT_STORAGE_WRITE_FAILURE__?.code || "storage-write-failed";
     return false;
   }
   if (BOOT_ACCOUNT_EPOCHS.has(targetId)
     && readAccountEpoch(targetId) !== BOOT_ACCOUNT_EPOCHS.get(targetId)) {
     blockSaveForLoadFailure(targetId, "account-epoch-conflict");
+    window.__LBT_LAST_SAVE_FAILURE__ = "account-epoch-conflict";
     return false;
   }
   BOOT_ACCOUNT_REVISIONS.set(targetId, nextRevision);
@@ -3851,6 +3934,8 @@ function saveActiveAccountState(state, accountId) {
       ? { ...entry, updatedAt: Date.now() } : entry);
     writeAccountsIndex(accounts);
   }
+  window.__LBT_STORAGE_WRITE_FAILURE__ = null;
+  window.__LBT_LAST_SAVE_FAILURE__ = null;
   return true;
 }
 function acquireStorageLease(key) {
@@ -4377,21 +4462,116 @@ function pruneAccountBackups(accountId) {
   found.sort((a, b) => b.at - a.at);
   for (const entry of found.slice(ACCOUNT_BACKUP_KEEP)) removeStorageRaw(entry.key);
 }
+/* 全アカウントの復旧コピーを走査し、各アカウントの最後の1世代を除く
+   最古のコピーだけを容量整理の候補にする。現在の本体キーには触れない。 */
+function removeOldestRedundantAccountBackup() {
+  const storage = lbtStorage();
+  if (!storage || typeof storage.key !== "function") return false;
+  const groups = new Map();
+  try {
+    for (let i = 0; i < storage.length; i += 1) {
+      const key = storage.key(i);
+      if (typeof key !== "string" || !key.startsWith(ACCOUNT_PREFIX)) continue;
+      const rest = key.slice(ACCOUNT_PREFIX.length);
+      const marker = ".backup.";
+      const splitAt = rest.indexOf(marker);
+      if (splitAt <= 0) continue;
+      const accountId = rest.slice(0, splitAt);
+      const at = Number(rest.slice(splitAt + marker.length).split(".")[0]) || 0;
+      if (!groups.has(accountId)) groups.set(accountId, []);
+      groups.get(accountId).push({ key, at });
+    }
+  } catch (_) { return false; }
+
+  const candidates = [];
+  for (const entries of groups.values()) {
+    entries.sort((x, y) => x.at - y.at || x.key.localeCompare(y.key));
+    if (entries.length > 1) candidates.push(...entries.slice(0, -1));
+  }
+  candidates.sort((x, y) => x.at - y.at || x.key.localeCompare(y.key));
+  return candidates.length ? removeStorageRaw(candidates[0].key) : false;
+}
+function replaceBackupWithCurrentBody(accountId, raw) {
+  const storage = lbtStorage();
+  if (!storage || typeof storage.key !== "function") return false;
+  const prefix = ACCOUNT_PREFIX + accountId + ".backup.";
+  const candidates = [];
+  try {
+    for (let i = 0; i < storage.length; i += 1) {
+      const key = storage.key(i);
+      if (typeof key === "string" && key.startsWith(prefix)) {
+        const at = Number(key.slice(prefix.length).split(".")[0]) || 0;
+        candidates.push({ key, at });
+      }
+    }
+  } catch (_) { return false; }
+  /* 容量不足時の最終手段。現在の本体そのものがまだ残っている間に、
+     古い復旧コピーを「直前の現行本体」に置き換える。
+     これにより最後の復旧コピーを残しつつ、別キー追加分を不要にする。 */
+  candidates.sort((x, y) => x.at - y.at || x.key.localeCompare(y.key));
+  for (const candidate of candidates) {
+    window.__LBT_STORAGE_WRITE_FAILURE__ = null;
+    if (writeStorageRaw(candidate.key, raw) && readStorageRaw(candidate.key) === raw) return true;
+    if (window.__LBT_STORAGE_WRITE_FAILURE__?.code !== "storage-quota") return false;
+  }
+  return false;
+}
 function preserveAccountBackup(accountId, raw) {
   if (!accountId || raw == null) return false;
-  let backupKey = null;
-  for (let attempt = 0; attempt < 32; attempt += 1) {
-    const nonce = Math.random().toString(36).slice(2, 10) || String(attempt);
-    const candidate = `${ACCOUNT_PREFIX}${accountId}.backup.${Date.now()}.${nonce}.${attempt}`;
-    if (readStorageRaw(candidate) == null) { backupKey = candidate; break; }
+  const storage = lbtStorage();
+  if (!storage || typeof storage.key !== "function") return false;
+
+  /* 同一本文の復旧コピーが既にあれば、重複分の書き込みを発生させない。 */
+  try {
+    for (let i = 0; i < storage.length; i += 1) {
+      const key = storage.key(i);
+      if (typeof key === "string"
+        && key.startsWith(ACCOUNT_PREFIX + accountId + ".backup.")
+        && readStorageRaw(key) === raw) return true;
+    }
+  } catch (_) {}
+
+  let timestamp = Date.now();
+  try {
+    for (let i = 0; i < storage.length; i += 1) {
+      const key = storage.key(i);
+      if (typeof key !== "string" || !key.startsWith(ACCOUNT_PREFIX + accountId + ".backup.")) continue;
+      const at = Number(key.slice((ACCOUNT_PREFIX + accountId + ".backup.").length).split(".")[0]) || 0;
+      timestamp = Math.max(timestamp, at + 1);
+    }
+  } catch (_) {}
+
+  const writeBackup = () => {
+    let backupKey = null;
+    for (let attempt = 0; attempt < 32; attempt += 1) {
+      const nonce = Math.random().toString(36).slice(2, 10) || String(attempt);
+      const candidate = ACCOUNT_PREFIX + accountId + ".backup."
+        + timestamp + "." + nonce + "." + attempt;
+      if (readStorageRaw(candidate) == null) { backupKey = candidate; break; }
+    }
+    if (!backupKey) return false;
+    window.__LBT_STORAGE_WRITE_FAILURE__ = null;
+    if (!writeStorageRaw(backupKey, raw) || readStorageRaw(backupKey) !== raw) {
+      removeStorageRaw(backupKey);
+      return false;
+    }
+    pruneAccountBackups(accountId);
+    return true;
+  };
+
+  if (writeBackup()) return true;
+  if (window.__LBT_STORAGE_WRITE_FAILURE__?.code !== "storage-quota") return false;
+
+  /* 余分な履歴を1世代ずつ整理。どのアカウントも最後の1コピーは残す。 */
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    if (!removeOldestRedundantAccountBackup()) break;
+    if (writeBackup()) return true;
+    if (window.__LBT_STORAGE_WRITE_FAILURE__?.code !== "storage-quota") return false;
   }
-  if (!backupKey) return false;
-  if (!writeStorageRaw(backupKey, raw) || readStorageRaw(backupKey) !== raw) {
-    removeStorageRaw(backupKey);
-    return false;
-  }
-  pruneAccountBackups(accountId);
-  return true;
+
+  /* 対象アカウントに履歴が1世代だけ残る場合、現行本体をそのコピーへ
+     上書きしてから保存する。現行本体がまだあるため、その時点で復旧性は維持。 */
+  return replaceBackupWithCurrentBody(accountId, raw);
 }
 function backupRecordMeta(raw, kind) {
   let parsed = null;
@@ -4512,6 +4692,7 @@ function restoreBackupRecord(key, targetIdOverride = null) {
 window.LBT_accounts = {
   list: listAccounts,
   storageAvailable: () => lbtStorage() !== null,
+  testStorageWritable,
   getActiveId: getActiveAccountId,
   loadActive: loadActiveAccountState,
   backupActive: backupActiveAccountState,
@@ -8423,6 +8604,33 @@ function isSealedActionCommitted(action, committedState) {
   return true;
 }
 
+function saveFailureDetails(fallback = "storage-write-failed") {
+  const blocked = window.__LBT_SAVE_BLOCKED__;
+  const storageError = window.__LBT_STORAGE_WRITE_FAILURE__;
+  let code = storageError?.code === "storage-quota" || storageError?.code === "storage-unavailable"
+    || storageError?.code === "storage-readback-failed"
+    ? storageError.code
+    : (blocked?.reason || window.__LBT_LAST_SAVE_FAILURE__ || fallback);
+  const messages = {
+    "storage-quota": "端末内の保存容量が不足しています。古い復旧コピーを整理して再試行しましたが、空きが足りません。現在の保存データは上書きしていません。作業状態をJSONへ退避し、不要なアカウントや大きな画像・古いデータを整理してください。",
+    "storage-unavailable": "ブラウザーが端末内保存領域へのアクセスを拒否しています。プライベートブラウズを解除し、このサイトの保存データ利用を許可してから再読み込みしてください。",
+    "storage-readback-failed": "端末内保存領域へ書き込んだ内容を読み戻せませんでした。ブラウザーの保存領域が不安定な可能性があります。",
+    "backup-failed": "上書き前の復旧コピーを確保できなかったため、安全のため保存を停止しました。現在の保存データは残しています。作業状態をJSONへ退避してください。",
+    "cross-tab-conflict": "同じアカウントを別タブで更新した可能性があります。ほかのLIMBUS BUILD TERMINALのタブを閉じ、最新データを読み直してください。",
+    "account-epoch-conflict": "保存中にアカウントの復元またはリセットが行われたため、古い画面からの上書きを停止しました。アカウントを選び直してください。",
+    "write-lock-busy": "別タブまたは別の保存処理が保存領域を使用しています。ほかのタブの処理が終わってから再度編集してください。",
+    "revision-write-failed": "保存の競合防止情報を書き込めませんでした。端末の保存容量またはサイトデータの利用設定を確認してください。",
+    "storage-write-failed": "端末内保存領域への書き込み、または書き込み後の読み戻しに失敗しました。保存容量・ブラウザーのサイトデータ設定を確認してください。",
+    "missing-body": "選択中アカウントの保存本体が見つかりません。別のアカウントを選ぶか、復旧コピーから戻してください。",
+    "corrupt-body": "選択中アカウントの保存データを読み取れません。原本は上書きせず、復旧コピーを保持しています。",
+    "invalid-body": "選択中アカウントの保存形式が不正です。原本は上書きせず、復旧コピーを保持しています。",
+    "serialization-error": "編集内容を保存用データへ変換できませんでした。ページを再読み込みする前にJSONへ退避してください。",
+    "account-missing": "保存先アカウントが一覧から見つかりません。アカウントを選び直してください。",
+    "no-active-account": "保存先アカウントが選択されていません。アカウントを選択してから編集してください。",
+    "load-failed": "保存データの読み込みに失敗したため、初期状態での上書きを防止しています。復旧コピーを確認してください."
+  };
+  return { code, message: messages[code] || "端末内への自動保存に失敗しました。作業状態をJSONへ退避してから、ブラウザーの保存領域を確認してください。" };
+}
 function useAppState() {
   const [state, dispatch] = React.useReducer(appReducer, INIT_STATE, (init) => {
     clearSaveBlock();
@@ -8494,8 +8702,11 @@ function useAppState() {
   React.useEffect(() => {
     setSaveStatus((previous) => ({ phase: "saving", savedAt: previous.savedAt, error: "" }));
     const persist = (options = {}) => {
+      if (!options.silent) setSaveStatus((previous) => ({ phase: "saving", savedAt: previous.savedAt, error: "", message: "" }));
       if (saveBlockedFor(window.__LBT_BOOT_ACCOUNT_ID || null)) {
-        if (!options.silent) setSaveStatus({ phase: "error", savedAt: null, error: window.__LBT_SAVE_BLOCKED__?.reason || "load-failed" });
+        const failure = saveFailureDetails("load-failed");
+        if (options.silent) window.__LBT_EXIT_SAVE_FAILURE__ = failure;
+        else setSaveStatus({ phase: "error", savedAt: null, ...failure });
         return;
       }
       let payload;
@@ -8512,21 +8723,32 @@ function useAppState() {
             previewCollapsed: ui.previewCollapsed || {}
           }
         };
-      } catch (e) {
-        if (!options.silent) setSaveStatus({ phase: "error", savedAt: null, error: e?.name || "serialization-error" });
+      } catch (_) {
+        const failure = { code: "serialization-error", message: "編集内容を保存用データへ変換できませんでした。ページを再読み込みする前にJSONへ退避してください。" };
+        if (options.silent) window.__LBT_EXIT_SAVE_FAILURE__ = failure;
+        else setSaveStatus({ phase: "error", savedAt: null, ...failure });
         return;
       }
-      /* Routine saves use Web Locks + a revision fence. The synchronous exit flush
-         remains as a best-effort fallback and is rejected if another tab owns the key. */
-      const result = options.silent
-        ? window.LBT_accounts?.saveActive?.(payload, window.__LBT_BOOT_ACCOUNT_ID || undefined)
-        : window.LBT_accounts?.saveActiveAsync?.(payload, window.__LBT_BOOT_ACCOUNT_ID || undefined)
-          ?? window.LBT_accounts?.saveActive?.(payload, window.__LBT_BOOT_ACCOUNT_ID || undefined);
+
+      /* pagehide / visibilitychange は非同期ロックの完了を待てないため同期保存。
+         失敗は記録し、タブレットが前面へ戻ったときに画面表示と再試行を行う。 */
+      if (options.silent) {
+        const saved = window.LBT_accounts?.saveActive?.(payload, window.__LBT_BOOT_ACCOUNT_ID || undefined);
+        window.__LBT_EXIT_SAVE_FAILURE__ = saved ? null : saveFailureDetails("storage-write-failed");
+        return;
+      }
+
+      const result = window.LBT_accounts?.saveActiveAsync?.(payload, window.__LBT_BOOT_ACCOUNT_ID || undefined)
+        ?? window.LBT_accounts?.saveActive?.(payload, window.__LBT_BOOT_ACCOUNT_ID || undefined);
       Promise.resolve(result).then((saved) => {
-        if (!saved) throw new Error("storage-error-or-conflict");
-        if (!options.silent) setSaveStatus({ phase: "saved", savedAt: Date.now(), error: "" });
-      }).catch((e) => {
-        if (!options.silent) setSaveStatus({ phase: "error", savedAt: null, error: e?.name || e?.message || "storage-error" });
+        if (!saved) {
+          setSaveStatus({ phase: "error", savedAt: null, ...saveFailureDetails("storage-write-failed") });
+          return;
+        }
+        window.__LBT_EXIT_SAVE_FAILURE__ = null;
+        setSaveStatus({ phase: "saved", savedAt: Date.now(), error: "", message: "" });
+      }).catch(() => {
+        setSaveStatus({ phase: "error", savedAt: null, ...saveFailureDetails("storage-write-failed") });
       });
     };
     const t = setTimeout(persist, 400);
@@ -8534,7 +8756,16 @@ function useAppState() {
        （2026-12-08 攻撃的レビュー P29）。離脱経路で同期的にフラッシュする。
        saveActive は localStorage 同期書込なので pagehide 内でも確実に完了する。 */
     const flushOnHide = () => persist({ silent: true });
-    const flushOnVis = () => { if (document.visibilityState === "hidden") flushOnHide(); };
+    const flushOnVis = () => {
+      if (document.visibilityState === "hidden") {
+        flushOnHide();
+        return;
+      }
+      if (window.__LBT_EXIT_SAVE_FAILURE__) {
+        window.__LBT_EXIT_SAVE_FAILURE__ = null;
+        persist();
+      }
+    };
     window.addEventListener("pagehide", flushOnHide);
     document.addEventListener("visibilitychange", flushOnVis);
     return () => {
