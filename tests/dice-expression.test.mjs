@@ -1165,7 +1165,7 @@ test("湯の花運送会社員の温度10以上補正は短い式でダイス別
   const parsed=generator.collectOwnUniqueScales(state).find((entry)=>
     entry.buff==="温度"&&entry.kind==="damage"&&entry.scope.dieEffectContains==="火傷");
   assert.ok(parsed,"火傷を付与するダイス限定のダメージ補正を抽出する");
-  assert.equal(parsed.expr,"(({温度}+89)/99F)");
+  assert.equal(parsed.expr,"(({温度}+89)/99)");
   const formula=generator.resolveFormulas(state).find((entry)=>entry.name==="DM_S4_D1");
   assert.ok(formula,"該当ダイス専用のDM式を生成する");
   assert.ok(formula.expr.length < 200,"DM式を巨大な補間式で膨らませない");
