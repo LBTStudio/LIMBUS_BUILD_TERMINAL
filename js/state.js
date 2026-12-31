@@ -3977,10 +3977,12 @@ function saveActiveAccountState(state, accountId) {
 }
 function acquireStorageLease(key) {
   const existing = readStorageRaw(key);
+  window.__LBT_LOCK_RETRY_AFTER__ = 0;
   if (existing) {
     const lockedAt = Number(String(existing).split("|")[0]) || 0;
     if (!lockedAt || Date.now() - lockedAt < 30000) {
       window.__LBT_LAST_SAVE_FAILURE__ = "write-lock-busy";
+      window.__LBT_LOCK_RETRY_AFTER__ = lockedAt ? lockedAt + 30000 : 0;
       return null;
     }
     removeStorageRaw(key);
@@ -8939,9 +8941,13 @@ function useAppState() {
                容量不足・破損・世代競合は連続再試行せず、JSON退避を案内する。 */
             if ((failure.code === "write-lock-busy" || failure.code === "account-lock-failed") && transientRetryCount < 2) {
               transientRetryCount += 1;
+              const staleLeaseRetryAt = Number(window.__LBT_LOCK_RETRY_AFTER__) || 0;
+              const staleLeaseWait = staleLeaseRetryAt > Date.now()
+                ? staleLeaseRetryAt - Date.now() + 100 : 0;
+              const retryDelay = Math.max(transientRetryCount * 750, staleLeaseWait);
               retryTimer = setTimeout(() => {
                 if (isCurrentEffect()) persist({ retry: true });
-              }, transientRetryCount * 750);
+              }, retryDelay);
             }
           }
           return;
