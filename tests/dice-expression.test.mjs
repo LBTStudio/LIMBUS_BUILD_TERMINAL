@@ -20,7 +20,7 @@ function assertNear(actual, expected, message) {
 function compileBcdiceIntegerExpression(expression, buffName) {
   const jsExpression = String(expression)
     .replaceAll(`{${buffName}}`, "x")
-    .replace(/(\([^()]*\)|-?\d+)\/(\d+)F/g, "Math.floor(($1)/$2)");
+    .replace(/\(\((\{[^{}]+\}\+\d+)\)\/(\d+)\)/g, "Math.floor(($1)/$2)");
   return new Function("x", "return " + jsExpression);
 }
 
