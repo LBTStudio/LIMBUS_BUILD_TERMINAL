@@ -489,6 +489,34 @@ test("ロック用キーの容量不足を解消できない場合は本体と�
     "ロック段階の容量不足も正しい理由として保持する");
 });
 
+test("navigator.locks の取得・呼び出しが例外になる端末でも代替ロックで保存を継続する", async () => {
+  const cases = [
+    ["locks getter", Object.defineProperty({}, "locks", {
+      get() { throw new Error("Locks API unavailable"); }
+    })],
+    ["request sync throw", { locks: { request() { throw new Error("Locks request unavailable"); } } }]
+  ];
+  for (const [label, navigator] of cases) {
+    const id = "acc-lock-api-fallback-" + label.replace(/\W+/g, "-");
+    const original = JSON.stringify({ schemaVersion: 5, charName: "保存前" });
+    const index = JSON.stringify({ version: 1, accounts: [
+      { id, name: label, purpose: "", createdAt: 1, updatedAt: 1 }
+    ] });
+    const storage = createStorage({
+      [INDEX_KEY]: index,
+      [ACCOUNT_PREFIX + id]: original,
+      [ACTIVE_KEY]: id
+    });
+    const accounts = loadAccounts(storage, { navigator });
+    const next = { schemaVersion: 5, charName: "fallback saved" };
+
+    assert.equal(await accounts.saveActiveAsync(next, id), true, label + "時もleaseへフォールバックする");
+    assert.equal(JSON.parse(storage.getItem(ACCOUNT_PREFIX + id)).charName, next.charName);
+    assert.equal(storage.getItem("lbt_accounts_index_write_lock"), null);
+    assert.equal(storage.getItem("lbt_write_lock_account_" + id), null);
+  }
+});
+
 test("復旧コピーが上限の状態で容量不足になっても、古い重複世代を整理して保存する", () => {
   const id = "acc-tablet-quota";
   const index = JSON.stringify({ version: 1, accounts: [{ id, name: "タブレット用", purpose: "", createdAt: 1, updatedAt: 1 }] });
