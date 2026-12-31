@@ -537,8 +537,14 @@ test("アカウント画面のブラウザー監査はキャンセル・保存�
   assert.match(accountLayoutCaptureSource, /document\.elementFromPoint/,
     "カード中央で最前面の要素を検査する");
   assert.match(accountLayoutCaptureSource, /\.acct-card-hit/);
-  assert.match(accountLayoutCaptureSource, /waitForNavigation\(\{ waitUntil: "load"/,
-    "実クリックでリロード後まで待つ");
+  assert.match(accountLayoutCaptureSource, /performance\.timeOrigin/,
+    "実クリックの前後でDocument自体が維持されることを検証する");
+  assert.match(accountLayoutCaptureSource, /activeRoute === label/,
+    "モバイル・デスクトップとも切替前の作業画面が維持されることを検証する");
+  assert.match(accountLayoutCaptureSource, /!document\.querySelector\("\.acct-panel"\)/,
+    "切替完了後に管理パネルだけ閉じることを確認する");
+  assert.doesNotMatch(accountLayoutCaptureSource, /waitForNavigation\(\{ waitUntil: "load"/,
+    "アカウント切替でページ再読み込みを待たない");
   assert.match(accountLayoutCaptureSource, /afterCancel/);
   assert.match(accountLayoutCaptureSource, /afterSave/);
 });
