@@ -3813,6 +3813,21 @@ function rebaseActiveAccountAfterRestore(accountId = null) {
    アカウントへ旧キャラの状態が混入する競合が構造的に起きない。
    また索引に存在しないIDへは書きません（削除済みアカウントの蘇生防止）。 */
 function saveActiveAccountState(state, accountId) {
+  /* pagehide / visibilitychange の同期flushも、通常保存と同じ一覧leaseを取得する。
+     Web Locks の待機中に同期flushだけが排他制御を迂回しないようにする。 */
+  const existingToken = ACTIVE_ACCOUNT_INDEX_LOCK_TOKEN;
+  if (existingToken) return saveActiveAccountStateUnlocked(state, accountId);
+  const marker = acquireStorageLease(ACCOUNT_INDEX_LOCK_KEY);
+  if (!marker) return false;
+  ACTIVE_ACCOUNT_INDEX_LOCK_TOKEN = marker;
+  try {
+    return saveActiveAccountStateUnlocked(state, accountId);
+  } finally {
+    ACTIVE_ACCOUNT_INDEX_LOCK_TOKEN = existingToken;
+    if (readStorageRaw(ACCOUNT_INDEX_LOCK_KEY) === marker) removeStorageRaw(ACCOUNT_INDEX_LOCK_KEY);
+  }
+}
+function saveActiveAccountStateUnlocked(state, accountId) {
   window.__LBT_STORAGE_WRITE_FAILURE__ = null;
   window.__LBT_LAST_SAVE_FAILURE__ = null;
   let targetId = accountId || migrateLegacyAccounts().activeId;
