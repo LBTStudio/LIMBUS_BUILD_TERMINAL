@@ -14,6 +14,10 @@ test("端末内自動保存は成功と失敗を区別し、保存不能時に�
   assert.match(state, /phase: "error", savedAt: null, error:/);
   assert.match(state, /saveStatus/);
   assert.match(state, /const saveGenerationRef = React\.useRef\(0\)/);
+  assert.match(state, /const effectAccountId = window\.__LBT_BOOT_ACCOUNT_ID \|\| null/,
+    "各autosave effectを起動時のキャラクターIDへ束縛する");
+  assert.match(state, /if \(window\.__LBT_BOOT_ACCOUNT_ID !== effectAccountId\) return/,
+    "切替通知後に旧stateを新しいキャラクターへ保存しない");
   assert.match(state, /const LOCAL_ACCOUNT_BACKUP_INTERVAL_MS = 60 \* 60 \* 1000/);
   assert.match(state, /window\.LBT_accounts\?\.testStorageWritable\?\.\(\)/);
   const probeIndex = state.indexOf("const probe = window.LBT_accounts?.testStorageWritable?.()");
