@@ -133,17 +133,19 @@ function getPrimarySin(p) {
 }
 /* React.memo で199人格カードの無差別再レンダリングを防ぐ。
    props が変わらないカードは前回の結果を再利用する。 */
-const PersonaCard = React.memo(({ persona, mode, isEquipped, isActive, isFav, isOwned, onQuickAcquire, quickAcquireLabel, onSelect, onToggleFav, onEquip, purchaseBlocked }) => {
+const PersonaCard = React.memo(({ persona, mode, variant = "saved", hasSavedVersion = false, isEquipped, isActive, isFav, isOwned, onQuickAcquire, quickAcquireLabel, onSelect, onToggleFav, onEquip, purchaseBlocked }) => {
   const p = decoratePersona(persona);
   const allKws = orderPersonaKeywordDisplay(p.keywords);
   const kws = allKws.slice(0, 3);
   const primarySin = getPrimarySin(p);
+  const versionLabel = variant === "source" ? "同期前 / 原典" : "同期後 / 保存版";
+  const showVersionLabel = hasSavedVersion && mode !== "custom";
   return /* @__PURE__ */ React.createElement(
     "div",
     {
       className: `p-card${isActive ? " is-active" : ""}${isEquipped ? " is-equipped" : ""}`,
       "data-mode": mode,
-      "data-persona-key": `${mode}:${p.no}`,
+      "data-persona-key": `${mode}:${p.no}:${variant}`, "data-persona-variant": variant,
       style: { "--sin-primary": primarySin ? `var(--sin-${primarySin})` : "var(--gold)" }
     },
     /* カード全体を覆う透明ボタンで主操作を表す。role="button" をカード自身に
@@ -152,11 +154,11 @@ const PersonaCard = React.memo(({ persona, mode, isEquipped, isActive, isFav, is
     /* @__PURE__ */ React.createElement("button", {
       type: "button",
       className: "p-card-hit",
-      "aria-label": `${p.name}（No.${String(p.no).padStart(3, "0")}）を選択して詳細を表示`,
+      "aria-label": `${p.name}（No.${String(p.no).padStart(3, "0")}）${showVersionLabel ? `・${versionLabel}` : ""}を選択して詳細を表示`,
       onClick: () => onSelect(p)
     }),
     /* @__PURE__ */ React.createElement("div", { className: "p-card-head" }, /* @__PURE__ */ React.createElement("span", { className: "p-num" }, "No.", String(p.no).padStart(3, "0")),
-    /* @__PURE__ */ React.createElement("span", { className: "p-affil" }, decoratePersona(p).__aff), /* 破損疑いマークはDB原典データ(抽出品質)が対象。同期・カスタムなど利用者所有の人格データには無意味なため除外。 */ typeof personaHasIssue === "function" && !p.__custom && !p.__draftImported && personaHasIssue(p) && /* @__PURE__ */ React.createElement("span", { title: "\u3053\u306E\u30AB\u30FC\u30C9\u306B\u306F\u7834\u640D\u7591\u3044\u306E\u7B87\u6240\u304C\u3042\u308A\u307E\u3059", style: { fontSize: "var(--fs-10)", color: "var(--warn)", padding: "0 4px", lineHeight: 1 } }, "\u26A0"), /* @__PURE__ */ React.createElement("div", { className: "grow" }), /* @__PURE__ */ React.createElement(
+    /* @__PURE__ */ React.createElement("span", { className: "p-affil" }, decoratePersona(p).__aff), showVersionLabel && React.createElement("span", { className: "persona-version-tag", style: { fontSize: "var(--fs-9)", padding: "2px 5px", borderRadius: 3, color: variant === "source" ? "var(--tx-dim)" : "var(--gold)", border: "1px solid var(--line-dim)", background: variant === "source" ? "var(--surface-2)" : "var(--gold-tint)", whiteSpace: "nowrap" } }, versionLabel), /* 破損疑いマークはDB原典データ(抽出品質)が対象。同期・カスタムなど利用者所有の人格データには無意味なため除外。 */ typeof personaHasIssue === "function" && !p.__custom && !p.__draftImported && personaHasIssue(p) && /* @__PURE__ */ React.createElement("span", { title: "\u3053\u306E\u30AB\u30FC\u30C9\u306B\u306F\u7834\u640D\u7591\u3044\u306E\u7B87\u6240\u304C\u3042\u308A\u307E\u3059", style: { fontSize: "var(--fs-10)", color: "var(--warn)", padding: "0 4px", lineHeight: 1 } }, "\u26A0"), /* @__PURE__ */ React.createElement("div", { className: "grow" }), /* @__PURE__ */ React.createElement(
       "button",
       {
         className: `p-fav${isFav ? " is-fav" : ""}`,
@@ -693,22 +695,27 @@ function buildRosterDetailPersona(entry, fallback, variant = "saved") {
     keywords: Array.isArray(source.keywords) ? source.keywords.slice() : (persona.keywords || [])
   };
 }
+function expandPersonaVersionEntries(entries) {
+  return (Array.isArray(entries) ? entries : []).flatMap((entry) => {
+    if (!entry) return [];
+    const hasSavedVersion = entry.mode !== "custom" && !!entry.roster?.build;
+    if (!hasSavedVersion) return [{ ...entry, variant: "saved" }];
+    const source = entry.source || entry.p;
+    const saved = entry.saved || entry.p;
+    if (!source || !saved) return [{ ...entry, variant: "saved" }];
+    return [
+      { ...entry, p: source, variant: "source" },
+      { ...entry, p: saved, variant: "saved" }
+    ];
+  });
+}
 function resolveSelectedPersonaFromPool(pool, selectedPersona, selectedMode, variant = "saved", state = null) {
   if (!selectedPersona || !Array.isArray(pool)) return selectedPersona || null;
   const selectedNo = String(selectedPersona.no ?? "");
   const matched = pool.find((entry) => entry?.mode === selectedMode
-    && String(entry?.p?.no ?? "") === selectedNo);
-  if (!matched) return selectedPersona;
-  if (variant === "source" && matched.roster && matched.mode !== "custom") return matched.source || selectedPersona;
-  /* 装備中の原典表示が pool の優先候補になっていても、同期後版を選べば
-     所持レコードの保存ビルドを表示・再装備する。 */
-  if (variant === "saved" && matched.roster?.build && state?.personaViewVariant === "source"
-    && state.personaMode === matched.mode && String(state.personaNo) === selectedNo) {
-    /* pool の生成時に解決した保存版を再利用する。render ごとに新規 object を作ると
-       selectedPersona の同期 useEffect が更新を繰り返してしまう。 */
-    return matched.saved || matched.p || selectedPersona;
-  }
-  return matched.p || selectedPersona;
+    && String(entry?.p?.no ?? "") === selectedNo
+    && (entry?.variant || "saved") === variant);
+  return matched?.p || selectedPersona;
 }
 function resolvePersonaCodexEntry(entry, fallback, state) {
   const isEquipped = Boolean(state?.personaSrc)
@@ -721,6 +728,7 @@ if (typeof window !== "undefined") {
   window.LBT_resolvePersonaCodexEntry = resolvePersonaCodexEntry;
   window.LBT_resolvePersonaDisplayName = resolvePersonaDisplayName;
   window.LBT_resolveSelectedPersonaFromPool = resolveSelectedPersonaFromPool;
+  window.LBT_expandPersonaVersionEntries = expandPersonaVersionEntries;
 }
 const SyncMaxControl = ({ state, dispatch }) => {
   const entry = findCurrentRosterPersona(state);
@@ -959,11 +967,12 @@ const PersonaCodex = ({ state, dispatch, ownedOnly = false }) => {
       const found = source.find((persona) => String(persona.no) === no);
       return found ? resolveCatalogEntry(found, personaMode) : null;
     };
-    if (mode === "n") return DB.normal_personas.map((p) => resolveCatalogEntry(p, "n"));
-    if (mode === "t") return DB.tokui_personas.map((p) => resolveCatalogEntry(p, "t"));
-    if (mode === "fav") return favorites.map(resolveKey).filter(Boolean);
-    if (mode === "history") return historyRecent.map(resolveKey).filter(Boolean);
-    if (mode === "roster") return roster.personas.map((entry) => {
+    const expandEntries = (entries) => expandPersonaVersionEntries(entries);
+    if (mode === "n") return expandEntries(DB.normal_personas.map((p) => resolveCatalogEntry(p, "n")));
+    if (mode === "t") return expandEntries(DB.tokui_personas.map((p) => resolveCatalogEntry(p, "t")));
+    if (mode === "fav") return expandEntries(favorites.map(resolveKey).filter(Boolean));
+    if (mode === "history") return expandEntries(historyRecent.map(resolveKey).filter(Boolean));
+    if (mode === "roster") return expandEntries(roster.personas.map((entry) => {
       if (entry.mode === "custom") {
         const fallback = entry.src || entry.build?.personaSrc || null;
         return fallback ? resolveOwnedEntry(entry, fallback) : null;
@@ -971,7 +980,7 @@ const PersonaCodex = ({ state, dispatch, ownedOnly = false }) => {
       const source = entry.mode === "n" ? DB.normal_personas : DB.tokui_personas;
       const fallback = source.find((p) => String(p.no) === String(entry.no));
       return fallback ? resolveOwnedEntry(entry, fallback) : null;
-    }).filter(Boolean);
+    }).filter(Boolean));
     return [];
   }, [mode, favorites, historyRecent, roster, state]);
   const selectedPersonaView = resolveSelectedPersonaFromPool(pool, selectedPersona, selectedPersonaMode, selectedPersonaVariant, state);
@@ -1184,7 +1193,7 @@ const PersonaCodex = ({ state, dispatch, ownedOnly = false }) => {
   };
   const returnToSelectedCard = () => {
     if (!selectedPersona) return;
-    const key = `${currentMode}:${selectedPersona.no}`;
+    const key = `${currentMode}:${selectedPersona.no}:${selectedPersonaVariant}`;
     window.setTimeout(() => {
       const card = document.querySelector(`[data-persona-key="${key}"]`);
       if (!card) return;
@@ -1193,15 +1202,15 @@ const PersonaCodex = ({ state, dispatch, ownedOnly = false }) => {
     }, 20);
   };
   const equipPersona = (p) => {
-    const variant = selectedPersonaVariant;
+    const variant = selectedPersonaVariant === "source" ? "source" : "saved";
     if (!saveUnsavedCustomPersonaBeforeSwitch(state, dispatch)) return;
     // 参照比較は、roster詳細パネルや再装備時の clone で同一人格を別参照として
     // 見逃す。名前とNoで照合し、それでも解決しないカスタム人格は __custom
     // フラグで確定する。フォールバックで現在タブのモードを使うと、
     // DBに存在しない No.999 の通常人格といった幽霊エントリが生まれる。
-    const meta = pool.find((x) => x.mode === selectedPersonaMode && String(x.p?.no) === String(p?.no))
-      || pool.find((x) => x.p === p)
-      || pool.find((x) => x.p?.no === p?.no && x.p?.name === p?.name);
+    const meta = pool.find((x) => x.p === p && (x.variant || "saved") === variant)
+      || pool.find((x) => x.mode === selectedPersonaMode && String(x.p?.no) === String(p?.no) && (x.variant || "saved") === variant)
+      || pool.find((x) => x.p?.no === p?.no && x.p?.name === p?.name && (x.variant || "saved") === variant);
     const m = meta?.mode || (p.__custom ? "custom" : mode);
     dispatch({ type: "EQUIP_PERSONA", mode: m, no: p.no, src: p, sourceVariant: variant === "source" });
     dispatch({ type: "SET_UI", ui: { codexExpanded: false } });
@@ -1226,7 +1235,7 @@ const addRoster = (p) => {
   const currentMeta = pool.find((x) => x.mode === selectedPersonaMode && String(x.p.no) === String(selectedPersona?.no));
   const currentMode = currentMeta?.mode || selectedPersonaMode || mode;
   const currentIsEquipped = String(personaNo) === String(selectedPersonaView?.no) && personaMode === currentMode
-    && (selectedPersonaVariant === "source" ? state.personaViewVariant === "source" : state.personaViewVariant !== "source");
+    && selectedPersonaVariant === (state.personaViewVariant === "source" ? "source" : "saved");
   const currentIsInRoster = selectedPersonaView && roster.personas.some((r) => String(r.no) === String(selectedPersonaView.no) && r.mode === currentMode);
   const currentIsFav = selectedPersonaView && favorites.includes(`${currentMode}:${selectedPersonaView.no}`);
   const modes = [
@@ -1494,25 +1503,26 @@ const addRoster = (p) => {
           onClick: () => {
             setShowAll(true);
           }
-        }, "\u5168\u4ef6\uff08\u672a\u6240\u6301\u3082\u542b\u3080\uff09"))), hasActiveFilters ? /* @__PURE__ */ React.createElement("div", { style: { display: "flex", justifyContent: "flex-end" } }, /* @__PURE__ */ React.createElement(Button, { variant: "ghost", size: "sm", onClick: resetFilters, icon: "x" }, "\u30D5\u30A3\u30EB\u30BF\u3092\u30EA\u30BB\u30C3\u30C8")) : null), /* @__PURE__ */ React.createElement("div", { className: "codex-grid" }, sorted.length === 0 ? /* @__PURE__ */ React.createElement("div", { className: "empty", style: { gridColumn: "1/-1" } }, mode === "fav" && favorites.length === 0 ? "\u2605\u3092\u30AF\u30EA\u30C3\u30AF\u3057\u3066\u304A\u6C17\u306B\u5165\u308A\u3092\u8FFD\u52A0\u3057\u3066\u304F\u3060\u3055\u3044" : mode === "history" && historyRecent.length === 0 ? "\u307E\u3060\u4EBA\u683C\u3092\u9078\u3093\u3067\u3044\u307E\u305B\u3093" : mode === "roster" && roster.personas.length === 0 ? "\u88C5\u5099\u3057\u305F\u4EBA\u683C\u306F\u6240\u6301\u30EA\u30B9\u30C8\u306B\u81EA\u52D5\u8FFD\u52A0\u3055\u308C\u307E\u3059" : "\u8A72\u5F53\u3059\u308B\u4EBA\u683C\u304C\u3042\u308A\u307E\u305B\u3093 \u2014 \u30D5\u30A3\u30EB\u30BF\u3092\u30EA\u30BB\u30C3\u30C8\u3057\u3066\u304F\u3060\u3055\u3044") : sorted.map(({ p, mode: m }) => /* @__PURE__ */ React.createElement(
+        }, "\u5168\u4ef6\uff08\u672a\u6240\u6301\u3082\u542b\u3080\uff09"))), hasActiveFilters ? /* @__PURE__ */ React.createElement("div", { style: { display: "flex", justifyContent: "flex-end" } }, /* @__PURE__ */ React.createElement(Button, { variant: "ghost", size: "sm", onClick: resetFilters, icon: "x" }, "\u30D5\u30A3\u30EB\u30BF\u3092\u30EA\u30BB\u30C3\u30C8")) : null), /* @__PURE__ */ React.createElement("div", { className: "codex-grid" }, sorted.length === 0 ? /* @__PURE__ */ React.createElement("div", { className: "empty", style: { gridColumn: "1/-1" } }, mode === "fav" && favorites.length === 0 ? "\u2605\u3092\u30AF\u30EA\u30C3\u30AF\u3057\u3066\u304A\u6C17\u306B\u5165\u308A\u3092\u8FFD\u52A0\u3057\u3066\u304F\u3060\u3055\u3044" : mode === "history" && historyRecent.length === 0 ? "\u307E\u3060\u4EBA\u683C\u3092\u9078\u3093\u3067\u3044\u307E\u305B\u3093" : mode === "roster" && roster.personas.length === 0 ? "\u88C5\u5099\u3057\u305F\u4EBA\u683C\u306F\u6240\u6301\u30EA\u30B9\u30C8\u306B\u81EA\u52D5\u8FFD\u52A0\u3055\u308C\u307E\u3059" : "\u8A72\u5F53\u3059\u308B\u4EBA\u683C\u304C\u3042\u308A\u307E\u305B\u3093 \u2014 \u30D5\u30A3\u30EB\u30BF\u3092\u30EA\u30BB\u30C3\u30C8\u3057\u3066\u304F\u3060\u3055\u3044") : sorted.map(({ p, mode: m, variant = "saved", roster: rosterEntry }) => /* @__PURE__ */ React.createElement(
     PersonaCard,
     {
-      key: `${m}:${p.no}`,
+      key: `${m}:${p.no}:${variant}`,
       persona: p,
       mode: m,
-      isEquipped: personaMode === m && String(personaNo) === String(p.no),
-      isActive: selectedPersonaMode === m && String(selectedPersona?.no) === String(p.no),
+      variant,
+      hasSavedVersion: !!rosterEntry?.build && m !== "custom",
+      isEquipped: personaMode === m && String(personaNo) === String(p.no)
+        && (variant === "source" ? state.personaViewVariant === "source" : state.personaViewVariant !== "source"),
+      isActive: selectedPersonaMode === m && String(selectedPersona?.no) === String(p.no) && selectedPersonaVariant === variant,
       isFav: favorites.includes(`${m}:${p.no}`),
       onSelect: (persona) => {
-        // 同じモード・No の選択中カードを再クリックしたら装備する。
-        if (selectedPersonaMode === m && String(selectedPersona?.no) === String(persona.no)) {
-          equipPersona(persona);
+        // 同じ人格でも版が異なるカードは別候補として扱う。
+        if (selectedPersonaMode === m && String(selectedPersona?.no) === String(persona.no) && selectedPersonaVariant === variant) {
+          equipPersona(persona, variant);
           return;
         }
         pendingDetailFocusRef.current = true;
-        const selectedMeta = pool.find((entry) => entry.mode === m && String(entry.p?.no) === String(persona.no));
-        /* 保存版が無い場合は原典データそのものが通常の装備版。source専用状態にはしない。 */
-        setSelectedPersonaVariant("saved");
+        setSelectedPersonaVariant(variant);
         setSelectedPersonaMode(m);
         setSelectedPersona(persona);
       },
