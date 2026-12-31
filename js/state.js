@@ -8615,7 +8615,9 @@ function saveFailureDetails(fallback = "storage-write-failed") {
     ? storageError.code
     : (blocked?.reason || window.__LBT_LAST_SAVE_FAILURE__ || fallback);
   const messages = {
-    "storage-quota": "端末内の保存容量が不足しています。古い復旧コピーを整理して再試行しましたが、空きが足りません。現在の保存データは上書きしていません。作業状態をJSONへ退避し、不要なアカウントや大きな画像・古いデータを整理してください。",
+    "storage-quota": storageError?.probe
+      ? "端末内保存領域の書き込みテストに失敗しました。空き容量またはブラウザーのサイトデータ設定を確認してください。実際の保存時には、古い復旧コピーの整理も試します。"
+      : "端末内の保存容量が不足しています。古い復旧コピーを整理して再試行しましたが、空きが足りません。現在の保存データは上書きしていません。作業状態をJSONへ退避し、不要なアカウントや大きな画像・古いデータを整理してください。",
     "storage-unavailable": "ブラウザーが端末内保存領域へのアクセスを拒否しています。プライベートブラウズを解除し、このサイトの保存データ利用を許可してから再読み込みしてください。",
     "storage-readback-failed": "端末内保存領域へ書き込んだ内容を読み戻せませんでした。ブラウザーの保存領域が不安定な可能性があります。",
     "backup-failed": "上書き前の復旧コピーを確保できなかったため、安全のため保存を停止しました。現在の保存データは残しています。作業状態をJSONへ退避してください。",
@@ -8679,7 +8681,7 @@ function useAppState() {
   React.useEffect(() => {
     const probe = window.LBT_accounts?.testStorageWritable?.();
     if (!probe || probe.ok) return;
-    window.__LBT_STORAGE_WRITE_FAILURE__ = { code: probe.code, name: probe.name || "StorageProbe", key: "diagnostic" };
+    window.__LBT_STORAGE_WRITE_FAILURE__ = { code: probe.code, name: probe.name || "StorageProbe", key: "diagnostic", probe: true };
     window.__LBT_LAST_SAVE_FAILURE__ = probe.code;
     const failure = saveFailureDetails(probe.code);
     setSaveStatus({ phase: "error", savedAt: null, ...failure });
@@ -8715,6 +8717,7 @@ function useAppState() {
     setSaveStatus((previous) => ({ phase: "saving", savedAt: previous.savedAt, error: "" }));
     const persist = (options = {}) => {
       if (!options.silent) setSaveStatus((previous) => ({ phase: "saving", savedAt: previous.savedAt, error: "", message: "" }));
+      if (!window.__LBT_BOOT_ACCOUNT_ID) return;
       if (saveBlockedFor(window.__LBT_BOOT_ACCOUNT_ID || null)) {
         const failure = saveFailureDetails("load-failed");
         if (options.silent) window.__LBT_EXIT_SAVE_FAILURE__ = failure;
