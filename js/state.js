@@ -3989,75 +3989,59 @@ function acquireStorageLease(key) {
 }
 function withAccountIndexWriteLockAsync(operation) {
   if (typeof operation !== "function") return Promise.resolve(false);
+  const run = () => {
+    const marker = acquireStorageLease(ACCOUNT_INDEX_LOCK_KEY);
+    if (!marker) return false;
+    try { return operation(); }
+    finally { if (readStorageRaw(ACCOUNT_INDEX_LOCK_KEY) === marker) removeStorageRaw(ACCOUNT_INDEX_LOCK_KEY); }
+  };
   const locks = window.navigator && window.navigator.locks;
-  /* Web Locks 対応ブラウザーではネイティブロックだけを使う。
-     追加の localStorage ロックキーは容量を消費し、満杯の端末で本体保存を
-     始める前に失敗させるため二重に取得しない。 */
-  if (locks && typeof locks.request === "function") {
-    return locks.request("lbt-accounts-index", { mode: "exclusive" }, operation).catch((error) => {
-      window.__LBT_LAST_SAVE_FAILURE__ =
-        error?.name === "AbortError" ? "write-lock-busy" : "account-lock-failed";
-      return false;
-    });
+  if (!locks || typeof locks.request !== "function") {
+    try { return Promise.resolve(run()); } catch (_) { return Promise.resolve(false); }
   }
-  const marker = acquireStorageLease(ACCOUNT_INDEX_LOCK_KEY);
-  if (!marker) return Promise.resolve(false);
-  try {
-    return Promise.resolve(operation()).finally(() => {
-      if (readStorageRaw(ACCOUNT_INDEX_LOCK_KEY) === marker) removeStorageRaw(ACCOUNT_INDEX_LOCK_KEY);
-    });
-  } catch (error) {
-    if (readStorageRaw(ACCOUNT_INDEX_LOCK_KEY) === marker) removeStorageRaw(ACCOUNT_INDEX_LOCK_KEY);
-    window.__LBT_LAST_SAVE_FAILURE__ =
-      window.__LBT_STORAGE_WRITE_FAILURE__?.code || classifyStorageFailure(error);
-    return Promise.resolve(false);
-  }
+  return locks.request("lbt-accounts-index", { mode: "exclusive" }, run).catch(() => false);
 }
 function withAccountWriteLockAsync(accountId, operation) {
   const id = String(accountId || "");
   if (!id || typeof operation !== "function") return Promise.resolve(false);
-  const locks = window.navigator && window.navigator.locks;
-  /* ネイティブロックが利用できる場合は index → account の順で一元管理し、
-     localStorage に補助ロックを書かない。Web Locks 非対応時だけ下の
-     容量整理付き lease にフォールバックする。 */
-  if (locks && typeof locks.request === "function") {
-    return locks.request("lbt-accounts-index", { mode: "exclusive" }, () =>
-      locks.request(`lbt-account-save:${id}`, { mode: "exclusive" }, operation)
-    ).catch((error) => {
-      window.__LBT_LAST_SAVE_FAILURE__ =
-        error?.name === "AbortError" ? "write-lock-busy" : "account-lock-failed";
+  const run = () => {
+    const indexMarker = acquireStorageLease(ACCOUNT_INDEX_LOCK_KEY);
+    if (!indexMarker) return false;
+    const accountKey = ACCOUNT_WRITE_LOCK_PREFIX + id;
+    const accountMarker = acquireStorageLease(accountKey);
+    if (!accountMarker) {
+      if (readStorageRaw(ACCOUNT_INDEX_LOCK_KEY) === indexMarker) removeStorageRaw(ACCOUNT_INDEX_LOCK_KEY);
       return false;
-    });
-  }
-  const indexMarker = acquireStorageLease(ACCOUNT_INDEX_LOCK_KEY);
-  if (!indexMarker) return Promise.resolve(false);
-  const accountKey = ACCOUNT_WRITE_LOCK_PREFIX + id;
-  const accountMarker = acquireStorageLease(accountKey);
-  if (!accountMarker) {
-    if (readStorageRaw(ACCOUNT_INDEX_LOCK_KEY) === indexMarker) removeStorageRaw(ACCOUNT_INDEX_LOCK_KEY);
-    return Promise.resolve(false);
-  }
-  ACTIVE_ACCOUNT_LOCKS.set(id, accountMarker);
-  try {
-    return Promise.resolve(operation()).finally(() => {
+    }
+    ACTIVE_ACCOUNT_LOCKS.set(id, accountMarker);
+    try { return operation(); }
+    finally {
       ACTIVE_ACCOUNT_LOCKS.delete(id);
       if (readStorageRaw(accountKey) === accountMarker) removeStorageRaw(accountKey);
-      if (readStorageRaw(ACCOUNT_INDEX_LOCK_KEY) === indexMarker) removeStorageRaw(ACCOUNT_INDEX_LOCK_KEY);
-    });
-  } catch (error) {
-    ACTIVE_ACCOUNT_LOCKS.delete(id);
-    if (readStorageRaw(accountKey) === accountMarker) removeStorageRaw(accountKey);
-    if (readStorageRaw(ACCOUNT_INDEX_LOCK_KEY) === indexMarker) removeStorageRaw(ACCOUNT_INDEX_LOCK_KEY);
-    const code = window.__LBT_STORAGE_WRITE_FAILURE__?.code || classifyStorageFailure(error);
-    window.__LBT_STORAGE_WRITE_FAILURE__ = {
-      ...(window.__LBT_STORAGE_WRITE_FAILURE__ || {}),
-      code,
-      name: String(error?.name || "Error"),
-      message: String(error?.message || "")
-    };
-    window.__LBT_LAST_SAVE_FAILURE__ = code === "storage-quota" ? code : "account-lock-failed";
-    return Promise.resolve(false);
+      if (readStorageRaw(ACCOUNT_INDEX_LOCK_KEY) === indexMarker) removeStorageRaw(ACCOUNT_INDEX_KEY);
+    }
+  };
+  const locks = window.navigator && window.navigator.locks;
+  if (!locks || typeof locks.request !== "function") {
+    try { return Promise.resolve(run()); } catch (error) {
+      const code = classifyStorageFailure(error);
+      window.__LBT_STORAGE_WRITE_FAILURE__ = {
+        code,
+        name: String(error?.name || "Error"),
+        message: String(error?.message || "")
+      };
+      window.__LBT_LAST_SAVE_FAILURE__ = code === "storage-quota" ? code : "account-lock-failed";
+      return Promise.resolve(false);
+    }
   }
+  /* Global index first, then per-account, always in the same order. */
+  return locks.request("lbt-accounts-index", { mode: "exclusive" }, () =>
+    locks.request(`lbt-account-save:${id}`, { mode: "exclusive" }, run)
+  ).catch((error) => {
+    window.__LBT_LAST_SAVE_FAILURE__ =
+      error?.name === "AbortError" ? "write-lock-busy" : "account-lock-failed";
+    return false;
+  });
 }
 function createAccountAsync(name, purpose) {
   return withAccountIndexWriteLockAsync(() => createAccount(name, purpose));
@@ -8918,7 +8902,6 @@ function useAppState() {
     };
   }, [state]);
   React.useEffect(() => {
-    if (!window.__LBT_BOOT_ACCOUNT_ID) return;
     const probe = window.LBT_accounts?.testStorageWritable?.();
     if (!probe || probe.ok) return;
     const code = probe.code || "storage-write-failed";
