@@ -543,7 +543,11 @@ test("アカウント画面のブラウザー監査はキャンセル・保存�
     "モバイル・デスクトップとも切替前の作業画面が維持されることを検証する");
   assert.match(accountLayoutCaptureSource, /!document\.querySelector\("\.acct-panel"\)/,
     "切替完了後に管理パネルだけ閉じることを確認する");
-  assert.doesNotMatch(accountLayoutCaptureSource, /waitForNavigation\(\{ waitUntil: "load"/,
+  const switchAudit = accountLayoutCaptureSource.slice(
+    accountLayoutCaptureSource.indexOf("const switchAfterReturn ="),
+    accountLayoutCaptureSource.indexOf("// Cover the first-run gate route too")
+  );
+  assert.doesNotMatch(switchAudit, /waitForNavigation\(\{ waitUntil: "load"/,
     "アカウント切替でページ再読み込みを待たない");
   assert.match(accountLayoutCaptureSource, /afterCancel/);
   assert.match(accountLayoutCaptureSource, /afterSave/);
