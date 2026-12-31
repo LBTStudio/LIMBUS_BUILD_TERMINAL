@@ -1206,7 +1206,7 @@ test("上限99の上限付き除算は値域に関係なく補正を保持し、
   assert.ok(parsed.expr.length<180,"上限付き除算を補間多項式へ展開しない");
   const evaluate=compileBcdiceIntegerExpression(parsed.expr,"割算検証");
   for(let value=0;value<=99;value++){
-    assertNear(evaluate(value),Math.min(value/3*2,10),"固有値="+value);
+    assertNear(evaluate(value),Math.min(Math.floor(value/3)*2,10),"固有値="+value);
   }
 });
 
@@ -1243,5 +1243,52 @@ test("上限なしのNごと補正も短い整数除算式で表す", () => {
   const evaluate=compileBcdiceIntegerExpression(parsed.expr,"無上限段階");
   for(let value=0;value<=99;value++){
     assertNear(evaluate(value),Math.floor(value/10),"固有値="+value);
+  }
+});
+
+test("上限なしの「数値/3だけ」は「3ごと」と同じ整数切り捨てで計算する", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"三ごと検証",max:99,initial:0,desc:""}];
+  state.skills=[{
+    rank:"スキル1",name:"数値割算",type:"斬撃",effect:"自分の三ごと検証/3だけダメージ量増加",
+    dice:[{roll:"1d6",effect:""}]
+  }];
+  const division=generator.collectOwnUniqueScales(state).find((entry)=>
+    entry.buff==="三ごと検証"&&entry.kind==="damage");
+  assert.ok(division);
+  assert.match(division.expr,/\/3F/);
+  assert.ok(division.expr.length<40);
+  const evaluateDivision=compileBcdiceIntegerExpression(division.expr,"三ごと検証");
+
+  state.skills=[{
+    rank:"スキル1",name:"ごと表記",type:"斬撃",effect:"自分の三ごと検証3ごとにダメージ量+1",
+    dice:[{roll:"1d6",effect:""}]
+  }];
+  const perStep=generator.collectOwnUniqueScales(state).find((entry)=>
+    entry.buff==="三ごと検証"&&entry.kind==="damage");
+  assert.ok(perStep);
+  const evaluatePerStep=compileBcdiceIntegerExpression(perStep.expr,"三ごと検証");
+  for(let value=0;value<=99;value++){
+    const expected=Math.floor(value/3);
+    assertNear(evaluateDivision(value),expected,"数値/3だけ="+value);
+    assertNear(evaluatePerStep(value),expected,"3ごと="+value);
+  }
+});
+
+test("上限付きの「数値/3だけ」は整数段階を倍率後に上限適用する", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"三ごと倍率",max:99,initial:0,desc:""}];
+  state.skills=[{
+    rank:"スキル1",name:"数値割算上限",type:"斬撃",effect:"自分の三ごと倍率/3だけダメージ量+2（最大10）",
+    dice:[{roll:"1d6",effect:""}]
+  }];
+  const parsed=generator.collectOwnUniqueScales(state).find((entry)=>
+    entry.buff==="三ごと倍率"&&entry.kind==="damage");
+  assert.ok(parsed);
+  const evaluate=compileBcdiceIntegerExpression(parsed.expr,"三ごと倍率");
+  for(let value=0;value<=99;value++){
+    assertNear(evaluate(value),Math.min(Math.floor(value/3)*2,10),"上限付き数値/3="+value);
   }
 });
