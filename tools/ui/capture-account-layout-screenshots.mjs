@@ -371,7 +371,7 @@ async function verifyAccountHitTargetsAfterFormReturn(page, viewportName) {
   const gridSelector = ".acct-panel-accounts > .acct-grid--manager";
   const viewportWidth = page.viewportSize()?.width || 1440;
   const isMobile = viewportWidth <= 640;
-  const workspaceLabel = isMobile ? "ビルド" : "人格";
+  const workspaceLabel = "ビルド";
 
   /* ホームから開いたスイッチャーを閉じ、あえてビルド画面へ移動してから
      切替を行う。どの画面でもホームへ戻されないことを確認する。 */
@@ -381,7 +381,7 @@ async function verifyAccountHitTargetsAfterFormReturn(page, viewportName) {
     await page.locator(".btype-mobile-bottom-nav:visible")
       .getByRole("button", { name: "ビルド", exact: true }).click();
   } else {
-    await page.locator(".rail:visible .rail-item[title='人格']").click();
+    await page.locator(".rail:visible .rail-item[title='ビルド']").click();
   }
   await page.waitForFunction(({ mobile, label }) => {
     const active = mobile
