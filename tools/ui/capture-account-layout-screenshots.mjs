@@ -194,6 +194,81 @@ async function prepare(page) {
   return { seeded, metrics, errors };
 }
 
+async function verifyAutosaveRoundTrip(page, viewportName, isTouch) {
+  const written = await page.evaluate(async () => {
+    const accounts = window.LBT_accounts;
+    const activeId = accounts?.getActiveId?.() || accounts?.list?.()?.activeId || null;
+    const current = accounts?.loadActive?.();
+    if (!activeId || !current) return { ok: false, reason: "active account unavailable" };
+    const marker = "autosave-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
+    const resultId = "res-" + marker;
+    const entryId = "entry-" + marker;
+    const result = {
+      id: resultId,
+      name: "自動保存ラウンドトリップ検証",
+      date: "2026-12-31",
+      income: { lp: 137, shards: 29 },
+      note: marker
+    };
+    const entry = {
+      id: entryId,
+      kind: "expense",
+      name: "自動保存ラウンドトリップ検証",
+      cost: { lp: 17, shards: 5 },
+      tickets: {},
+      resultId: null,
+      at: Date.now(),
+      note: marker,
+      ref: null
+    };
+    const payload = {
+      ...current,
+      results: [...(Array.isArray(current.results) ? current.results : []), result],
+      entries: [...(Array.isArray(current.entries) ? current.entries : []), entry]
+    };
+    const saved = await accounts.saveActiveAsync(payload, activeId);
+    return {
+      ok: saved === true,
+      reason: window.__LBT_LAST_SAVE_FAILURE__ || window.__LBT_STORAGE_WRITE_FAILURE__?.code || null,
+      activeId, marker, resultId, entryId
+    };
+  });
+  if (!written.ok) {
+    throw new Error(`${viewportName}: account autosave write failed: ${JSON.stringify(written)}`);
+  }
+
+  await page.reload({ waitUntil: "load", timeout: 90000 });
+  await page.waitForSelector(".acct-gate, .rail-item", { timeout: 90000 });
+  const restored = await page.evaluate(({ activeId, marker, resultId, entryId }) => {
+    const accounts = window.LBT_accounts;
+    const actualActiveId = accounts?.getActiveId?.() || accounts?.list?.()?.activeId || null;
+    const state = accounts?.loadActive?.();
+    const result = state?.results?.find(item => item?.id === resultId);
+    const entry = state?.entries?.find(item => item?.id === entryId);
+    return {
+      activeId: actualActiveId,
+      result: result ? { note: result.note, lp: result.income?.lp, shards: result.income?.shards } : null,
+      entry: entry ? { note: entry.note, lp: entry.cost?.lp, shards: entry.cost?.shards } : null,
+      ok: actualActiveId === activeId &&
+        result?.note === marker && result?.income?.lp === 137 && result?.income?.shards === 29 &&
+        entry?.note === marker && entry?.cost?.lp === 17 && entry?.cost?.shards === 5
+    };
+  }, written);
+  if (!restored.ok) {
+    throw new Error(`${viewportName}: saved ledger data did not survive reload: ${JSON.stringify({ written, restored })}`);
+  }
+
+  const gate = page.locator(".acct-gate").first();
+  if (await gate.isVisible().catch(() => false)) {
+    const first = gate.locator(".acct-card-hit").first();
+    await first.waitFor({ state: "visible", timeout: 12000 });
+    if (isTouch) await first.tap();
+    else await first.click();
+  }
+  await page.locator(".acct-gate").waitFor({ state: "hidden", timeout: 30000 });
+  return { activeId: written.activeId, marker: written.marker, restored };
+}
+
 async function openAccountManager(page) {
   const panel = page.locator(".acct-panel");
   if (await panel.isVisible().catch(() => false)) return;
@@ -387,11 +462,12 @@ async function verifyAccountHitTargetsAfterFormReturn(page, viewportName) {
 
 async function capture(browser, name, width, height) {
   const isMobile = width <= 640;
+  const isTouch = width <= 1024;
   const context = await browser.newContext({
     viewport: { width, height },
-    deviceScaleFactor: 1,
+    deviceScaleFactor: width === 1024 ? 2 : 1,
     isMobile,
-    hasTouch: isMobile,
+    hasTouch: isTouch,
     serviceWorkers: "block",
     colorScheme: "dark",
     reducedMotion: "no-preference"
@@ -399,6 +475,7 @@ async function capture(browser, name, width, height) {
   try {
     const page = await context.newPage();
     const { seeded, metrics, errors } = await prepare(page);
+    const autosave = await verifyAutosaveRoundTrip(page, name, isTouch);
     const lifecycle = await verifyAccountHitTargetsAfterFormReturn(page, name);
     await page.screenshot({
       path: path.join(OUT, `account-manager-${name}.png`),
@@ -496,7 +573,7 @@ async function capture(browser, name, width, height) {
       fullPage: false,
       animations: "disabled"
     });
-    return { name, seeded, metrics, lifecycle, expanded, errors };
+    return { name, seeded, metrics, autosave, lifecycle, expanded, errors };
   } finally {
     await context.close();
   }
@@ -513,6 +590,7 @@ async function main() {
   try {
     const results = [];
     results.push(await capture(browser, "1440", 1440, 1000));
+    results.push(await capture(browser, "1024-tablet", 1024, 768));
     results.push(await capture(browser, "390", 390, 844));
     await writeFile(path.join(OUT, "manifest.json"), JSON.stringify({
       generatedAt: new Date().toISOString(),
@@ -520,7 +598,7 @@ async function main() {
       viewports: results
     }, null, 2) + "\n", "utf8");
     for (const result of results) {
-      console.log(JSON.stringify({ name: result.name, metrics: result.metrics, lifecycle: result.lifecycle, expanded: result.expanded, pageErrors: result.errors.length }));
+      console.log(JSON.stringify({ name: result.name, metrics: result.metrics, autosave: result.autosave, lifecycle: result.lifecycle, expanded: result.expanded, pageErrors: result.errors.length }));
       if (result.errors.length) throw new Error("Browser reported errors: " + result.errors.join(" | "));
     }
   } finally {
