@@ -5901,7 +5901,7 @@ function appReducer(state, action) {
         personaSrc: src,
         // source の独立版は、既に保存済みビルドがある人格に対して明示選択した時だけ。
         // 初回装備の原典人格は、その後の通常編集・保存を妨げない。
-        personaViewVariant: action.sourceVariant === true && !!savedBuild ? "source" : "saved",
+        personaViewVariant: action.sourceVariant === true && existing >= 0 && !!personas[existing].build ? "source" : "saved",
         syncedManual: false,
         // v48: 装備切替時は同期化モードをリセット
         // T35/T36: 装備切替時は前人格の戦闘設定を引き継がない（人格ごとに独立割り振り）。
