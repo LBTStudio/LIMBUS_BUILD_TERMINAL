@@ -195,7 +195,7 @@ const PersonaCard = React.memo(({ persona, mode, isEquipped, isActive, isFav, is
    読み込み時点の window 実体を別名で保持してから包む。 */
 const AcquireBarView = (props) => React.createElement(window.AcquireBar, props);
 
-const PersonaDetail = ({ persona, mode, isEquipped, onEquip, onUnequip, onAddRoster, isInRoster, acquireHow, onAcquireHowChange, onAcquire, onReturnToList, embed, onOpenDraft, state }) => {
+const PersonaDetail = ({ persona, mode, isEquipped, onEquip, onUnequip, onAddRoster, isInRoster, acquireHow, onAcquireHowChange, onAcquire, onReturnToList, versionVariant = "saved", hasSavedVersion = false, onVersionChange, embed, onOpenDraft, state }) => {
   if (!persona && onOpenDraft) {
     return /* @__PURE__ */ React.createElement("div", { className: "codex-detail" }, /* @__PURE__ */ React.createElement("div", { className: "detail-empty" }, /* @__PURE__ */ React.createElement("div", { className: "detail-empty-icon" }, "◈"), /* @__PURE__ */ React.createElement("div", { className: "t-label" }, "人格を選択 または テキスト流し込み反映"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: "var(--fs-11)", color: "var(--tx-mute)", marginTop: 8 } }, "完成した人格データを流し込み、確認してからカスタム人格または同期人格として反映できます。"), /* @__PURE__ */ React.createElement("button", { className: "persona-draft-import-trigger persona-draft-import-trigger--empty", type: "button", onClick: onOpenDraft }, "テキスト流し込み反映")));
   }
@@ -229,7 +229,10 @@ const PersonaDetail = ({ persona, mode, isEquipped, onEquip, onUnequip, onAddRos
         sk.effect ? /* @__PURE__ */ React.createElement("div", { style: { fontSize: "var(--fs-11)", color: "var(--tx-2)", lineHeight: 1.55, marginTop: 4, whiteSpace: "pre-wrap", paddingLeft: 2 } }, window.LBT_GLOSSARY_TEXT ? window.LBT_GLOSSARY_TEXT(sk.effect, "人格スキル:" + p.name, glossaryOwner) : sk.effect) : null,
         // V15: ダイスを反映
         (sk.dice || []).length > 0 ? /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 2, marginTop: 4 } }, (sk.dice || []).map((d, di) => /* @__PURE__ */ React.createElement("div", { key: di, style: { display: "flex", gap: 8, fontSize: "var(--fs-10)", fontFamily: "var(--f-mono)", color: "var(--gold-hi)" } }, /* @__PURE__ */ React.createElement("span", { style: { minWidth: 52, fontWeight: 600 } }, d.roll || ""), d.effect ? /* @__PURE__ */ React.createElement("span", { style: { color: "var(--tx-dim)", fontFamily: "var(--f-body)", whiteSpace: "pre-wrap" } }, window.LBT_GLOSSARY_TEXT ? window.LBT_GLOSSARY_TEXT(d.effect, "人格ダイス:" + p.name, glossaryOwner) : d.effect) : null))) : null
-      )))), (p.unique_buffs || []).length > 0 ? /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "detail-section-title", style: { color: "var(--gold-hi)", display: "flex", alignItems: "center", gap: 6 } }, /* @__PURE__ */ React.createElement("span", { style: { fontSize: "var(--fs-14)" } }, "\u25C6"), /* @__PURE__ */ React.createElement("span", null, "\u56FA\u6709\u30D0\u30D5 / UNIQUE"), /* @__PURE__ */ React.createElement("span", { style: { marginLeft: "auto", fontFamily: "var(--f-mono)", fontSize: "var(--fs-9)", color: "var(--tx-mute)", letterSpacing: "0.06em" } }, p.unique_buffs.length, "\u4EF6")), /* @__PURE__ */ React.createElement("div", { className: "stack-2", style: { padding: "8px", background: "var(--gold-tint)", border: "1px solid var(--gold-line)", borderRadius: "var(--r)" } }, p.unique_buffs.map((b, i) => /* @__PURE__ */ React.createElement("div", { key: i, style: { padding: "6px 10px", background: "var(--surface-inset)", borderRadius: "var(--r)", border: "1px solid var(--line-dim)" } }, /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--f-display)", fontWeight: 600, fontSize: "var(--fs-12)", color: "var(--tx)" } }, window.LBT_GLOSSARY_TEXT ? window.LBT_GLOSSARY_TEXT(b.name, "人格固有バフ:" + p.name, glossaryOwner) : b.name, " ", /* @__PURE__ */ React.createElement("span", { style: { fontSize: "var(--fs-10)", color: "var(--tx-dim)", fontWeight: 400 } }, "(", b.type, " / \u6700\u5927", b.max || "\u221E", ")")), b.desc && /* @__PURE__ */ React.createElement("div", { style: { fontSize: "var(--fs-11)", color: "var(--tx-2)", marginTop: 4, lineHeight: 1.5, whiteSpace: "pre-wrap" } }, window.LBT_GLOSSARY_TEXT ? window.LBT_GLOSSARY_TEXT(b.desc, "人格固有バフ:" + p.name, glossaryOwner) : b.desc)))), /* @__PURE__ */ React.createElement("div", { style: { fontSize: "var(--fs-10)", color: "var(--tx-mute)", marginTop: 6, lineHeight: 1.4, fontStyle: "italic" } }, "\u88C5\u5099\u4E2D\u30DA\u30F3\u30EB\u306E\u300C\u56FA\u6709\u30D0\u30D5\u30FB\u30B9\u30C6\u30FC\u30BF\u30B9\u2026\u300D\u306F\u88C5\u5099\u4E2D\u30DA\u30F3\u30EB\u306E\u300C\u56FA\u6709\u30D0\u30D5\u30FB\u30B9\u30C6\u30FC\u30BF\u30B9\u2026\u300D\u306F\u88C5\u5099\u3059\u308B\u3068 ", /* @__PURE__ */ React.createElement("b", { style: { color: "var(--gold)" } }, "\u30D1\u30C3\u30B7\u30D6"), " \u30DA\u30FC\u30B8\u306E\u300C\u56FA\u6709\u30D0\u30D5\u30FB\u30B9\u30C6\u30FC\u30BF\u30B9\u300D\u306B\u81EA\u52D5\u8FFD\u52A0\u3055\u308C\u307E\u3059")) : /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "detail-section-title", style: { color: "var(--tx-mute)" } }, "\u56FA\u6709\u30D0\u30D5 / UNIQUE"), /* @__PURE__ */ React.createElement("div", { style: { padding: "8px 10px", fontSize: "var(--fs-11)", color: "var(--tx-mute)", fontStyle: "italic", background: "var(--surface-inset)", border: "1px dashed var(--line-dim)", borderRadius: "var(--r)" } }, "\u3053\u306E\u4EBA\u683C\u306B\u56FA\u6709\u30D0\u30D5\u306FDB\u767B\u9332\u3055\u308C\u3066\u3044\u307E\u305B\u3093\u3002", /* @__PURE__ */ React.createElement("br", null), "\u5FC5\u8981\u306A\u5834\u5408\u306F\u88C5\u5099\u5F8C\u3001", /* @__PURE__ */ React.createElement("b", { style: { color: "var(--tx-dim)" } }, "\u30D1\u30C3\u30B7\u30D6"), " \u30DA\u30FC\u30B8\u304B\u3089\u624B\u52D5\u8FFD\u52A0\u3067\u304D\u307E\u3059\u3002"))), !embed && /* @__PURE__ */ React.createElement("div", { className: "detail-actions" }, isEquipped ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: { fontSize: "var(--fs-10)", color: "var(--gold)", textAlign: "center", fontFamily: "var(--f-display)", letterSpacing: "0.2em", textTransform: "uppercase" } }, "\u2605 \u73FE\u5728\u88C5\u5099\u4E2D"), /* @__PURE__ */ React.createElement(Button, { variant: "ghost", size: "sm", onClick: onUnequip, icon: "x" }, "\u88C5\u5099\u89E3\u9664")) : /* @__PURE__ */ React.createElement(React.Fragment, null, isInRoster && /* @__PURE__ */ React.createElement(Button, { variant: "primary", onClick: onEquip, icon: "check" }, "\u88C5\u5099\u3059\u308B"), !isInRoster && acquireHow && onAcquireHowChange && /* @__PURE__ */ React.createElement(AcquireBarView, { state, kind: "persona", name: p.name, how: acquireHow, setHow: onAcquireHowChange, onAcquire }))));
+      )))), (p.unique_buffs || []).length > 0 ? /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "detail-section-title", style: { color: "var(--gold-hi)", display: "flex", alignItems: "center", gap: 6 } }, /* @__PURE__ */ React.createElement("span", { style: { fontSize: "var(--fs-14)" } }, "\u25C6"), /* @__PURE__ */ React.createElement("span", null, "\u56FA\u6709\u30D0\u30D5 / UNIQUE"), /* @__PURE__ */ React.createElement("span", { style: { marginLeft: "auto", fontFamily: "var(--f-mono)", fontSize: "var(--fs-9)", color: "var(--tx-mute)", letterSpacing: "0.06em" } }, p.unique_buffs.length, "\u4EF6")), /* @__PURE__ */ React.createElement("div", { className: "stack-2", style: { padding: "8px", background: "var(--gold-tint)", border: "1px solid var(--gold-line)", borderRadius: "var(--r)" } }, p.unique_buffs.map((b, i) => /* @__PURE__ */ React.createElement("div", { key: i, style: { padding: "6px 10px", background: "var(--surface-inset)", borderRadius: "var(--r)", border: "1px solid var(--line-dim)" } }, /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--f-display)", fontWeight: 600, fontSize: "var(--fs-12)", color: "var(--tx)" } }, window.LBT_GLOSSARY_TEXT ? window.LBT_GLOSSARY_TEXT(b.name, "人格固有バフ:" + p.name, glossaryOwner) : b.name, " ", /* @__PURE__ */ React.createElement("span", { style: { fontSize: "var(--fs-10)", color: "var(--tx-dim)", fontWeight: 400 } }, "(", b.type, " / \u6700\u5927", b.max || "\u221E", ")")), b.desc && /* @__PURE__ */ React.createElement("div", { style: { fontSize: "var(--fs-11)", color: "var(--tx-2)", marginTop: 4, lineHeight: 1.5, whiteSpace: "pre-wrap" } }, window.LBT_GLOSSARY_TEXT ? window.LBT_GLOSSARY_TEXT(b.desc, "人格固有バフ:" + p.name, glossaryOwner) : b.desc)))), /* @__PURE__ */ React.createElement("div", { style: { fontSize: "var(--fs-10)", color: "var(--tx-mute)", marginTop: 6, lineHeight: 1.4, fontStyle: "italic" } }, "\u88C5\u5099\u4E2D\u30DA\u30F3\u30EB\u306E\u300C\u56FA\u6709\u30D0\u30D5\u30FB\u30B9\u30C6\u30FC\u30BF\u30B9\u2026\u300D\u306F\u88C5\u5099\u4E2D\u30DA\u30F3\u30EB\u306E\u300C\u56FA\u6709\u30D0\u30D5\u30FB\u30B9\u30C6\u30FC\u30BF\u30B9\u2026\u300D\u306F\u88C5\u5099\u3059\u308B\u3068 ", /* @__PURE__ */ React.createElement("b", { style: { color: "var(--gold)" } }, "\u30D1\u30C3\u30B7\u30D6"), " \u30DA\u30FC\u30B8\u306E\u300C\u56FA\u6709\u30D0\u30D5\u30FB\u30B9\u30C6\u30FC\u30BF\u30B9\u300D\u306B\u81EA\u52D5\u8FFD\u52A0\u3055\u308C\u307E\u3059")) : /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "detail-section-title", style: { color: "var(--tx-mute)" } }, "\u56FA\u6709\u30D0\u30D5 / UNIQUE"), /* @__PURE__ */ React.createElement("div", { style: { padding: "8px 10px", fontSize: "var(--fs-11)", color: "var(--tx-mute)", fontStyle: "italic", background: "var(--surface-inset)", border: "1px dashed var(--line-dim)", borderRadius: "var(--r)" } }, "\u3053\u306E\u4EBA\u683C\u306B\u56FA\u6709\u30D0\u30D5\u306FDB\u767B\u9332\u3055\u308C\u3066\u3044\u307E\u305B\u3093\u3002", /* @__PURE__ */ React.createElement("br", null), "\u5FC5\u8981\u306A\u5834\u5408\u306F\u88C5\u5099\u5F8C\u3001", /* @__PURE__ */ React.createElement("b", { style: { color: "var(--tx-dim)" } }, "\u30D1\u30C3\u30B7\u30D6"), " \u30DA\u30FC\u30B8\u304B\u3089\u624B\u52D5\u8FFD\u52A0\u3067\u304D\u307E\u3059\u3002"))), !embed && hasSavedVersion && mode !== "custom" && /* @__PURE__ */ React.createElement("div", { className: "detail-actions persona-version-actions", role: "group", "aria-label": "人格データの版を選択" },
+  React.createElement(Button, { size: "sm", variant: versionVariant === "source" ? "primary" : "ghost", onClick: () => onVersionChange?.("source"), "aria-pressed": versionVariant === "source" }, "同期前（原典）"),
+  React.createElement(Button, { size: "sm", variant: versionVariant === "saved" ? "primary" : "ghost", onClick: () => onVersionChange?.("saved"), "aria-pressed": versionVariant === "saved" }, "同期後（保存版）")
+), !embed && /* @__PURE__ */ React.createElement("div", { className: "detail-actions" }, isEquipped ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: { fontSize: "var(--fs-10)", color: "var(--gold)", textAlign: "center", fontFamily: "var(--f-display)", letterSpacing: "0.2em", textTransform: "uppercase" } }, "\u2605 \u73FE\u5728\u88C5\u5099\u4E2D"), /* @__PURE__ */ React.createElement(Button, { variant: "ghost", size: "sm", onClick: onUnequip, icon: "x" }, "\u88C5\u5099\u89E3\u9664")) : /* @__PURE__ */ React.createElement(React.Fragment, null, isInRoster && /* @__PURE__ */ React.createElement(Button, { variant: "primary", onClick: onEquip, icon: "check" }, "\u88C5\u5099\u3059\u308B"), !isInRoster && acquireHow && onAcquireHowChange && /* @__PURE__ */ React.createElement(AcquireBarView, { state, kind: "persona", name: p.name, how: acquireHow, setHow: onAcquireHowChange, onAcquire }))));
 };
 
 function stablePersonaDiffValue(value) {
@@ -262,7 +265,8 @@ function compactUniqueForPersonaDiff(items) {
 }
 function getPersonaDetachChanges(state) {
   const src = state.personaSrc || {};
-  const saved = (state.roster?.personas || []).find((entry) => entry.mode === state.personaMode && String(entry.no) === String(state.personaNo))?.build;
+  const saved = state.personaViewVariant === "source" ? null
+    : (state.roster?.personas || []).find((entry) => entry.mode === state.personaMode && String(entry.no) === String(state.personaNo))?.build;
   const current = {
     stats: [state.hp, state.san, state.speed, state.bullets, state.resS, state.resP, state.resB],
     passive: state.pas || {},
@@ -373,6 +377,13 @@ const EquippedSummary = ({ state, dispatch, onExpand, onShowDetail, detailShown,
   const patchMeta = (patch) => dispatch({ type: "PATCH_PERSONA_META", patch });
   const rosterEntry = findCurrentRosterPersona(state);
   const displayPersonaName = rosterEntry?.syncMax && !/\s*\[MAX\]\s*$/i.test(p.name || "") ? `${p.name || ""} [MAX]` : p.name;
+  const switchPersonaVersion = (version) => {
+    const source = state.personaMode === "t" ? window.DB?.tokui_personas : window.DB?.normal_personas;
+    const original = (source || []).find((entry) => String(entry.no) === String(state.personaNo));
+    if (!original) return;
+    dispatch({ type: "EQUIP_PERSONA", mode: state.personaMode, no: state.personaNo, src: original, sourceVariant: version === "source" });
+    toast(version === "source" ? "同期前の原典人格へ切り替えました" : "同期後の保存人格へ切り替えました");
+  };
   const affiliation = decoratePersona(p).__aff;
   const RES_VALUES = ["普通", "脆弱", "弱点", "抵抗", "耐性", "免疫"];
 
@@ -506,6 +517,11 @@ const EquippedSummary = ({ state, dispatch, onExpand, onShowDetail, detailShown,
             dispatch({ type: "SET_SYNCED_MANUAL", value: false });
             toast("編集モードを終了しました。変更は装備解除時に保存を選べます");
           } else {
+            if (state.personaViewVariant === "source" && hasSavedBuild && state.personaMode !== "custom") {
+              const source = state.personaMode === "t" ? window.DB?.tokui_personas : window.DB?.normal_personas;
+              const original = (source || []).find((entry) => String(entry.no) === String(state.personaNo));
+              if (original) dispatch({ type: "EQUIP_PERSONA", mode: state.personaMode, no: state.personaNo, src: original });
+            }
             dispatch({ type: "SET_SYNCED_MANUAL", value: true });
             toast(isSavedCustom ? "編集モード：保存済み人格を手動編集中" : "同期化：全項目を手動編集可能に");
           }
@@ -513,6 +529,9 @@ const EquippedSummary = ({ state, dispatch, onExpand, onShowDetail, detailShown,
         title: isSynced ? "編集モードを解除" : "同期化：ステータス・パッシブ・スキル・固有バフを手動で書き換え可能にする"
       },
       isSynced ? "✓ 編集を終了（内容は保持）" : "◈ 同期化して手動編集"
+    ), hasSavedBuild && state.personaMode !== "custom" && /* @__PURE__ */ React.createElement(React.Fragment, null,
+      React.createElement(Button, { size: "sm", variant: state.personaViewVariant === "source" ? "primary" : "ghost", onClick: () => switchPersonaVersion("source"), title: "同期前のDB原典データを選択" }, "同期前（原典）"),
+      React.createElement(Button, { size: "sm", variant: state.personaViewVariant === "source" ? "ghost" : "primary", onClick: () => switchPersonaVersion("saved"), title: "所持レコードに保存された同期後データを選択" }, "同期後（保存版）")
     ), /* @__PURE__ */ React.createElement(
       Button,
       {
@@ -640,7 +659,8 @@ function resolvePersonaDisplayName(entry, sourceName) {
   const buildSavedAt = Number(entry?.build?.savedAt) || 0;
   return buildSavedAt > displayUpdatedAt ? savedName : displayName;
 }
-function buildRosterDetailPersona(entry, fallback) {
+function buildRosterDetailPersona(entry, fallback, variant = "saved") {
+  if (variant === "source") return fallback || null;
   const build = entry?.build;
   if (!build) {
     if (!fallback) return fallback;
@@ -673,12 +693,20 @@ function buildRosterDetailPersona(entry, fallback) {
     keywords: Array.isArray(source.keywords) ? source.keywords.slice() : (persona.keywords || [])
   };
 }
-function resolveSelectedPersonaFromPool(pool, selectedPersona, selectedMode) {
+function resolveSelectedPersonaFromPool(pool, selectedPersona, selectedMode, variant = "saved", state = null) {
   if (!selectedPersona || !Array.isArray(pool)) return selectedPersona || null;
   const selectedNo = String(selectedPersona.no ?? "");
   const matched = pool.find((entry) => entry?.mode === selectedMode
     && String(entry?.p?.no ?? "") === selectedNo);
-  return matched?.p || selectedPersona;
+  if (!matched) return selectedPersona;
+  if (variant === "source" && matched.roster && matched.mode !== "custom") return matched.source || selectedPersona;
+  /* 装備中の原典表示が pool の優先候補になっていても、同期後版を選べば
+     所持レコードの保存ビルドを表示・再装備する。 */
+  if (variant === "saved" && matched.roster?.build && state?.personaViewVariant === "source"
+    && state.personaMode === matched.mode && String(state.personaNo) === selectedNo) {
+    return buildRosterDetailPersona(matched.roster, matched.source);
+  }
+  return matched.p || selectedPersona;
 }
 function resolvePersonaCodexEntry(entry, fallback, state) {
   const isEquipped = Boolean(state?.personaSrc)
@@ -882,6 +910,7 @@ const PersonaCodex = ({ state, dispatch, ownedOnly = false }) => {
   const mode = gated ? "roster" : ui.codexMode || "n";
   const [selectedPersona, setSelectedPersona] = React.useState(null);
   const [selectedPersonaMode, setSelectedPersonaMode] = React.useState(null);
+  const [selectedPersonaVariant, setSelectedPersonaVariant] = React.useState("saved");
   const pendingDetailFocusRef = React.useRef(false);
   const searchInputRef = React.useRef(null);
   const [draftImportOpen, setDraftImportOpen] = React.useState(false);
@@ -906,7 +935,7 @@ const PersonaCodex = ({ state, dispatch, ownedOnly = false }) => {
     if (!selectedPersona && state.personaSrc) setSelectedPersona(null);
   }, []);
   const pool = React.useMemo(() => {
-    const resolveOwnedEntry = (entry, fallback) => ({ p: resolvePersonaCodexEntry(entry, fallback, state), mode: entry.mode, roster: entry });
+    const resolveOwnedEntry = (entry, fallback) => ({ p: resolvePersonaCodexEntry(entry, fallback, state), source: fallback, mode: entry.mode, roster: entry });
     const resolveCatalogEntry = (persona, personaMode) => {
       const entry = roster.personas.find((owned) => owned.mode === personaMode && String(owned.no) === String(persona.no));
       return entry ? resolveOwnedEntry(entry, persona) : { p: persona, mode: personaMode };
@@ -937,7 +966,7 @@ const PersonaCodex = ({ state, dispatch, ownedOnly = false }) => {
     }).filter(Boolean);
     return [];
   }, [mode, favorites, historyRecent, roster, state]);
-  const selectedPersonaView = resolveSelectedPersonaFromPool(pool, selectedPersona, selectedPersonaMode);
+  const selectedPersonaView = resolveSelectedPersonaFromPool(pool, selectedPersona, selectedPersonaMode, selectedPersonaVariant, state);
   React.useEffect(() => {
     if (selectedPersonaView && selectedPersonaView !== selectedPersona) setSelectedPersona(selectedPersonaView);
   }, [selectedPersonaView, selectedPersona]);
@@ -1155,15 +1184,17 @@ const PersonaCodex = ({ state, dispatch, ownedOnly = false }) => {
       window.setTimeout(() => card.focus({ preventScroll: true }), 260);
     }, 20);
   };
-  const equipPersona = (p) => {
+  const equipPersona = (p, variant = selectedPersonaVariant) => {
     if (!saveUnsavedCustomPersonaBeforeSwitch(state, dispatch)) return;
     // 参照比較は、roster詳細パネルや再装備時の clone で同一人格を別参照として
     // 見逃す。名前とNoで照合し、それでも解決しないカスタム人格は __custom
     // フラグで確定する。フォールバックで現在タブのモードを使うと、
     // DBに存在しない No.999 の通常人格といった幽霊エントリが生まれる。
-    const meta = pool.find((x) => x.p === p) || pool.find((x) => x.p?.no === p?.no && x.p?.name === p?.name);
+    const meta = pool.find((x) => x.mode === selectedPersonaMode && String(x.p?.no) === String(p?.no))
+      || pool.find((x) => x.p === p)
+      || pool.find((x) => x.p?.no === p?.no && x.p?.name === p?.name);
     const m = meta?.mode || (p.__custom ? "custom" : mode);
-    dispatch({ type: "EQUIP_PERSONA", mode: m, no: p.no, src: p });
+    dispatch({ type: "EQUIP_PERSONA", mode: m, no: p.no, src: p, sourceVariant: variant === "source" });
     dispatch({ type: "SET_UI", ui: { codexExpanded: false } });
     setShowEquippedDetail(false);
     setTimeout(() => {
@@ -1185,7 +1216,8 @@ const addRoster = (p) => {
   const toggleFav = (m, no) => dispatch({ type: "TOGGLE_FAV", mode: m, no });
   const currentMeta = pool.find((x) => x.mode === selectedPersonaMode && String(x.p.no) === String(selectedPersona?.no));
   const currentMode = currentMeta?.mode || selectedPersonaMode || mode;
-  const currentIsEquipped = String(personaNo) === String(selectedPersonaView?.no) && personaMode === currentMode;
+  const currentIsEquipped = String(personaNo) === String(selectedPersonaView?.no) && personaMode === currentMode
+    && (selectedPersonaVariant === "source" ? state.personaViewVariant === "source" : state.personaViewVariant !== "source");
   const currentIsInRoster = selectedPersonaView && roster.personas.some((r) => String(r.no) === String(selectedPersonaView.no) && r.mode === currentMode);
   const currentIsFav = selectedPersonaView && favorites.includes(`${currentMode}:${selectedPersonaView.no}`);
   const modes = [
@@ -1469,6 +1501,8 @@ const addRoster = (p) => {
           return;
         }
         pendingDetailFocusRef.current = true;
+        const selectedMeta = pool.find((entry) => entry.mode === m && String(entry.p?.no) === String(persona.no));
+        setSelectedPersonaVariant(selectedMeta?.roster?.build ? "saved" : "source");
         setSelectedPersonaMode(m);
         setSelectedPersona(persona);
       },
@@ -1493,7 +1527,10 @@ const addRoster = (p) => {
       persona: selectedPersonaView,
       mode: currentMode,
       isEquipped: currentIsEquipped,
-      onEquip: () => equipPersona(selectedPersonaView),
+      onEquip: () => equipPersona(selectedPersonaView, selectedPersonaVariant),
+      versionVariant: selectedPersonaVariant,
+      hasSavedVersion: !!currentMeta?.roster?.build && currentMode !== "custom",
+      onVersionChange: setSelectedPersonaVariant,
       onUnequip: unequip,
       onAddRoster: () => addRoster(selectedPersonaView),
       isInRoster: currentIsInRoster,
