@@ -454,8 +454,8 @@ test("離脱時の同期フラッシュでも壊れた孤立ロックマーカ�
   assert.equal(accounts.saveActive(next, id), true,
     "同期フラッシュ側でも壊れた時刻不明マーカーを回収する");
   assert.equal(JSON.parse(storage.getItem(ACCOUNT_PREFIX + id)).charName, next.charName);
-  assert.equal(storage.getItem(lockKey), "corrupted-lock-marker",
-    "他タブの書き込みロックを回収した後は通常フローが保持するマーカーが無い状態で終わる");
+  assert.equal(storage.getItem(lockKey), null,
+    "壊れた孤立マーカーを回収してから同期フラッシュを終える");
 });
 
 test("唯一の大きな復旧コピーを現行本体で置換してロック取得の容量を確保する", async () => {
