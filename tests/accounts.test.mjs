@@ -40,6 +40,7 @@ function createStorage(initial = {}) {
 function loadAccounts(storage, overrides = {}) {
   const win = { localStorage: storage };
   if (Object.hasOwn(overrides, "crypto")) win.crypto = overrides.crypto;
+  if (Object.hasOwn(overrides, "navigator")) win.navigator = overrides.navigator;
   if (Object.hasOwn(overrides, "DB")) win.DB = overrides.DB;
   const context = {
     window: win, console, setTimeout, clearTimeout, Blob, URL,
@@ -350,6 +351,75 @@ test("localStorage の取得はできても書き込み拒否される端末を�
   const result = accounts.testStorageWritable();
   assert.equal(result.ok, false);
   assert.equal(result.code, "storage-quota");
+});
+
+test("Web Locks 対応端末ではロック用 localStorage が満杯でも自動保存できる", async () => {
+  const id = "acc-tablet-native-lock";
+  const original = JSON.stringify({ schemaVersion: 5, charName: "保存前" });
+  const index = JSON.stringify({ version: 1, accounts: [
+    { id, name: "ネイティブロック", purpose: "", createdAt: 1, updatedAt: 1 }
+  ] });
+  const storage = createStorage({
+    [INDEX_KEY]: index,
+    [ACCOUNT_PREFIX + id]: original,
+    [ACTIVE_KEY]: id
+  });
+  const normalSetItem = storage.setItem.bind(storage);
+  storage.setItem = (key, value) => {
+    if (key === "lbt_accounts_index_write_lock" || key.startsWith("lbt_write_lock_account_")) {
+      throw Object.assign(new Error("quota exceeded"), { name: "QuotaExceededError", code: 22 });
+    }
+    return normalSetItem(key, value);
+  };
+  const navigator = {
+    locks: {
+      request: (_name, _options, callback) => Promise.resolve().then(callback)
+    }
+  };
+  const accounts = loadAccounts(storage, { navigator });
+  const next = { schemaVersion: 5, charName: "ネイティブロックで保存" };
+
+  assert.equal(await accounts.saveActiveAsync(next, id), true,
+    "Web Locks がある端末では補助ロックキーを書かず本体保存へ進む");
+  assert.equal(JSON.parse(storage.getItem(ACCOUNT_PREFIX + id)).charName, next.charName);
+  assert.equal(storage.getItem("lbt_accounts_index_write_lock"), null);
+  assert.equal(storage.getItem("lbt_write_lock_account_" + id), null);
+});
+
+test("Web Locks 非対応端末ではロックキーの容量不足時に重複復旧世代を整理して再試行する", async () => {
+  const id = "acc-tablet-fallback-lock";
+  const original = JSON.stringify({ schemaVersion: 5, charName: "保存前" });
+  const backupPrefix = ACCOUNT_PREFIX + id + ".backup.";
+  const index = JSON.stringify({ version: 1, accounts: [
+    { id, name: "代替ロック", purpose: "", createdAt: 1, updatedAt: 1 }
+  ] });
+  const storage = createStorage({
+    [INDEX_KEY]: index,
+    [ACCOUNT_PREFIX + id]: original,
+    [ACTIVE_KEY]: id,
+    [backupPrefix + "100.old.0"]: JSON.stringify({ schemaVersion: 5, charName: "古い復旧A" }),
+    [backupPrefix + "200.old.1"]: JSON.stringify({ schemaVersion: 5, charName: "古い復旧B" })
+  });
+  const normalSetItem = storage.setItem.bind(storage);
+  storage.setItem = (key, value) => {
+    if ((key === "lbt_accounts_index_write_lock" || key.startsWith("lbt_write_lock_account_"))
+      && storage.keys().filter((item) => item.startsWith(backupPrefix)).length >= 2) {
+      throw Object.assign(new Error("quota exceeded"), { name: "QuotaExceededError", code: 22 });
+    }
+    return normalSetItem(key, value);
+  };
+  const accounts = loadAccounts(storage);
+  const next = { schemaVersion: 5, charName: "代替ロックで保存" };
+
+  assert.equal(await accounts.saveActiveAsync(next, id), true,
+    "重複復旧世代を一つ整理してロック確保を再試行する");
+  assert.equal(JSON.parse(storage.getItem(ACCOUNT_PREFIX + id)).charName, next.charName);
+  const remainingBackups = storage.keys().filter((key) => key.startsWith(backupPrefix));
+  assert.ok(remainingBackups.length >= 1, "最後の復旧コピーは残す");
+  assert.ok(remainingBackups.some((key) => storage.getItem(key) === original),
+    "保存直前の現行本体を復旧できる");
+  assert.equal(storage.getItem(backupPrefix + "100.old.0"), null,
+    "最古の重複復旧世代だけを整理する");
 });
 
 test("復旧コピーが上限の状態で容量不足になっても、古い重複世代を整理して保存する", () => {
