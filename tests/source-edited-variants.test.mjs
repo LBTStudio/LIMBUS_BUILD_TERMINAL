@@ -193,11 +193,40 @@ test("解析前E.G.Oを初めて確定保存した場合は、解析後版とし
 test("UIには人格とE.G.Oの原典／解析後を切り替える選択肢がある", () => {
   assert.match(personaUiSource, /同期前（原典）/);
   assert.match(personaUiSource, /同期後（保存版）/);
+  assert.match(personaUiSource, /persona-version-tag/);
+  assert.match(personaUiSource, /selectedPersonaVariant === variant/);
   assert.match(personaUiSource, /sourceVariant: variant === "source"/);
-  assert.match(personaUiSource, /state\?\.personaViewVariant === "source"/);
+  assert.match(personaUiSource, /variant === "source" \? state\.personaViewVariant === "source"/);
+  assert.match(personaUiSource, /\(entry\?\.variant \|\| "saved"\) === variant/);
   assert.match(personaUiSource, /const saved = state\.personaViewVariant === "source" \? null/);
   assert.match(egoUiSource, /__variant: "source"/);
   assert.match(egoUiSource, /__variant: "analyzed"/);
   assert.match(egoUiSource, /原典 \/ 解析前/);
   assert.match(egoUiSource, /解析後 \/ 保存版/);
+});
+
+
+test("保存済み人格は原典カードと保存版カードへ分かれ、選択版の情報を維持する", () => {
+  const helper = personaUiSource.match(/function expandPersonaVersionEntries\(entries\) \{[\s\S]*?\n\}/);
+  assert.ok(helper, "人格カードの版展開ヘルパーが存在する");
+  const context = {};
+  vm.createContext(context);
+  vm.runInContext(`${helper[0]}; globalThis.expand = expandPersonaVersionEntries;`, context);
+
+  const source = { no: 17, name: "原典人格" };
+  const saved = { no: 17, name: "保存版人格" };
+  const rosterEntry = { build: { personaSrc: saved } };
+  const variants = Array.from(context.expand([{ p: saved, source, saved, mode: "n", roster: rosterEntry }]));
+
+  assert.equal(variants.length, 2);
+  assert.deepEqual(variants.map((entry) => entry.variant), ["source", "saved"]);
+  assert.deepEqual(variants.map((entry) => entry.p.name), ["原典人格", "保存版人格"]);
+  assert.equal(variants[0].roster, variants[1].roster);
+
+  const unedited = Array.from(context.expand([{ p: source, mode: "n" }]));
+  assert.equal(unedited.length, 1);
+  assert.equal(unedited[0].variant, "saved");
+  const custom = Array.from(context.expand([{ p: saved, source, saved, mode: "custom", roster: rosterEntry }]));
+  assert.equal(custom.length, 1, "カスタム人格は従来どおり一枚だけ");
+  assert.equal(custom[0].variant, "saved");
 });
