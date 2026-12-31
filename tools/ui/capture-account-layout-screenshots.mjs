@@ -126,7 +126,11 @@ async function prepare(page) {
     };
     return visible(desktop) || visible(mobile);
   }, null, { timeout: 30000 });
-  const viewportLabel = page.viewportSize()?.width <= 640 ? "390" : "1440";
+  const viewport = page.viewportSize();
+  const viewportLabel = viewport.width <= 640 ? "390"
+    : viewport.width === 768 && viewport.height === 1024 ? "768-tablet-portrait"
+      : viewport.width === 1024 && viewport.height === 768 ? "1024-tablet"
+        : "1440";
   await page.screenshot({
     path: path.join(OUT, `home-character-switcher-entry-${viewportLabel}.png`),
     fullPage: false,
@@ -268,7 +272,7 @@ async function verifyAutosaveRoundTrip(browser, page, viewportName) {
   const storageState = await page.context().storageState();
   const verificationContext = await browser.newContext({
     viewport: page.viewportSize(),
-    deviceScaleFactor: viewportName === "1024-tablet" ? 2 : 1,
+    deviceScaleFactor: viewportName.includes("tablet") ? 2 : 1,
     isMobile: viewportName === "390",
     hasTouch: viewportName !== "1440",
     storageState
@@ -662,6 +666,7 @@ async function main() {
     const results = [];
     results.push(await capture(browser, "1440", 1440, 1000));
     results.push(await capture(browser, "1024-tablet", 1024, 768));
+    results.push(await capture(browser, "768-tablet-portrait", 768, 1024));
     results.push(await capture(browser, "390", 390, 844));
     await writeFile(path.join(OUT, "manifest.json"), JSON.stringify({
       generatedAt: new Date().toISOString(),
