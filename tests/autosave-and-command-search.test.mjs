@@ -14,6 +14,9 @@ test("端末内自動保存は成功と失敗を区別し、保存不能時に�
   assert.match(state, /phase: "error", savedAt: null, error:/);
   assert.match(state, /saveStatus/);
   assert.match(state, /const saveGenerationRef = React\.useRef\(0\)/);
+  assert.match(state, /const LOCAL_ACCOUNT_BACKUP_INTERVAL_MS = 60 \* 60 \* 1000/);
+  assert.match(state, /window\.LBT_accounts\?\.testStorageWritable\?\.\(\)/);
+  assert.ok(state.indexOf("const persist = (options = {}) => {") < state.indexOf("const probe = window.LBT_accounts?.testStorageWritable?.()"), "storage probe runs after the save effect is installed");
   assert.match(state, /isCurrentEffect\(\)/);
   assert.match(state, /failure\.code === "write-lock-busy"/);
   assert.match(state, /error\?\.name === "AbortError" \? "write-lock-busy" : "account-lock-failed"/);
