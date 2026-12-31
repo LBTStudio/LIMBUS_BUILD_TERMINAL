@@ -3992,10 +3992,18 @@ function acquireStorageLease(key) {
   }
   const marker = `${Date.now()}|${Math.random().toString(36).slice(2)}`;
   /* Web Locks 非対応ブラウザーの代替ロックも保存容量を使う。
-     満杯の端末ではロック確保前に重複復旧世代を整理して再試行する。 */
-  const stored = retryAccountStorageWriteAfterBackupPrune(() =>
-    writeStorageRaw(key, marker) && readStorageRaw(key) === marker
-  );
+     まず重複世代を整理し、それでも不足する場合は現行アカウントの
+     既存復旧枠を現在の本体で置き換えて空きを確保してから再試行する。 */
+  const writeLease = () =>
+    writeStorageRaw(key, marker) && readStorageRaw(key) === marker;
+  const backupAccountId = key.startsWith(ACCOUNT_WRITE_LOCK_PREFIX)
+    ? key.slice(ACCOUNT_WRITE_LOCK_PREFIX.length)
+    : key === ACCOUNT_INDEX_LOCK_KEY ? String(readStorageRaw(ACCOUNT_ACTIVE_KEY) || "") : "";
+  const currentBody = backupAccountId
+    ? readStorageRaw(ACCOUNT_PREFIX + backupAccountId) : null;
+  const stored = currentBody != null
+    ? retryAccountStorageWriteWithCurrentBackup(backupAccountId, currentBody, writeLease)
+    : retryAccountStorageWriteAfterBackupPrune(writeLease);
   if (!stored) {
     window.__LBT_LAST_SAVE_FAILURE__ =
       window.__LBT_STORAGE_WRITE_FAILURE__?.code || "storage-write-failed";
