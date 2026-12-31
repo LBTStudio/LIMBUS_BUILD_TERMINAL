@@ -385,6 +385,65 @@ test("復旧コピーが上限の状態で容量不足になっても、古い�
   assert.ok(backups.some((key) => storage.getItem(key) === original), "上書き前の本体は復旧コピーとして残す");
 });
 
+test("人格データ本体が増大して容量超過した場合も、重複復旧世代を整理してから本体を書き込む", () => {
+  const id = "acc-tablet-body-growth";
+  const index = JSON.stringify({ version: 1, accounts: [{ id, name: "タブレット用", purpose: "", createdAt: 1, updatedAt: 1 }] });
+  const original = JSON.stringify({ schemaVersion: 5, charName: "更新前の本体" });
+  const initial = {
+    [INDEX_KEY]: index,
+    [ACCOUNT_PREFIX + id]: original,
+    [ACTIVE_KEY]: id,
+    [ACCOUNT_PREFIX + id + ".backup.100.old.0"]: JSON.stringify({ schemaVersion: 5, charName: "さらに古い退避" }),
+    [ACCOUNT_PREFIX + id + ".backup.200.old.1"]: JSON.stringify({ schemaVersion: 5, charName: "古い退避" })
+  };
+  const storage = createStorage(initial);
+  const setItem = storage.setItem.bind(storage);
+  storage.setItem = (key, value) => {
+    const backupPrefix = ACCOUNT_PREFIX + id + ".backup.";
+    const backupCount = storage.keys().filter((item) => item.startsWith(backupPrefix)).length;
+    if (key === ACCOUNT_PREFIX + id && String(value).length > original.length && backupCount >= 3) {
+      throw Object.assign(new Error("quota exceeded"), { name: "QuotaExceededError", code: 22 });
+    }
+    return setItem(key, value);
+  };
+
+  const accounts = loadAccounts(storage);
+  const next = { schemaVersion: 5, charName: "容量増大後の人格・所持金データ", ledger: "x".repeat(4000) };
+  assert.equal(accounts.saveActive(next, id), true, "古い重複バックアップを整理した後に本体保存を再試行する");
+  assert.equal(JSON.parse(storage.getItem(ACCOUNT_PREFIX + id)).charName, next.charName);
+  const backups = storage.keys().filter((key) => key.startsWith(ACCOUNT_PREFIX + id + ".backup."));
+  assert.ok(backups.length >= 1, "対象アカウントの最後の復旧コピーを保持する");
+  assert.ok(backups.some((key) => storage.getItem(key) === original), "保存直前の現行本体を復旧できる");
+});
+
+test("revision書き込みが一時的な容量不足で失敗しても、空き容量回復後に同じ画面から再保存できる", () => {
+  const id = "acc-tablet-retry-revision";
+  const index = JSON.stringify({ version: 1, accounts: [{ id, name: "タブレット用", purpose: "", createdAt: 1, updatedAt: 1 }] });
+  const original = JSON.stringify({ schemaVersion: 5, charName: "更新前" });
+  const storage = createStorage({
+    [INDEX_KEY]: index,
+    [ACCOUNT_PREFIX + id]: original,
+    [ACTIVE_KEY]: id
+  });
+  const setItem = storage.setItem.bind(storage);
+  let quotaBlocked = true;
+  storage.setItem = (key, value) => {
+    if (quotaBlocked && key === "lbt_revision_account_" + id && String(value) === "1") {
+      throw Object.assign(new Error("quota exceeded"), { name: "QuotaExceededError", code: 22 });
+    }
+    return setItem(key, value);
+  };
+
+  const accounts = loadAccounts(storage);
+  const next = { schemaVersion: 5, charName: "再試行後" };
+  assert.equal(accounts.saveActive(next, id), false, "容量不足中は保存成功と扱わない");
+  assert.equal(storage.getItem(ACCOUNT_PREFIX + id), original, "保存本体を変更しない");
+  quotaBlocked = false;
+  assert.equal(accounts.saveActive(next, id), true, "一時的な失敗で永久ブロックしない");
+  assert.equal(JSON.parse(storage.getItem(ACCOUNT_PREFIX + id)).charName, "再試行後");
+});
+
+
 
 
 test("別タブの旧セーブ移行が割り込んでも、両方の作成済み保存本体を索引に残す", () => {
