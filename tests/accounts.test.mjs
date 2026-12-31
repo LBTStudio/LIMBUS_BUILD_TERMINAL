@@ -571,6 +571,52 @@ test("人格データ本体が増大して容量超過した場合も、重複�
   assert.ok(backups.some((key) => storage.getItem(key) === original), "保存直前の現行本体を復旧できる");
 });
 
+test("1時間の復旧間隔内に本体だけ増大しても、唯一のバックアップを現行データへ更新して保存する", async () => {
+  const id = "acc-tablet-body-growth-single-backup";
+  const now = 1_700_000_000_000;
+  const original = JSON.stringify({ schemaVersion: 5, charName: "現行", memo: "小さい本体" });
+  const oldBackup = JSON.stringify({
+    schemaVersion: 5, charName: "古い復旧", memo: "x".repeat(2200)
+  });
+  const backupKey = ACCOUNT_PREFIX + id + ".backup." + now + ".only.0";
+  const index = JSON.stringify({ version: 1, accounts: [
+    { id, name: "復旧枠を再利用", purpose: "", createdAt: 1, updatedAt: 1 }
+  ] });
+  const storage = createStorage({
+    [INDEX_KEY]: index,
+    [ACCOUNT_PREFIX + id]: original,
+    [ACTIVE_KEY]: id,
+    [backupKey]: oldBackup
+  });
+  const normalSetItem = storage.setItem.bind(storage);
+  const usage = () => storage.keys().reduce((total, key) =>
+    total + key.length + String(storage.getItem(key) || "").length, 0);
+  const quota = usage() + 300;
+  storage.setItem = (key, value) => {
+    const old = storage.getItem(key);
+    const projected = usage() - (old == null ? 0 : key.length + String(old).length)
+      + key.length + String(value).length;
+    if (projected > quota) {
+      throw Object.assign(new Error("quota exceeded"), { name: "QuotaExceededError", code: 22 });
+    }
+    return normalSetItem(key, value);
+  };
+  class ClockDate extends Date { static now() { return now; } }
+  const accounts = loadAccounts(storage, { Date: ClockDate });
+  const next = {
+    schemaVersion: 5,
+    charName: "更新後",
+    memo: "y".repeat(1200)
+  };
+
+  assert.equal(await accounts.saveActiveAsync(next, id), true,
+    "1時間未満でも、唯一の復旧枠を現行本体に更新して容量を確保する");
+  assert.equal(storage.getItem(backupKey), original,
+    "退避枠は保存直前の本体を保持する");
+  assert.equal(JSON.parse(storage.getItem(ACCOUNT_PREFIX + id)).charName, "更新後",
+    "容量解消後に拡大した本体を保存する");
+});
+
 test("revision書き込みが一時的な容量不足で失敗しても、空き容量回復後に同じ画面から再保存できる", () => {
   const id = "acc-tablet-retry-revision";
   const index = JSON.stringify({ version: 1, accounts: [{ id, name: "タブレット用", purpose: "", createdAt: 1, updatedAt: 1 }] });
