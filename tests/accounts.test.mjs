@@ -340,6 +340,52 @@ test("アクセス時のゲートは保存領域が使えるときだけ出す",
   assert.equal(blocked.storageAvailable(), false, "使えない端末では素通し（入口を塞がない）");
 });
 
+test("localStorage の取得はできても書き込み拒否される端末を識別する", () => {
+  const storage = createStorage();
+  storage.setItem = () => {
+    throw Object.assign(new Error("quota exceeded"), { name: "QuotaExceededError", code: 22 });
+  };
+  const accounts = loadAccounts(storage);
+  assert.equal(accounts.storageAvailable(), true, "APIが見えることと書き込み可能性は別");
+  const result = accounts.testStorageWritable();
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "storage-quota");
+});
+
+test("復旧コピーが上限の状態で容量不足になっても、古い重複世代を整理して保存する", () => {
+  const id = "acc-tablet-quota";
+  const index = JSON.stringify({ version: 1, accounts: [{ id, name: "タブレット用", purpose: "", createdAt: 1, updatedAt: 1 }] });
+  const original = JSON.stringify({ schemaVersion: 5, charName: "更新前の本体" });
+  const initial = {
+    [INDEX_KEY]: index,
+    [ACCOUNT_PREFIX + id]: original,
+    [ACTIVE_KEY]: id
+  };
+  for (let i = 0; i < 10; i += 1) {
+    initial[ACCOUNT_PREFIX + id + ".backup." + (100 + i) + ".old." + i] =
+      JSON.stringify({ schemaVersion: 5, charName: "過去の復旧世代" + i });
+  }
+  const storage = createStorage(initial);
+  const setItem = storage.setItem.bind(storage);
+  storage.setItem = (key, value) => {
+    const prefix = ACCOUNT_PREFIX + id + ".backup.";
+    if (String(key).startsWith(prefix) && storage.getItem(key) == null
+      && storage.keys().filter((item) => item.startsWith(prefix)).length >= 10) {
+      throw Object.assign(new Error("quota exceeded"), { name: "QuotaExceededError", code: 22 });
+    }
+    return setItem(key, value);
+  };
+
+  const accounts = loadAccounts(storage);
+  const next = { schemaVersion: 5, charName: "タブレットで更新した本体" };
+  assert.equal(accounts.saveActive(next, id), true, "旧世代整理後に新しい保存へ進める");
+  assert.equal(JSON.parse(storage.getItem(ACCOUNT_PREFIX + id)).charName, "タブレットで更新した本体");
+  const backups = storage.keys().filter((key) => key.startsWith(ACCOUNT_PREFIX + id + ".backup."));
+  assert.equal(backups.length, 10, "復旧コピーの上限を超えない");
+  assert.ok(backups.some((key) => storage.getItem(key) === original), "上書き前の本体は復旧コピーとして残す");
+});
+
+
 
 test("別タブの旧セーブ移行が割り込んでも、両方の作成済み保存本体を索引に残す", () => {
   const storage = createStorage({ [LEGACY_KEY]: legacyStateJson() });
