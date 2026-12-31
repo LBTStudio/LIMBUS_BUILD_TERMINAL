@@ -20,7 +20,7 @@ function assertNear(actual, expected, message) {
 function compileBcdiceIntegerExpression(expression, buffName) {
   const jsExpression = String(expression)
     .replaceAll(`{${buffName}}`, "x")
-    .replace(/\(\((x\+\d+)\)\/(\d+)\)/g, "Math.floor(($1)/$2)");
+    .replace(/(\([^()]*\)|x)\/(\d+)F/g, "Math.floor(($1)/$2)");
   return new Function("x", "return " + jsExpression);
 }
 
@@ -1165,7 +1165,7 @@ test("湯の花運送会社員の温度10以上補正は短い式でダイス別
   const parsed=generator.collectOwnUniqueScales(state).find((entry)=>
     entry.buff==="温度"&&entry.kind==="damage"&&entry.scope.dieEffectContains==="火傷");
   assert.ok(parsed,"火傷を付与するダイス限定のダメージ補正を抽出する");
-  assert.equal(parsed.expr,"(({温度}+89)/99)");
+  assert.equal(parsed.expr,"(({温度}+89)/99F)");
   const formula=generator.resolveFormulas(state).find((entry)=>entry.name==="DM_S4_D1");
   assert.ok(formula,"該当ダイス専用のDM式を生成する");
   assert.ok(formula.expr.length < 200,"DM式を巨大な補間式で膨らませない");
@@ -1173,4 +1173,75 @@ test("湯の花運送会社員の温度10以上補正は短い式でダイス別
   assert.match(palette,/\/\/DM_S4_D1=/);
   assert.ok(palette.length < 2500,"チャットパレットへ巨大な数式を展開しない");
   assert.doesNotMatch(palette,/\{温度\}-\d+\)\/-\d+/);
+});
+
+test("上限99の段階補正は整数除算1回で表し、全値域で上限を正確に適用する", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"圧縮段階",max:99,initial:0,desc:""}];
+  state.skills=[{
+    rank:"スキル1",name:"上限つき段階補正",type:"斬撃",effect:"自分の圧縮段階3ごとにダメージ量+2（最大10）",
+    dice:[{roll:"1d6",effect:""}]
+  }];
+  const parsed=generator.collectOwnUniqueScales(state).find((entry)=>entry.buff==="圧縮段階"&&entry.kind==="damage");
+  assert.ok(parsed);
+  assert.ok(parsed.expr.length<160,"段階数に比例して式が伸びない");
+  assert.match(parsed.expr,/\/\d+F/,"段階計算に切り捨てを明示する");
+  const evaluate=compileBcdiceIntegerExpression(parsed.expr,"圧縮段階");
+  for(let value=0;value<=99;value++){
+    assertNear(evaluate(value),Math.min(Math.floor(value/3)*2,10),"固有値="+value);
+  }
+});
+
+test("上限99の上限付き除算は値域に関係なく補正を保持し、短い式で飽和する", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"割算検証",max:99,initial:0,desc:""}];
+  state.skills=[{
+    rank:"スキル1",name:"上限つき除算",type:"斬撃",effect:"自分の割算検証/3だけダメージ量+2（最大10）",
+    dice:[{roll:"1d6",effect:""}]
+  }];
+  const parsed=generator.collectOwnUniqueScales(state).find((entry)=>entry.buff==="割算検証"&&entry.kind==="damage");
+  assert.ok(parsed,"上限20を超えても補正を捨てない");
+  assert.ok(parsed.expr.length<180,"上限付き除算を補間多項式へ展開しない");
+  const evaluate=compileBcdiceIntegerExpression(parsed.expr,"割算検証");
+  for(let value=0;value<=99;value++){
+    assertNear(evaluate(value),Math.min(value/3*2,10),"固有値="+value);
+  }
+});
+
+test("複合条件の「60以上」はゲームシステム依存の除算にせず全整数値で厳密に判定する", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"複合条件値",max:99,initial:0,desc:""}];
+  state.skills=[{
+    rank:"スキル1",name:"複合条件",type:"斬撃",
+    effect:"自分の複合条件値が60以上なら、複合条件値3ごとにスキル威力+1（最大2）",
+    dice:[{roll:"1d6",effect:""}]
+  }];
+  const parsed=generator.collectOwnUniqueScales(state).find((entry)=>entry.buff==="複合条件値"&&entry.kind==="skill");
+  assert.ok(parsed);
+  assert.match(parsed.expr,/\/99F/,"複合条件ゲートに切り捨てを指定する");
+  const evaluate=compileBcdiceIntegerExpression(parsed.expr,"複合条件値");
+  for(let value=0;value<=99;value++){
+    assertNear(evaluate(value),value>=60?2:0,"固有値="+value);
+  }
+});
+
+test("上限なしのNごと補正も短い整数除算式で表す", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"無上限段階",max:99,initial:0,desc:""}];
+  state.skills=[{
+    rank:"スキル1",name:"上限なし段階",type:"斬撃",effect:"自分の無上限段階10ごとにダメージ量+1",
+    dice:[{roll:"1d6",effect:""}]
+  }];
+  const parsed=generator.collectOwnUniqueScales(state).find((entry)=>entry.buff==="無上限段階"&&entry.kind==="damage");
+  assert.ok(parsed);
+  assert.ok(parsed.expr.length<60);
+  assert.match(parsed.expr,/\/10F/);
+  const evaluate=compileBcdiceIntegerExpression(parsed.expr,"無上限段階");
+  for(let value=0;value<=99;value++){
+    assertNear(evaluate(value),Math.floor(value/10),"固有値="+value);
+  }
 });
