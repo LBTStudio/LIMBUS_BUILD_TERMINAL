@@ -3904,7 +3904,7 @@ function saveActiveAccountState(state, accountId) {
   const nextRevision = currentRevision + 1;
   const revisionKey = ACCOUNT_REVISION_PREFIX + targetId;
   const previousRevisionRaw = readStorageRaw(revisionKey);
-  const revisionWritten = retryAccountStorageWriteAfterBackupPrune(() =>
+  const revisionWritten = retryAccountStorageWriteWithCurrentBackup(targetId, existing, () =>
     writeStorageRaw(revisionKey, String(nextRevision))
       && readStorageRaw(revisionKey) === String(nextRevision)
   );
@@ -3929,7 +3929,7 @@ function saveActiveAccountState(state, accountId) {
     return false;
   }
 
-  const bodyWriteOk = retryAccountStorageWriteAfterBackupPrune(() =>
+  const bodyWriteOk = retryAccountStorageWriteWithCurrentBackup(targetId, existing, () =>
     writeStorageRaw(key, serialized) && readStorageRaw(key) === serialized
   );
   const bodyAfterWrite = readStorageRaw(key);
@@ -4592,6 +4592,15 @@ function retryAccountStorageWriteAfterBackupPrune(write) {
     if (window.__LBT_STORAGE_WRITE_FAILURE__?.code !== "storage-quota") break;
   }
   return false;
+}
+/* revision / 本体への更新で容量不足になった場合は、重複世代を整理した後、
+   既存バックアップキーを現行本体で置き換えて空きを作れるか試す。
+   setItem は原子的なので置換自体に失敗しても旧バックアップは残る。 */
+function retryAccountStorageWriteWithCurrentBackup(accountId, currentRaw, write) {
+  const saved = retryAccountStorageWriteAfterBackupPrune(write);
+  if (saved || window.__LBT_STORAGE_WRITE_FAILURE__?.code !== "storage-quota") return saved;
+  if (!replaceBackupWithCurrentBody(accountId, currentRaw)) return false;
+  return retryAccountStorageWriteAfterBackupPrune(write);
 }
 function latestAccountBackupTimestamp(accountId) {
   const storage = lbtStorage();
