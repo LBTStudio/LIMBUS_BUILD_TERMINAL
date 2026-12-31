@@ -435,6 +435,28 @@ test("Web Locks 非対応端末ではロックキーの容量不足時に重複�
     "最古の重複復旧世代だけを整理する");
 });
 
+test("ロック待ちの後に古い保存要求が無効化された場合は最新本体を上書きしない", async () => {
+  const id = "acc-stale-async-save";
+  const original = JSON.stringify({ schemaVersion: 5, charName: "離脱時に同期保存された最新状態" });
+  const index = JSON.stringify({ version: 1, accounts: [
+    { id, name: "古い要求の破棄", purpose: "", createdAt: 1, updatedAt: 1 }
+  ] });
+  const storage = createStorage({
+    [INDEX_KEY]: index,
+    [ACCOUNT_PREFIX + id]: original,
+    [ACTIVE_KEY]: id
+  });
+  const accounts = loadAccounts(storage);
+  const stale = { schemaVersion: 5, charName: "ロック待ち中の古いstate" };
+
+  assert.equal(await accounts.saveActiveAsync(stale, id, () => false), true,
+    "古い要求は成功扱いのno-opとして終了する");
+  assert.equal(storage.getItem(ACCOUNT_PREFIX + id), original,
+    "同期フラッシュで保存された最新本体を古いstateで巻き戻さない");
+  assert.equal(storage.getItem("lbt_revision_account_" + id), null,
+    "破棄した要求はrevisionを進めない");
+});
+
 test("ロック用キーの容量不足を解消できない場合は本体と唯一の復旧コピーを保持する", async () => {
   const id = "acc-tablet-lock-quota-hard-limit";
   const original = JSON.stringify({ schemaVersion: 5, charName: "唯一の保存本体" });
