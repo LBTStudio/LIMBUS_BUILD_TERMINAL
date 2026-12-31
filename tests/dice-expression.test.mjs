@@ -131,7 +131,7 @@ test("固有バフ由来の自動代入式は四則演算だけで出力し、�
   const mt = formulas.find((formula) => formula.name === "MT");
   const mdt = formulas.find((formula) => formula.name === "MDT");
 
-  assert.match(dm.expr, /\(\{指令の加護\}\/3\)/);
+  assert.match(dm.expr, /\(\{指令の加護\}\/3F\)/);
   assert.doesNotMatch(dm.expr, /floor|>=|<=|>|</);
   // 最大値9との完全一致は、整数入力0〜9で9のときだけ1になる。
   const exactMatch = generator.collectOwnUniqueScales(state).find((entry) => entry.buff === "指令の加護" && entry.kind === "match");
@@ -162,7 +162,7 @@ test("固有バフ名を分子にしたスケーリング記述はそのバフ�
   state.uniqueBuffs = [{ name: "指令の加護", max: 9, desc: "指令の加護/3だけダメージ量増加" }];
 
   const dm = generator.resolveFormulas(state).find((f) => f.name === "DM");
-  assert.match(dm.expr, /\(\{指令の加護\}\/3\)/);
+  assert.match(dm.expr, /\(\{指令の加護\}\/3F\)/);
 });
 
 test("上限が閾値の2倍以上ある固有バフも、整数全域で正確な0/1条件にする", () => {
@@ -321,7 +321,7 @@ test("通常守備とマッチ可能守備でDT/MDTを使い分け、マッチ�
   assert.equal(dt.expr.includes("{マッチ威力低下}"), false);
   assert.match(mdt.expr, /\{マッチ威力増加\}/);
   assert.match(mdt.expr, /\{マッチ威力低下\}/);
-  assert.match(mdt.expr, /\(\{マッチ補正の加護\}\/3\)/);
+  assert.match(mdt.expr, /\(\{マッチ補正の加護\}\/3F\)/);
   assert.ok(palette.includes("+{DT} 0：判定"));
   assert.ok(palette.includes("+{DT} 1：判定"));
   assert.ok(palette.includes("+{MDT} 2：判定"));
@@ -573,7 +573,7 @@ test("固有欄の「数値」は、その説明文の所有者自身の値と�
   const formulas=generator.resolveFormulas(state);
   const damage=formulas.find((f)=>f.name==="DM");
   const match=formulas.find((f)=>f.name==="MT");
-  assert.equal((damage.expr.match(/\{指令の加護\}\/3/g)||[]).length,1,"既存共通解析と重複して加算しない");
+  assert.equal((damage.expr.match(/\{指令の加護\}\/3F/g)||[]).length,1,"既存共通解析と重複して加算しない");
   assert.match(match.expr,/\{指令の加護\}/);
 });
 
@@ -764,16 +764,16 @@ test("一つの固有説明文に複数補正が読点で続いても、それ�
   const parsed=generator.collectOwnUniqueScales(state);
   const division=parsed.find((entry)=>entry.kind==="damage");
   const exact=parsed.find((entry)=>entry.kind==="match");
-  assert.ok(division&&division.expr.includes("{指令の加護}/3"),"数値/3だけは直接除算を維持する");
+  assert.ok(division&&division.expr.includes("{指令の加護}/3F"),"数値/3だけは直接除算を維持する");
   assert.ok(exact,"9との完全一致式を生成する");
   const evaluateExact=compileBcdiceIntegerExpression(exact.expr, "指令の加護");
   for(let value=0;value<=9;value++)assertNear(evaluateExact(value),value===9?1:0,"完全一致、固有値="+value);
   const formulas=generator.resolveFormulas(state);
   const dm=formulas.find((f)=>f.name==="DM");
   const mt=formulas.find((f)=>f.name==="MT");
-  assert.ok(dm.expr.includes("{指令の加護}/3"));
+  assert.ok(dm.expr.includes("{指令の加護}/3F"));
   assert.ok(mt.expr.includes("{指令の加護}"));
-  assert.doesNotMatch(mt.expr,/\{指令の加護\}\/3/,"前段の直接除算をマッチ威力へ再利用しない");
+  assert.doesNotMatch(mt.expr,/\{指令の加護\}\/3F/,"前段の直接除算をマッチ威力へ再利用しない");
 });
 
 test("固有説明文でスキル名を指定した追加効果は、そのスキル専用式だけへ反映する", () => {
