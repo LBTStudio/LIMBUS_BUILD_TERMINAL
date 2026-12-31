@@ -21,7 +21,7 @@
 "use strict";
 
 /* ==== GENERATED (tools/sync-asset-versions.mjs) ==== */
-const CACHE_NAME = "lbt-00cdf598";
+const CACHE_NAME = "lbt-14ec673c";
 const PRECACHE_URLS = [
   "index.html",
   "share.html",
@@ -61,7 +61,7 @@ const PRECACHE_URLS = [
   "data/items.json?v=b185394a",
   "data/provenance/persona-origins.json?v=29d99df2",
   "data/special-items.json?v=aaa21cfb",
-  "js/App.js?v=6f13979e",
+  "js/App.js?v=6e007d00",
   "js/DataQuality.js?v=a8365c72",
   "js/InlineEffectGlossary.js?v=394bdc47",
   "js/ItemCodex.js?v=3c394422",
@@ -69,7 +69,7 @@ const PRECACHE_URLS = [
   "js/OtherSections.js?v=4a486b4b",
   "js/PersonaCodex.js?v=2cf1eef4",
   "js/SkillDeck.js?v=f01e2426",
-  "js/accounts-ui.js?v=753258be",
+  "js/accounts-ui.js?v=8c359529",
   "js/cloud-backup.js?v=53f97d93",
   "js/core.js?v=6e4a5ff5",
   "js/discord-log-import.js?v=594fd319",
