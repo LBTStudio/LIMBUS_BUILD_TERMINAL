@@ -1886,7 +1886,17 @@ const EgoSection = ({ state, dispatch, ownedOnly: ownedOnlyProp = false }) => {
   const [creating, setCreating] = React.useState(false);
   const [newName, setNewName] = React.useState("");
   const [newRank, setNewRank] = React.useState("ZAYIN");
-  const catalogEgos = React.useMemo(() => [...(DB.egos || []), ...(state.roster?.egos || []).filter((entry) => entry.build?.__custom).map((entry) => entry.build)], [state.roster?.egos]);
+  const catalogEgos = React.useMemo(() => {
+    const variants = new Map();
+    (DB.egos || []).forEach((ego) => variants.set(`${ego.rank}:${ego.no}:source`, { ...ego, __variant: "source" }));
+    /* 解析後の保存ビルドを原典カードへ合成せず、別カードとして一覧へ追加する。 */
+    (state.roster?.egos || []).forEach((entry) => {
+      const build = entry?.build;
+      if (!build || typeof build !== "object" || Array.isArray(build)) return;
+      variants.set(`${entry.rank}:${entry.no}:analyzed`, { ...build, __variant: "analyzed" });
+    });
+    return [...variants.values()];
+  }, [state.roster?.egos]);
   const createEgo = (event) => {
     event.preventDefault();
     if (!newName.trim()) return;
@@ -1913,6 +1923,11 @@ const EgoSection = ({ state, dispatch, ownedOnly: ownedOnlyProp = false }) => {
   const editable = !!state.egoManual && !!state.ui.egoDetailSlot && !!state.egoSlots[state.ui.egoDetailSlot];
   const detailSlot = state.ui.egoDetailSlot;
   const setDetailSlot = (v) => dispatch({ type: "SET_UI", ui: { egoDetailSlot: v } });
+  const variantOfEgo = (ego) => {
+    if (ego?.__variant === "source" || ego?.__variant === "analyzed") return ego.__variant;
+    const owned = (state.roster?.egos || []).find((entry) => entry.rank === ego?.rank && String(entry.no) === String(ego?.no));
+    return owned?.build ? "analyzed" : "source";
+  };
   const getEgoAnalysisInfo = (rank, slot) => {
     const owned = (state.roster?.egos || []).find((entry) => entry.rank === rank && String(entry.no) === String(slot?.no));
     const alreadyAnalyzed = !!owned && (owned.analyzed === true || owned.analyzeMax === true);
@@ -1940,6 +1955,13 @@ const EgoSection = ({ state, dispatch, ownedOnly: ownedOnlyProp = false }) => {
     }
     const slot = detailSlot ? state.egoSlots[detailSlot] : null;
     if (!slot) return;
+    const owned = (state.roster?.egos || []).find((entry) => entry.rank === detailSlot && String(entry.no) === String(slot.no));
+    /* 原典表示中に解析を開始した場合、既存の解析後版があれば先に復元する。
+       原典の閲覧だけで保存ビルドを上書きすることはない。 */
+    if (variantOfEgo(slot) === "source" && owned?.build) {
+      dispatch({ type: "SET_EGO_SLOT", rank: detailSlot, value: owned.build, variant: "analyzed" });
+      dispatch({ type: "SET_UI", ui: { egoDetailSlot: detailSlot } });
+    }
     const info = getEgoAnalysisInfo(detailSlot, slot);
     if (info.cost && info.balance && Number(info.balance.shards) < Number(info.cost.shards)) {
       toast(`自我の欠片が足りません（必要 ${info.cost.shards} / 手持ち ${info.balance.shards}）`, "assertive");
@@ -2055,7 +2077,8 @@ const [ownedOnly, setOwnedOnly] = React.useState(false);
     const owned = source.filter((ego) => ownedKeys.has(`${ego.rank}:${ego.no}`));
     const seen = new Set();
     return [...recent, ...owned].filter((ego) => {
-      const key = `${ego.rank}:${ego.no}`;
+      /* 原典と解析後版は同じ rank/no でも別候補。重複排除でも版を含める。 */
+      const key = `${ego.rank}:${ego.no}:${variantOfEgo(ego)}`;
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
@@ -2066,27 +2089,27 @@ const [ownedOnly, setOwnedOnly] = React.useState(false);
   const equip = () => {
     if (!selected) return;
     recordRecentEgo(selected);
-    dispatch({ type: "SET_EGO_SLOT", rank: selected.rank, value: selected });
+    dispatch({ type: "SET_EGO_SLOT", rank: selected.rank, value: selected, variant: variantOfEgo(selected) });
     toast(`${selected.rank}: 『${selected.name}』を装備`);
   };
   /* 試着装備。購入も所持登録もせず、スロットだけ差し替える。
      「この E.G.O を買う価値があるか」を効果だけ見て判断したい時に使う。 */
   const previewEquip = () => {
     if (!selected) return;
-    dispatch({ type: "SET_EGO_SLOT", rank: selected.rank, value: selected, preview: true });
+    dispatch({ type: "SET_EGO_SLOT", rank: selected.rank, value: selected, preview: true, variant: variantOfEgo(selected) });
     toast(`${selected.rank}: 『${selected.name}』を試着しました（所持には入りません）`, "assertive");
   };
   const unequip = () => {
     if (!selected) return;
-    const slot = Object.entries(state.egoSlots || {}).find(([_, v]) => v && v.name === selected.name && String(v.no ?? "") === String(selected.no ?? ""))?.[0];
+    const slot = Object.entries(state.egoSlots || {}).find(([_, v]) => v && v.name === selected.name && String(v.no ?? "") === String(selected.no ?? "") && variantOfEgo(v) === variantOfEgo(selected))?.[0];
     if (slot) dispatch({ type: "SET_EGO_SLOT", rank: slot, value: null });
   };
   const clearSlot = (rk) => dispatch({ type: "SET_EGO_SLOT", rank: rk, value: null });
-  const currentSlot = selected ? Object.entries(state.egoSlots || {}).find(([_, v]) => v && v.name === selected.name && String(v.no ?? "") === String(selected.no ?? ""))?.[0] : null;
+  const currentSlot = selected ? Object.entries(state.egoSlots || {}).find(([_, v]) => v && v.name === selected.name && String(v.no ?? "") === String(selected.no ?? "") && variantOfEgo(v) === variantOfEgo(selected))?.[0] : null;
   const slotCards = EGO_RANKS.map((rk) => {
     const e = state.egoSlots[rk];
     const isDetailActive = detailSlot === rk;
-    const isSlotSelected = !!e && String(selected?.no ?? "") === String(e.no ?? "") && selected?.name === e.name;
+    const isSlotSelected = !!e && String(selected?.no ?? "") === String(e.no ?? "") && selected?.name === e.name && (!selected || variantOfEgo(e) === variantOfEgo(selected));
     return h(
       "div",
       {
@@ -2131,12 +2154,13 @@ const [ownedOnly, setOwnedOnly] = React.useState(false);
     );
   });
   const egoGrid = h("div", { className: "codex-grid", style: { gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))" } }, ...(visibleEgos.map((e) => {
-    const isEquipped = Object.values(state.egoSlots || {}).some((v) => v && String(v.no ?? "") === String(e.no ?? "") && v.name === e.name);
+    const variant = variantOfEgo(e);
+    const isEquipped = Object.values(state.egoSlots || {}).some((v) => v && String(v.no ?? "") === String(e.no ?? "") && v.name === e.name && variantOfEgo(v) === variant);
     return h(
       "div",
       {
-        key: `${e.rank}-${e.no}`,
-        className: `p-card${String(selected?.no ?? "") === String(e.no ?? "") && selected?.name === e.name ? " is-active" : ""}${isEquipped ? " is-equipped" : ""}`,
+        key: `${e.rank}-${e.no}-${variant}`,
+        className: `p-card${String(selected?.no ?? "") === String(e.no ?? "") && selected?.name === e.name && variantOfEgo(selected) === variant ? " is-active" : ""}${isEquipped ? " is-equipped" : ""}`,
         style: { "--sin-primary": `var(--rank-${e.rank})`, minHeight: 120 },
         onClick: () => setSelected(e),
         onDoubleClick: () => setSelected(e)
@@ -2145,6 +2169,7 @@ const [ownedOnly, setOwnedOnly] = React.useState(false);
         h("span", { className: "p-num" }, "No.", String(e.no).padStart(3, "0")),
         h("div", { className: "ego-card-marks" },
           h("span", { className: "badge", "data-rank": e.rank, style: { fontSize: "var(--fs-9)" } }, e.rank),
+          h("span", { className: "ego-version-tag", style: { fontSize: "var(--fs-9)", padding: "2px 5px", borderRadius: 3, color: variant === "source" ? "var(--tx-dim)" : "var(--gold)", border: "1px solid var(--line-dim)", background: variant === "source" ? "var(--surface-2)" : "var(--gold-tint)" } }, variant === "source" ? "原典 / 解析前" : "解析後 / 保存版"),
           (e.sub_skills || []).length > 0 ? h("span", { className: "ego-doka-badge", title: "同化スキル対応EGO" }, "◆ 同化") : null
         )
       ),
@@ -2158,7 +2183,7 @@ const [ownedOnly, setOwnedOnly] = React.useState(false);
         onClick: (event) => {
           event.stopPropagation();
           recordRecentEgo(e);
-          dispatch({ type: "SET_EGO_SLOT", rank: e.rank, value: e });
+          dispatch({ type: "SET_EGO_SLOT", rank: e.rank, value: e, variant });
           toast(`${e.rank}: 『${e.name}』を装備`);
         },
         title: "所持済みのこのE.G.Oを装備する"
