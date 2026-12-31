@@ -46,6 +46,10 @@ jobs:
           ruby-version: "3.3"
       - name: Install pinned BCDice parser
         run: gem install bcdice --version 3.17.0 --no-document
+      - name: Check native BCDice audit scripts
+        run: |
+          node --check tools/export-bcdice-expressions.mjs
+          ruby -c tools/audit-bcdice-expressions.rb
       - name: Verify emitted expressions with the native BCDice parsers
         run: node tools/export-bcdice-expressions.mjs | ruby tools/audit-bcdice-expressions.rb
       - name: Smoke-test deployed account recovery (main only, read-only)
