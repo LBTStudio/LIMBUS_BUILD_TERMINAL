@@ -693,13 +693,19 @@ function buildRosterDetailPersona(entry, fallback, variant = "saved") {
     keywords: Array.isArray(source.keywords) ? source.keywords.slice() : (persona.keywords || [])
   };
 }
-function resolveSelectedPersonaFromPool(pool, selectedPersona, selectedMode, variant = "saved") {
+function resolveSelectedPersonaFromPool(pool, selectedPersona, selectedMode, variant = "saved", state = null) {
   if (!selectedPersona || !Array.isArray(pool)) return selectedPersona || null;
   const selectedNo = String(selectedPersona.no ?? "");
   const matched = pool.find((entry) => entry?.mode === selectedMode
     && String(entry?.p?.no ?? "") === selectedNo);
   if (!matched) return selectedPersona;
   if (variant === "source" && matched.roster && matched.mode !== "custom") return matched.source || selectedPersona;
+  /* 装備中の原典表示が pool の優先候補になっていても、同期後版を選べば
+     所持レコードの保存ビルドを表示・再装備する。 */
+  if (variant === "saved" && matched.roster?.build && state?.personaViewVariant === "source"
+    && state.personaMode === matched.mode && String(state.personaNo) === selectedNo) {
+    return buildRosterDetailPersona(matched.roster, matched.source);
+  }
   return matched.p || selectedPersona;
 }
 function resolvePersonaCodexEntry(entry, fallback, state) {
@@ -960,7 +966,7 @@ const PersonaCodex = ({ state, dispatch, ownedOnly = false }) => {
     }).filter(Boolean);
     return [];
   }, [mode, favorites, historyRecent, roster, state]);
-  const selectedPersonaView = resolveSelectedPersonaFromPool(pool, selectedPersona, selectedPersonaMode, selectedPersonaVariant);
+  const selectedPersonaView = resolveSelectedPersonaFromPool(pool, selectedPersona, selectedPersonaMode, selectedPersonaVariant, state);
   React.useEffect(() => {
     if (selectedPersonaView && selectedPersonaView !== selectedPersona) setSelectedPersona(selectedPersonaView);
   }, [selectedPersonaView, selectedPersona]);
