@@ -5492,13 +5492,13 @@ function appReducer(state, action) {
       let personas = state.roster.personas.slice();
       const currentKey = state.personaMode != null && state.personaNo != null ? `${state.personaMode}:${state.personaNo}` : null;
       const currentBuild = createPersonaBuildSnapshot(state);
-      if (currentKey && currentBuild) {
+      if (currentKey && currentBuild && state.personaViewVariant !== "source") {
         const currentIndex = personas.findIndex((p) => `${p.mode}:${p.no}` === currentKey);
         if (currentIndex >= 0) personas[currentIndex] = { ...personas[currentIndex], build: currentBuild };
       }
       personas = personas.map((p) => ({ ...p, equipped: false }));
       const existing = personas.findIndex((p) => `${p.mode}:${p.no}` === uniqKey);
-      const savedBuild = existing >= 0 ? personas[existing].build : null;
+      const savedBuild = existing >= 0 && action.sourceVariant !== true ? personas[existing].build : null;
       if (existing >= 0) {
         personas[existing] = { ...personas[existing], equipped: true };
       } else {
@@ -5527,6 +5527,7 @@ function appReducer(state, action) {
         personaMode: mode,
         personaNo: no,
         personaSrc: src,
+        personaViewVariant: action.sourceVariant === true ? "source" : (savedBuild ? "saved" : "source"),
         syncedManual: false,
         // v48: 装備切替時は同期化モードをリセット
         // T35/T36: 装備切替時は前人格の戦闘設定を引き継がない（人格ごとに独立割り振り）。
@@ -5623,12 +5624,13 @@ function appReducer(state, action) {
         personaMode: null,
         personaNo: null,
         personaSrc: null,
+        personaViewVariant: null,
         syncedManual: false,
         roster: { ...state.roster, personas: state.roster.personas.map((p) => ({ ...p, equipped: false })) }
       });
     /* v48: 同期化＝手動編集モードのトグル */
     case "SET_SYNCED_MANUAL":
-      return { ...state, syncedManual: !!action.value };
+      return { ...state, syncedManual: !!action.value, ...(action.value ? { personaViewVariant: "saved" } : {}) };
     /* v49: 同期化時、装備中人格の名前/No/モードを書き換え（personaSrcも更新） */
     case "PATCH_PERSONA_META": {
       const patch = action.patch || {};
@@ -8181,6 +8183,7 @@ case "ADD_ENTRY":
         personaMode: isAffiliated ? affiliatedMode : "custom",
         personaNo: isAffiliated ? affiliatedSource.no : uid,
         personaSrc: importedSource,
+        personaViewVariant: "saved",
         syncedManual: !readOnlyShareImport,
         spirit: importedBuild.spirit,
         spiritMorale: importedBuild.spiritMorale,
@@ -8329,6 +8332,7 @@ case "ADD_ENTRY":
       const build = createPersonaBuildSnapshot(state);
       let personas = state.roster.personas.slice();
       const idx = personas.findIndex((p) => `${p.mode}:${p.no}` === uniqKey);
+      if (state.personaViewVariant === "source" && idx >= 0 && personas[idx].build) return state;
       if (idx >= 0) {
         const existing = personas[idx];
         personas[idx] = state.personaMode === "custom"
@@ -8351,7 +8355,7 @@ case "ADD_ENTRY":
           syncRank: null, syncMax: false, lcb: false, equipped: true, notes: "", build
         });
       }
-      return { ...state, roster: { ...state.roster, personas } };
+      return { ...state, roster: { ...state.roster, personas }, personaViewVariant: "saved" };
     }
     /* T36: 所持人格の保存ビルドを破棄して DB 既定に戻す */
     case "CLEAR_PERSONA_BUILD": {
