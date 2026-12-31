@@ -164,7 +164,7 @@ function scanEffectParagraphs(text) {
   // growing-buffer regex scans, which made long chained effects quadratic.
   const markerRe = new RegExp(TIMING_MARKER + "(?:\\uFF1A|:)", "y");
   const guardRe = new RegExp("(?:"
-    + TIMING_MARKER_GUARD_PREFIXES.join("|") + ")\\\\s{0,3}$");
+    + TIMING_MARKER_GUARD_PREFIXES.join("|") + ")\\s{0,3}$");
   const maxGuardLength = Math.max(0, ...TIMING_MARKER_GUARD_PREFIXES.map((prefix) => prefix.length)) + 3;
   const roundMarkerRe = new RegExp(ROUND_STAGE_MARKER, "y");
   const commaMarkerRe = new RegExp(TIMING_MARKER + "、", "y");
