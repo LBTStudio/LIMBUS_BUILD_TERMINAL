@@ -512,33 +512,15 @@ function ownUniqueScaleClauses(text) {
   return String(text || "").replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0)-0xFEE0))
     .replace(/[＋]/g,"+").replace(/[－−―]/g,"-").split(/[。\n；;]/u).map((v)=>v.trim()).filter(Boolean);
 }
-const OWN_UNIQUE_MAX_EXACT_RANGE = 20;
 const OWN_UNIQUE_MAX_FORMULA_LENGTH = 20000;
-function ownUniqueScaleNewton(variable, values) {
-  let row=values.map((value)=>Number(value));
-  const coefficients=[];
-  while(row.length){
-    coefficients.push(row[0]);
-    const next=[];
-    for(let index=0;index<row.length-1;index++)next.push(row[index+1]-row[index]);
-    row=next;
-  }
-  let inner=String(coefficients[coefficients.length-1]||0);
-  for(let order=coefficients.length-2;order>=1;order--){
-    inner="("+coefficients[order]+"+("+variable+"-"+order+")/"+(order+1)+"*"+inner+")";
-  }
-  return "("+coefficients[0]+"+"+variable+"*("+inner+"))";
-}
-/* 固有値は 0〜max の整数。BCDice の整数除算（F=切り捨て）を使えば、
-   しきい値 n 以上の真偽値は巨大な補間多項式なしで正確に表せる。
-   x が 0..max の範囲なら floor((x + max - n) / max) は、
-   x<n で0、x>=n で1になる。 */
+/* BCDiceの割り算はゲームシステムごとに既定の丸めが異なる。
+   閾値ゲートは必ず /F（切り捨て）を指定し、整数状態 0..max で0/1を固定する。 */
 function ownUniqueScaleGate(variable, threshold, max) {
   const n=Math.floor(Number(threshold)),upper=Math.floor(Number(max));
   if(!Number.isFinite(n)||!Number.isFinite(upper)||upper<=0)return "";
   if(n<=0)return "1";
   if(n>upper)return "0";
-  return "(("+variable+"+"+(upper-n)+")/"+upper+")";
+  return "(("+variable+"+"+(upper-n)+")/"+upper+"F)";
 }
 function ownUniqueScaleEquality(variable, threshold, max) {
   const n=Math.floor(Number(threshold));
@@ -549,19 +531,43 @@ function ownUniqueScaleEquality(variable, threshold, max) {
   if(!above)return "";
   return "("+at+"-"+above+")";
 }
+/* Nごとの段階補正を、閾値の列挙ではなく整数除算1回に圧縮する。
+   上限に達する場合だけ短い0/1ゲートで飽和させる。sourceMax は
+   「消費した燃料Nごと」など、参照対象の有効上限を表す。 */
 function ownUniqueScaleStep(variable, step, amount, cap, max, sourceMax=max) {
-  const stride=Math.max(1,Math.floor(Number(step)||1)),unit=Math.abs(Number(amount)),limit=Math.floor(Number(cap));
-  const upper=Math.min(max,Math.max(0,Number(sourceMax)||0));
-  if(!max||!unit||!limit||!upper)return "0";
-  const terms=[];
-  for(let n=1;n*stride<=upper&&(n-1)*unit<limit;n++){
-    const delta=Math.min(n*unit,limit)-Math.min((n-1)*unit,limit);
-    const gate=ownUniqueScaleGate(variable,n*stride,max);
-    if(!gate)return "";
-    if(delta&&gate!=="0")terms.push((amount<0?"-":"")+delta+"*"+gate);
-  }
-  if(!terms.length)return "0";
-  const formula="("+terms.join("+").replace(/\+\-/g,"-")+")";
+  const rawAmount=Number(amount),stride=Math.max(1,Math.floor(Number(step)||1));
+  const unit=Math.abs(rawAmount),limit=Math.max(0,Math.floor(Number(cap)||0));
+  const upper=Math.min(Math.floor(Number(max)||0),Math.max(0,Math.floor(Number(sourceMax)||0)));
+  if(!Number.isFinite(rawAmount)||!unit||!limit||upper<=0)return "0";
+  const steps=Math.floor(upper/stride);
+  if(!steps)return "0";
+  const effectiveCap=Math.min(limit,steps*unit);
+  if(!effectiveCap)return "0";
+  const multiplier=rawAmount<0?-unit:unit;
+  const raw="(("+variable+"/"+stride+"F)*"+multiplier+")";
+  // 上限が入力可能範囲を超えている場合は、単純な整数除算で完全に表せる。
+  if(upper===Math.floor(Number(max))&&effectiveCap===steps*unit)return raw;
+  const plateauSteps=Math.min(steps,Math.max(1,Math.ceil(effectiveCap/unit)));
+  const plateauAt=plateauSteps*stride;
+  const gate=ownUniqueScaleGate(variable,plateauAt,max);
+  if(!gate)return "";
+  if(gate==="0")return raw;
+  const formula="("+raw+"*(1-"+gate+")"+(rawAmount<0?"-":"+")+effectiveCap+"*"+gate+")";
+  return formula.length<=OWN_UNIQUE_MAX_FORMULA_LENGTH?formula:"";
+}
+/* 「数値/Nだけ（最大M）」は比例式を維持しつつ、M到達後だけ飽和させる。
+   上限値が大きくても補間多項式へ展開せず、上限超過で補正を捨てない。 */
+function ownUniqueScaleCappedDivision(variable, divisor, amount, cap, max) {
+  const denominator=Math.max(1,Math.floor(Number(divisor)||1));
+  const factor=Number(amount),limit=Math.max(0,Math.floor(Number(cap)||0));
+  const upper=Math.floor(Number(max)||0);
+  if(!Number.isFinite(factor)||!factor||!limit||upper<=0)return "0";
+  const raw="(("+variable+"/"+denominator+")*"+factor+")";
+  const threshold=Math.ceil(limit*denominator/Math.abs(factor));
+  const gate=ownUniqueScaleGate(variable,threshold,upper);
+  if(!gate)return "";
+  if(gate==="0")return raw;
+  const formula="("+raw+"*(1-"+gate+")"+(factor<0?"-":"+")+limit+"*"+gate+")";
   return formula.length<=OWN_UNIQUE_MAX_FORMULA_LENGTH?formula:"";
 }
 function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=false) {
@@ -673,10 +679,7 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
     } else if(mode==="div"){
       // 「数値/ Nだけ」は商そのもの。Nごとの整数段階数とは意味が異なる。
       if(cap!=null){
-        if(max>OWN_UNIQUE_MAX_EXACT_RANGE)return [];
-        const divisor=Number(div[1]);
-        const values=Array.from({length:max+1},(_,value)=>Math.sign(amount)*Math.min(value/divisor* Math.abs(amount),cap));
-        exprs.push(ownUniqueScaleNewton(variable,values));
+        exprs.push(ownUniqueScaleCappedDivision(variable,Number(div[1]),amount,cap,max));
       } else {
         const divisor=Number(div[1]);
         const multiplier=amount==null?1:amount;
@@ -708,8 +711,8 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
     if(expr && mode!=="threshold" && threshold && max){
       const conditionValue=threshold[1]==="最大"||threshold[1]==="最大値"?max:Number(threshold[1]);
       const conditionGate=threshold[2]
-        ? (max<conditionValue*2 ? "("+variable+"/"+conditionValue+")" : ownUniqueScaleGate(variable,conditionValue,max))
-        : (conditionValue===max ? "("+variable+"/"+conditionValue+")" : ownUniqueScaleEquality(variable,conditionValue,max));
+        ? ownUniqueScaleGate(variable,conditionValue,max)
+        : ownUniqueScaleEquality(variable,conditionValue,max);
       if(!conditionGate||conditionGate==="0")return;
       expr="("+expr+"*"+conditionGate+")";
     }
