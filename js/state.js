@@ -4018,7 +4018,7 @@ function withAccountWriteLockAsync(accountId, operation) {
     finally {
       ACTIVE_ACCOUNT_LOCKS.delete(id);
       if (readStorageRaw(accountKey) === accountMarker) removeStorageRaw(accountKey);
-      if (readStorageRaw(ACCOUNT_INDEX_LOCK_KEY) === indexMarker) removeStorageRaw(ACCOUNT_INDEX_KEY);
+      if (readStorageRaw(ACCOUNT_INDEX_LOCK_KEY) === indexMarker) removeStorageRaw(ACCOUNT_INDEX_LOCK_KEY);
     }
   };
   const locks = window.navigator && window.navigator.locks;
