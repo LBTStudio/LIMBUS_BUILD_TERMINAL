@@ -8969,7 +8969,7 @@ function useAppState() {
         payload,
         effectAccountId,
         () => isCurrentEffect() && window.__LBT_BOOT_ACCOUNT_ID === effectAccountId
-      ) ?? window.LBT_accounts?.saveActive?.(payload, window.__LBT_BOOT_ACCOUNT_ID || undefined);
+      ) ?? window.LBT_accounts?.saveActive?.(payload, effectAccountId);
       Promise.resolve(result).then((saved) => {
         if (!saved) {
           const failure = saveFailureDetails("storage-write-failed");
