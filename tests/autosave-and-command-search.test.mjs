@@ -24,6 +24,8 @@ test("端末内自動保存は成功と失敗を区別し、保存不能時に�
     "アカウント選択前にも保存領域の読み書き可否を診断する");
   assert.ok(state.indexOf("const persist = (options = {}) => {") < state.indexOf("const probe = window.LBT_accounts?.testStorageWritable?.()"), "storage probe runs after the save effect is installed");
   assert.match(state, /isCurrentEffect\(\)/);
+  assert.match(state, /saveActiveAsync\?\.\([\s\S]*?\(\) => isCurrentEffect\(\)/,
+    "ロック待ちの古い保存要求を実書き込み直前に無効化する");
   assert.match(state, /failure\.code === "write-lock-busy"/);
   assert.match(state, /error\?\.name === "AbortError" \? "write-lock-busy" : "account-lock-failed"/);
   assert.match(state, /window\.__LBT_EXIT_SAVE_FAILURE__ = failure/);
