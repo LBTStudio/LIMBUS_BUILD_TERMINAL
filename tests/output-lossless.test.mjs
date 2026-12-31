@@ -189,3 +189,15 @@ test("MEMO固有一覧はルールブック形式で本文を分離し、DB拡�
   assert.match(memo, /\[指令対象\] 最大1 中立バフ 対象に付与/);
   assert.doesNotMatch(memo, /固有見本（固有バフ、初期0、最大5）：/);
 });
+
+
+test("クリティカル的中時の段落境界は保持し、同じダイスの効果本文を欠落させない", () => {
+  const critical = "的中時、破裂1と火傷2を付与。クリティカル的中時、火傷3を付与";
+  assert.equal(
+    split(critical).join("\n"),
+    "的中時、破裂1と火傷2を付与。\nクリティカル的中時、火傷3を付与"
+  );
+  assert.equal(split(critical).join(""), critical);
+  const criticalSuccess = "的中時、束縛1を付与。クリティカル成功時、呼吸2を得る";
+  assert.equal(split(criticalSuccess).join(""), criticalSuccess);
+});

@@ -1149,3 +1149,98 @@ test("共有リンク由来の閲覧状態は人格・スキル・その他の�
   assert.match(personaCodex, /hasSavedBuild && canManageImportedBuild/);
   assert.match(personaCodex, /importSourceKind: draftResult\.source\?\.kind \|\| null/);
 });
+
+
+const yusaDraftVersions = readFileSync(new URL("./fixtures/yusa-persona-draft-versions.txt", import.meta.url), "utf8");
+
+test("鴻園の家主ユサの旧版＋同期MAX版を一括貼り付けても最新版だけを完全に解析する", () => {
+  const result = loadParser()(yusaDraftVersions);
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.equal(result.persona.name, "鴻園の家主 ユサ");
+  assert.equal(result.persona.hp, 145);
+  assert.equal(result.persona.san, 60);
+  assert.equal(result.persona.speed, "3d2+1");
+  assert.equal(result.persona.skills.length, 9);
+  assert.equal(
+    JSON.stringify([...result.persona.skills].map((skill) => skill.rank)),
+    JSON.stringify(["スキル0", "スキル1", "スキル1-2", "スキル2", "スキル3", "スキル4", "スキル4-2", "スキル4-3", "スキル特殊"])
+  );
+  assert.equal(result.persona.unique_buffs.length, 8);
+  const uniqueByName = new Map(result.persona.unique_buffs.map((entry) => [entry.name, entry]));
+  assert.deepEqual([...uniqueByName.keys()], [
+    "鴻園を統べる者", "所属-ユサ", "天涯剣", "佩剣", "尊ぶべき命", "破釜沈船", "天命", "意に従い、斬り伏せます。"
+  ]);
+  assert.equal(uniqueByName.get("天命").desc, "命令された黒獣は戦術スキル4を使用し、自身と同一のキャラクターへ一方攻撃を行う。");
+  assert.doesNotMatch(uniqueByName.get("破釜沈船").desc, /天命|人格コンセプト|カタログスペック/);
+  assert.doesNotMatch(uniqueByName.get("意に従い、斬り伏せます。").desc, /人格コンセプト|カタログスペック/);
+  assert.ok(result.persona.skills.some((skill) => skill.dice.some((die) => die.effect.includes("[破裂爆発]"))), "実データの角括弧キーワードは保持する");
+  assert.equal(result.persona.skills.at(-1).dice[0].effect, "", "【固有】見出しが最後のダイス効果へ混入している");
+  const serialized = JSON.stringify(result.persona);
+  assert.doesNotMatch(serialized, /【固有】/, "固有セクション見出しがスキル本文へ混入している");
+  assert.doesNotMatch(serialized, /\x60{3,}/, "コードフェンスが構造データへ混入している");
+  assert.doesNotMatch(serialized, /\[[a-z]\]/, "脚注参照が構造データへ残っている");
+  assert.ok(result.warnings.some((warning) => warning.includes("最後に記載された版")), "複数版を分離した警告がない");
+});
+
+
+test("一文字の固有名は脚注として誤削除せず、異なる人格の連結は拒否する", () => {
+  const single = loadParser()(`人格名：一文字固有人格
+HP：100 SAN：45 速度：1d5
+パッシブ名：確認
+効果：確認
+【戦術スキル１】
+スキル名：確認技
+斬撃：傲慢
+2d9：的中時、確認
+【固有】
+[a] バフ 最大1
+[a]を保有する対象に効果を付与`);
+  assert.equal(single.ok, true, JSON.stringify(single.errors));
+  assert.equal(single.persona.unique_buffs[0].name, "a");
+  assert.match(single.persona.unique_buffs[0].desc, /\[a\]を保有する対象/);
+
+  const withFootnoteLegend = loadParser()(`人格名：一文字固有と脚注
+HP：100 SAN：45 速度：1d5
+【戦術スキル１】
+スキル名：確認技
+斬撃：傲慢
+2d9：的中時、確認
+【固有】
+[a] バフ 最大1
+[a]を保有する対象に効果を付与
+人格コンセプトとして
+[a]これは脚注の説明`);
+  assert.equal(withFootnoteLegend.ok, true, JSON.stringify(withFootnoteLegend.errors));
+  assert.equal(withFootnoteLegend.persona.unique_buffs[0].name, "a");
+  assert.match(withFootnoteLegend.persona.unique_buffs[0].desc, /\[a\]を保有する対象/);
+
+  const first = `人格名：人格A
+HP：100 SAN：45 速度：1d5
+【戦術スキル１】
+スキル名：A技
+斬撃：傲慢
+2d9：的中時、確認
+`;
+  const second = first.replace("人格A", "人格B");
+  const mixed = loadParser()(first + second);
+  assert.equal(mixed.ok, false);
+  assert.ok(mixed.errors.some((message) => message.includes("複数の異なる人格")));
+});
+
+test("MAX版だけを貼り付けても脚注・コードフェンス・固有境界を正しく処理する", () => {
+  const marker = "人格名：鴻園の家主 ユサ";
+  const start = yusaDraftVersions.lastIndexOf(marker);
+  assert.ok(start > 0, "添付データにMAX版の開始位置がない");
+  const result = loadParser()(yusaDraftVersions.slice(start));
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.equal(result.persona.hp, 145);
+  assert.equal(result.persona.unique_buffs.length, 8);
+  assert.equal(result.persona.unique_buffs.find((entry) => entry.name === "天命").desc.includes("戦術スキル4を使用"), true);
+
+  // 脚注定義・コンセプトを選択範囲に含めない貼り付けでも、複数の単文字注釈を脚注として認識する。
+  const withoutEditorialTail = yusaDraftVersions.slice(start).split("\nパッシブ1コンセプト")[0];
+  const shortPaste = loadParser()(withoutEditorialTail);
+  assert.equal(shortPaste.ok, true, JSON.stringify(shortPaste.errors));
+  assert.equal(shortPaste.persona.unique_buffs.length, 8);
+  assert.doesNotMatch(JSON.stringify(shortPaste.persona), /\[[a-z]\]/);
+});
