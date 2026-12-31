@@ -22,7 +22,9 @@ const db = JSON.parse(readFileSync(new URL("../data/db.json", import.meta.url), 
 // 代入式に許されるのは {変数}・整数・+ - * /・括弧・空白だけ。
 function arithmeticError(expr) {
   const stripped = String(expr).replace(/\{[^{}]+\}/g, "1");
-  const illegal = stripped.replace(/[0-9+\-*/() ]/g, "");
+  // BCDiceの丸め指定Fは、除算項の末尾だけに許可する。
+  const withoutRoundingMode = stripped.replace(/\/(\d+)F\b/g, "/$1");
+  const illegal = withoutRoundingMode.replace(/[0-9+\-*/() ]/g, "");
   if (illegal) return `非対応の文字「${illegal}」`;
   let depth = 0;
   for (const ch of stripped) {
@@ -84,7 +86,7 @@ const egoSlots = {};
 
 const VARIANTS = [["E.G.O未装備", {}], ["E.G.O装備", egoSlots]];
 
-test("DB全人格の代入式は四則演算だけで構成され、floor等の非対応関数・比較演算子を含まない", () => {
+test("DB全人格の代入式は四則演算とBCDiceの除算丸め指定だけで構成される", () => {
   const { window } = loadGenerator();
   const generator = window.LBT_gen;
   window.DB = db;
@@ -96,6 +98,7 @@ test("DB全人格の代入式は四則演算だけで構成され、floor等の�
       generator.resolveFormulas(state).forEach((formula) => {
         const error = arithmeticError(formula.expr);
         if (error) problems.push(`${mode}/${persona.name}/${variant} ${formula.name}=${formula.expr} → ${error}`);
+        if (String(formula.expr || "").length > 2048) problems.push(`${mode}/${persona.name}/${variant} ${formula.name} の式が2048文字を超過`);
       });
     });
   });
@@ -115,8 +118,10 @@ test("DB全人格のPALETTE代入式・ダイス式に生の変数名や非対�
       const label = `${mode}/${persona.name}/${variant}`;
       generator.buildPalette(state).split("\n").forEach((line) => {
         if (line.startsWith("//")) {
-          const error = arithmeticError(line.slice(line.indexOf("=") + 1));
+          const expression = line.slice(line.indexOf("=") + 1);
+          const error = arithmeticError(expression);
           if (error) problems.push(`${label} ${line} → ${error}`);
+          if (expression.length > 2048) problems.push(`${label} 代入式が2048文字を超過`);
           return;
         }
         // ダイス実行行は「<ダイス式>+{MT} ラベル」の形。式部分だけを検査する。
@@ -203,4 +208,32 @@ test("派生スキルの自動d値・d数変数はハイフンを含んでも式
   assert.doesNotMatch(palette, /[^{]S4-2d値/);
   assert.equal(statusLabels.includes("S4-2d値"), true);
   assert.equal(statusLabels.includes("S4-2d数"), true);
+});
+
+test("DB全115件のE.G.Oを個別に装備した場合も代入式・PALETTEを監査する", () => {
+  const { window } = loadGenerator();
+  const generator = window.LBT_gen;
+  window.DB = db;
+  const basePersona = allPersonas[0][1];
+  const problems = [];
+
+  (db.egos || []).forEach((ego) => {
+    const rank = String(ego.rank || "").toUpperCase();
+    const state = createState(basePersona, { [rank]: ego });
+    const label = `E.G.O/${rank}/${ego.name}`;
+    generator.resolveFormulas(state).forEach((formula) => {
+      const error = arithmeticError(formula.expr);
+      if (error) problems.push(`${label} ${formula.name} → ${error}`);
+      if (String(formula.expr || "").length > 2048) problems.push(`${label} ${formula.name} の式が2048文字を超過`);
+    });
+    generator.buildPalette(state).split("\n").forEach((line) => {
+      if (!line.startsWith("//")) return;
+      const expression = line.slice(line.indexOf("=") + 1);
+      const error = arithmeticError(expression);
+      if (error) problems.push(`${label} ${line} → ${error}`);
+      if (expression.length > 2048) problems.push(`${label} 代入式が2048文字を超過`);
+    });
+  });
+
+  assert.deepEqual(problems, []);
 });
