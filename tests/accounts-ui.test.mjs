@@ -509,6 +509,8 @@ test("アカウント画面CIはPC・タブレット・スマホで通帳の自�
     "タッチ入力を有効にしたタブレット相当のブラウザーを使う");
   assert.match(accountLayoutCaptureSource, /capture\(browser, "1024-tablet", 1024, 768\)/,
     "PC・スマホに加えてタブレット横向き相当の1024×768を実行する");
+  assert.match(accountLayoutCaptureSource, /capture\(browser, "768-tablet-portrait", 768, 1024\)/,
+    "タブレット縦向き相当の768×1024でも保存往復を検証する");
 });
 
 test("アカウント画面のブラウザー監査はキャンセル・保存後に実クリックで切替を検証する", () => {
