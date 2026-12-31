@@ -16,7 +16,11 @@ test("端末内自動保存は成功と失敗を区別し、保存不能時に�
   assert.match(state, /const saveGenerationRef = React\.useRef\(0\)/);
   assert.match(state, /const LOCAL_ACCOUNT_BACKUP_INTERVAL_MS = 60 \* 60 \* 1000/);
   assert.match(state, /window\.LBT_accounts\?\.testStorageWritable\?\.\(\)/);
-  assert.doesNotMatch(state, /if \(!window\.__LBT_BOOT_ACCOUNT_ID\) return;\\s*const probe/,
+  const probeIndex = state.indexOf("const probe = window.LBT_accounts?.testStorageWritable?.()");
+  const probeEffectStart = state.lastIndexOf("React.useEffect", probeIndex);
+  assert.ok(probeIndex >= 0 && probeEffectStart >= 0, "storage probe effect exists");
+  assert.doesNotMatch(state.slice(probeEffectStart, probeIndex),
+    /if\s*\(!window\.__LBT_BOOT_ACCOUNT_ID\)\s*return/,
     "アカウント選択前にも保存領域の読み書き可否を診断する");
   assert.ok(state.indexOf("const persist = (options = {}) => {") < state.indexOf("const probe = window.LBT_accounts?.testStorageWritable?.()"), "storage probe runs after the save effect is installed");
   assert.match(state, /isCurrentEffect\(\)/);
