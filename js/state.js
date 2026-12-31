@@ -4646,10 +4646,12 @@ function replaceBackupWithCurrentBody(accountId, raw) {
     }
   } catch (_) { return false; }
   /* 容量不足時の最終手段。現在の本体そのものがまだ残っている間に、
-     古い復旧コピーを「直前の現行本体」に置き換える。
-     これにより最後の復旧コピーを残しつつ、別キー追加分を不要にする。 */
+     既存バックアップの方が大きい場合だけ「直前の現行本体」に置き換える。
+     同じ長さ・本体の方が大きい場合は容量が空かず、バックアップを劣化させるため触らない。 */
   candidates.sort((x, y) => x.at - y.at || x.key.localeCompare(y.key));
   for (const candidate of candidates) {
+    const previousRaw = readStorageRaw(candidate.key);
+    if (typeof previousRaw !== "string" || previousRaw.length <= raw.length) continue;
     window.__LBT_STORAGE_WRITE_FAILURE__ = null;
     if (writeStorageRaw(candidate.key, raw) && readStorageRaw(candidate.key) === raw) return true;
     if (window.__LBT_STORAGE_WRITE_FAILURE__?.code !== "storage-quota") return false;
