@@ -666,7 +666,7 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
       } else if(cap!=null){
         exprs.push(ownUniqueScaleStep(variable,stride,amount,cap,max,max));
       } else {
-        // 「Nごとに」は整数段階数。上限省略時も最大取り得る値までの段階表を四則演算で補間する。
+        // 「Nごとに」は整数段階数。各境界を短い整数閾値ゲートに分け、段階数を合算する。
         const inferredCap=Math.floor(max/stride)*Math.abs(amount);
         exprs.push(ownUniqueScaleStep(variable,stride,amount,inferredCap,max,max));
       }
