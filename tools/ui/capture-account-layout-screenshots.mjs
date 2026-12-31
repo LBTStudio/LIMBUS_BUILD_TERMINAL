@@ -369,6 +369,28 @@ async function openAccountManager(page) {
 
 async function verifyAccountHitTargetsAfterFormReturn(page, viewportName) {
   const gridSelector = ".acct-panel-accounts > .acct-grid--manager";
+  const viewportWidth = page.viewportSize()?.width || 1440;
+  const isMobile = viewportWidth <= 640;
+  const workspaceLabel = isMobile ? "ビルド" : "人格";
+
+  /* ホームから開いたスイッチャーを閉じ、あえてビルド画面へ移動してから
+     切替を行う。どの画面でもホームへ戻されないことを確認する。 */
+  await page.locator(".acct-panel .acct-close").first().click();
+  await page.locator(".acct-panel").waitFor({ state: "hidden", timeout: 8000 });
+  if (isMobile) {
+    await page.locator(".btype-mobile-bottom-nav:visible")
+      .getByRole("button", { name: "ビルド", exact: true }).click();
+  } else {
+    await page.locator(".rail:visible .rail-item[title='人格']").click();
+  }
+  await page.waitForFunction(({ mobile, label }) => {
+    const active = mobile
+      ? document.querySelector(".btype-mobile-bottom-nav button[aria-current='page']")?.innerText?.trim()
+      : document.querySelector(".rail-item[aria-current='page']")?.getAttribute("title");
+    return active === label;
+  }, { mobile: isMobile, label: workspaceLabel }, { timeout: 8000 });
+  await openAccountManager(page);
+
   const findInactive = () => page.locator(`${gridSelector} > .acct-card[data-account-id]:not(.is-active)`).first();
   const switchAfterReturn = async (cardId, phase) => {
     const card = page.locator(`.acct-panel-accounts > .acct-grid--manager > .acct-card[data-account-id="${cardId}"]`);
@@ -393,14 +415,13 @@ async function verifyAccountHitTargetsAfterFormReturn(page, viewportName) {
     }, cardId);
     if (!hitTest.ok) throw new Error(`${viewportName}: ${phase} returned card has a blocked hit target: ${JSON.stringify(hitTest)}`);
 
-    const navigation = page.waitForNavigation({ waitUntil: "load", timeout: 20000 });
+    const beforeSwitch = await page.evaluate(() => ({ url: location.href, timeOrigin: performance.timeOrigin }));
     await hit.click();
     await page.waitForFunction((id) => {
       const card = document.querySelector(`.acct-panel-accounts > .acct-grid--manager > .acct-card[data-account-id="${id}"]`);
       return card?.classList.contains("is-selecting") === true;
     }, cardId, { timeout: 1000 });
-    // Sample during the 180ms pre-navigation window, after the 160ms press
-    // transition has had time to overcome a persistent focus/hover state.
+    // Sample during the 180ms pre-switch window; the visual press feedback is preserved.
     await page.waitForTimeout(70);
     const pressed = await card.evaluate((node) => {
       const matrix = new DOMMatrixReadOnly(getComputedStyle(node).transform);
@@ -415,11 +436,21 @@ async function verifyAccountHitTargetsAfterFormReturn(page, viewportName) {
     if (!pressed.selecting || pressed.scaleX >= .999 || pressed.scaleY >= .999) {
       throw new Error(`${viewportName}: ${phase} did not compress while selected: ${JSON.stringify(pressed)}`);
     }
-    await navigation;
-    const activeId = await page.evaluate(() => window.LBT_accounts?.list?.()?.activeId || null);
-    if (activeId !== cardId) throw new Error(`${viewportName}: ${phase} click did not switch account (expected ${cardId}, received ${activeId})`);
+
+    await page.waitForFunction(({ id, mobile, label }) => {
+      const activeId = window.LBT_accounts?.list?.()?.activeId || null;
+      const activeRoute = mobile
+        ? document.querySelector(".btype-mobile-bottom-nav button[aria-current='page']")?.innerText?.trim()
+        : document.querySelector(".rail-item[aria-current='page']")?.getAttribute("title");
+      return activeId === id && !document.querySelector(".acct-panel") &&
+        !document.querySelector(".acct-gate") && activeRoute === label;
+    }, { id: cardId, mobile: isMobile, label: workspaceLabel }, { timeout: 8000 });
+    const afterSwitch = await page.evaluate(() => ({ url: location.href, timeOrigin: performance.timeOrigin }));
+    if (afterSwitch.url !== beforeSwitch.url || afterSwitch.timeOrigin !== beforeSwitch.timeOrigin) {
+      throw new Error(`${viewportName}: ${phase} caused a full document navigation: ${JSON.stringify({ beforeSwitch, afterSwitch })}`);
+    }
     await openAccountManager(page);
-    return { cardId, hitTest, pressed, activeId };
+    return { cardId, hitTest, pressed, activeId: cardId, workspaceLabel, documentPreserved: true };
   };
 
   const cancelCard = await findInactive();
