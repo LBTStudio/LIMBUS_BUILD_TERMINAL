@@ -2077,7 +2077,8 @@ const [ownedOnly, setOwnedOnly] = React.useState(false);
     const owned = source.filter((ego) => ownedKeys.has(`${ego.rank}:${ego.no}`));
     const seen = new Set();
     return [...recent, ...owned].filter((ego) => {
-      const key = `${ego.rank}:${ego.no}`;
+      /* 原典と解析後版は同じ rank/no でも別候補。重複排除でも版を含める。 */
+      const key = `${ego.rank}:${ego.no}:${variantOfEgo(ego)}`;
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
