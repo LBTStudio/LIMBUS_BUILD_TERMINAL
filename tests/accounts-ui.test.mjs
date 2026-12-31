@@ -183,6 +183,34 @@ test("未作成アカウントのアイコンは保留して作成後に適用�
   assert.match(ui, /onClick: \(\) => iconEditor\.startPick\(PENDING_ACCOUNT_ID\)/, "保留もエディタ経由");
 });
 
+test("実行中のキャラクター切替は再読み込みせず、現在の作業画面を維持する", () => {
+  const switcher = ui.slice(ui.indexOf("const AccountSwitcher"), ui.indexOf("const AccountGate"));
+  const create = switcher.slice(switcher.indexOf("const saveCreate ="), switcher.indexOf("const doSelect ="));
+  const select = switcher.slice(switcher.indexOf("const doSelect ="), switcher.indexOf("const doRemove ="));
+
+  assert.match(create, /announceAccountsChanged\(\)/, "作成後の切替を現在のUIへ通知");
+  assert.match(create, /new CustomEvent\(ACCOUNTS_ENTERED_EVENT, \{ detail: \{ id: created\.id \} \}\)/, "作成したキャラクターのデータを再読込");
+  assert.doesNotMatch(create, /location\.reload\(\)/, "作成後もページ全体を再読込しない");
+  assert.match(select, /announceAccountsChanged\(\)/, "選択後にチップとアカウント表示を更新");
+  assert.match(select, /new CustomEvent\(ACCOUNTS_ENTERED_EVENT, \{ detail: \{ id \} \}\)/, "選択したキャラクターのデータを再読込");
+  assert.doesNotMatch(select, /location\.reload\(\)/, "選択後もページ全体を再読込しない");
+  assert.match(create, /await ensureCurrentAccountSaved\(\)/, "新規作成前に現在のキャラクターを保存");
+  assert.match(select, /await ensureCurrentAccountSaved\(\)/, "切替前に現在のキャラクターを保存");
+  assert.ok(create.indexOf("await ensureCurrentAccountSaved()") < create.indexOf("createAsync"),
+    "保存完了前に新しいキャラクターを作らない");
+  assert.ok(select.indexOf("await ensureCurrentAccountSaved()") < select.indexOf("switchAsync"),
+    "保存完了前に activeId を切り替えない");
+
+  assert.match(app, /const flushAccountBeforeSwitch = React\.useCallback\(async \(\) => \{[\s\S]*?window\.__LBT_BOOT_ACCOUNT_ID[\s\S]*?accounts\.saveActiveAsync\(payload, accountId/,
+    "未保存データを起動元アカウントIDへ非同期保存してから切り替える");
+  assert.match(app, /onBeforeSwitch: flushAccountBeforeSwitch/,
+    "アカウント選択UIへ切替前保存処理を渡す");
+  assert.match(app, /dispatch\(\{ type: "RELOAD_ACCOUNT" \}\);[\s\S]*?setAccountSwitcherOpen\(false\);[\s\S]*?setAccountSwitcherInitialEditId\(null\)/,
+    "選択先データに差し替えた後、切替パネルだけ閉じる");
+  assert.match(stateSource, /case "RELOAD_ACCOUNT":[\s\S]*?ui: state\.ui/,
+    "アカウント本体を読み直しても現在の画面・サブ画面を保つ");
+});
+
 test("アクセス時のアカウント選択ゲートは毎回出て、選んだらそのアカウントで開く", () => {
   assert.match(ui, /const AccountGate = \(\{ onEditAccount \}\) => \{/);
   assert.match(ui, /h\("main", \{ className: "acct-gate" \}/, "ゲート表示中は本体が出ないので main ランドマークになる");
@@ -255,7 +283,7 @@ test("起動時のアカウント選択画面にも常時表示の編集ボタ�
   assert.ok(gateSource.includes('className: "acct-gate-edit-btn"'), "起動時カードに専用の編集ボタン");
   assert.ok(gateSource.includes("onEditAccount?.(entry.id)"), "クリックしたアカウントIDを App の管理画面へ渡す");
   assert.ok(gateSource.includes('"aria-haspopup": "dialog"'), "ダイアログを開く操作として明示");
-  assert.match(ui, /const AccountSwitcher = \(\{ open, onClose, initialEditId, existingResults = \[\] \}\) => \{/);
+  assert.match(ui, /const AccountSwitcher = \(\{ open, onClose, initialEditId, existingResults = \[\], onBeforeSwitch \}\) => \{/);
   assert.match(ui, /if \(!open \|\| !initialEditId\) return;[\s\S]*?setEditingId\(entry\.id\)/, "対象IDを受け取り編集フォームへ入る");
   assert.ok(app.includes("accountSwitcherInitialEditId"), "編集対象IDを App で管理");
   assert.ok(app.includes("event.detail?.editId || null"), "イベントから対象IDを受け取る");
@@ -519,8 +547,18 @@ test("アカウント画面のブラウザー監査はキャンセル・保存�
   assert.match(accountLayoutCaptureSource, /document\.elementFromPoint/,
     "カード中央で最前面の要素を検査する");
   assert.match(accountLayoutCaptureSource, /\.acct-card-hit/);
-  assert.match(accountLayoutCaptureSource, /waitForNavigation\(\{ waitUntil: "load"/,
-    "実クリックでリロード後まで待つ");
+  assert.match(accountLayoutCaptureSource, /performance\.timeOrigin/,
+    "実クリックの前後でDocument自体が維持されることを検証する");
+  assert.match(accountLayoutCaptureSource, /activeRoute === label/,
+    "モバイル・デスクトップとも切替前の作業画面が維持されることを検証する");
+  assert.match(accountLayoutCaptureSource, /!document\.querySelector\("\.acct-panel"\)/,
+    "切替完了後に管理パネルだけ閉じることを確認する");
+  const switchAudit = accountLayoutCaptureSource.slice(
+    accountLayoutCaptureSource.indexOf("const switchAfterReturn ="),
+    accountLayoutCaptureSource.indexOf("// Cover the first-run gate route too")
+  );
+  assert.doesNotMatch(switchAudit, /waitForNavigation\(\{ waitUntil: "load"/,
+    "アカウント切替でページ再読み込みを待たない");
   assert.match(accountLayoutCaptureSource, /afterCancel/);
   assert.match(accountLayoutCaptureSource, /afterSave/);
 });
