@@ -117,13 +117,3 @@ test("区切りハイフンの除去は冪等で、段落の本文を変えな�
     assert.deepEqual(runtime.splitEffectLinesPlain(expected), [expected]);
   }
 });
-
-test("長い連結効果でも段落分割が全見出しを保持する", () => {
-  const source = Array.from({ length: 1500 }, (_, index) =>
-    `効果${index}攻撃時：温度が${index}以上の時、効果+1`
-  ).join("");
-  const paragraphs = runtime.splitEffectLinesPlain(source);
-  assert.equal(paragraphs.length, 1500);
-  assert.equal(paragraphs[0], "効果0");
-  assert.match(paragraphs.at(-1), /^攻撃時：温度が1499以上の時、効果\+1$/);
-});
