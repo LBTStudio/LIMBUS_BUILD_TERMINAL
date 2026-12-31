@@ -194,7 +194,17 @@ test("実行中のキャラクター切替は再読み込みせず、現在の�
   assert.match(select, /announceAccountsChanged\(\)/, "選択後にチップとアカウント表示を更新");
   assert.match(select, /new CustomEvent\(ACCOUNTS_ENTERED_EVENT, \{ detail: \{ id \} \}\)/, "選択したキャラクターのデータを再読込");
   assert.doesNotMatch(select, /location\.reload\(\)/, "選択後もページ全体を再読込しない");
+  assert.match(create, /await ensureCurrentAccountSaved\(\)/, "新規作成前に現在のキャラクターを保存");
+  assert.match(select, /await ensureCurrentAccountSaved\(\)/, "切替前に現在のキャラクターを保存");
+  assert.ok(create.indexOf("await ensureCurrentAccountSaved()") < create.indexOf("createAsync"),
+    "保存完了前に新しいキャラクターを作らない");
+  assert.ok(select.indexOf("await ensureCurrentAccountSaved()") < select.indexOf("switchAsync"),
+    "保存完了前に activeId を切り替えない");
 
+  assert.match(app, /const flushAccountBeforeSwitch = React\.useCallback\(async \(\) => \{[\s\S]*?window\.__LBT_BOOT_ACCOUNT_ID[\s\S]*?accounts\.saveActiveAsync\(payload, accountId/,
+    "未保存データを起動元アカウントIDへ非同期保存してから切り替える");
+  assert.match(app, /onBeforeSwitch: flushAccountBeforeSwitch/,
+    "アカウント選択UIへ切替前保存処理を渡す");
   assert.match(app, /dispatch\(\{ type: "RELOAD_ACCOUNT" \}\);[\s\S]*?setAccountSwitcherOpen\(false\);[\s\S]*?setAccountSwitcherInitialEditId\(null\)/,
     "選択先データに差し替えた後、切替パネルだけ閉じる");
   assert.match(stateSource, /case "RELOAD_ACCOUNT":[\s\S]*?ui: state\.ui/,
