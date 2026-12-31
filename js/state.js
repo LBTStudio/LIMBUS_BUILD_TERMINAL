@@ -6441,10 +6441,18 @@ case "ADD_CUSTOM_ITEM": {
     }
     case "SET_EGO_SLOT": {
       let nextValue = action.value ? cloneJSON(action.value) : null;
-      // V01/V25: 所持EGOに保存済みの解析ビルドがあれば DB 既定の代わりにそちらを装備する。
+      // 原典と解析後ビルドは同じ所持レコードの別バージョンとして選択する。
+      // 明示的な source は保存済み解析版を合成せず、元のDBデータをそのまま装備する。
       if (nextValue) {
+        const requestedVariant = action.variant || nextValue.__variant || "saved";
         const saved = (state.roster.egos || []).find((e) => e.rank === action.rank && String(e.no) === String(nextValue.no) && e.build);
-        if (saved) nextValue = { ...nextValue, ...cloneJSON(saved.build) };
+        if (requestedVariant === "source") {
+          nextValue = { ...nextValue, __variant: "source" };
+        } else if (saved?.build) {
+          nextValue = { ...nextValue, ...cloneJSON(saved.build), __variant: "analyzed" };
+        } else {
+          nextValue = { ...nextValue, __variant: requestedVariant === "analyzed" ? "analyzed" : "source" };
+        }
       }
 /* 装備は所持を確定させない。所持への登録は ADD_ROSTER_EGO（指定購入＝欠片を請求、
          または購入せず所持に追加＝無料）だけが行う。装備を所持確定にしていると、未所持E.G.Oの
@@ -6465,9 +6473,12 @@ case "ADD_CUSTOM_ITEM": {
       const rank = action.rank;
       const slot = state.egoSlots?.[rank];
       if (!slot) return state;
-      const build = { savedAt: Date.now(), ...cloneJSON(slot) };
+      const build = { savedAt: Date.now(), ...cloneJSON(slot), __variant: "analyzed" };
       const egos = (state.roster.egos || []).slice();
       const idx = egos.findIndex((e) => e.rank === rank && String(e.no) === String(slot.no));
+      /* 既に解析済みのE.G.Oで原典版を表示しているだけなら、
+         誤った保存操作で解析後ビルドを原典内容へ置き換えない。 */
+      if (slot.__variant === "source" && idx >= 0 && egos[idx].build) return state;
       const wasAnalyzed = idx >= 0 && (egos[idx].analyzed === true || egos[idx].analyzeMax === true);
       /* 解析は危険度ランク分の自我の欠片を支払う（supplement P7）。保存のたびに
          取るのは誤りで、解析を初めて確定させた1回だけ。既に解析済みなら積まない。
