@@ -8,11 +8,12 @@
 // from raw JSON clause windows (doc 37/38/84/188-193). No tool flag is used as input.
 import { readFileSync, writeFileSync, readdirSync } from "node:fs";
 import vm from "node:vm";
+import { parseEmbeddedJson } from "./embedded-json.mjs";
 
 const html=readFileSync("exports/リンバスTRPG_戦術スキル期待値ランキング.html","utf8");
-const data=JSON.parse(html.match(/<script id="persona-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
-const app=JSON.parse(html.match(/<script id="appendix-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
-const PEOPLE=[...(data.normal_personas||[]),...(data.tokui_personas||[]),...(data.egos||[]),...app];
+const data=parseEmbeddedJson(html,"persona-data");
+const appendix=parseEmbeddedJson(html,"appendix-data");
+const PEOPLE=[...(data.normal_personas||[]),...(data.tokui_personas||[]),...(data.egos||[]),...appendix];
 const byName=new Map();for(const p of PEOPLE)if(p.name){const a=byName.get(p.name)||[];a.push(p);byName.set(p.name,a);}
 
 const AFTER=/マッチ勝利時|マッチ敗北時|攻撃後|的中時|敵討伐時|R終了時|ターン終了時|相殺時|被攻撃時|被攻撃前|守備成功時|回避成功時/;

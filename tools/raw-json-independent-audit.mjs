@@ -3,11 +3,12 @@
 // the very end, solely as the subject of the differential (never as input to
 // any rule above).
 import { readFileSync, writeFileSync } from "node:fs";
+import { parseEmbeddedJson } from "./embedded-json.mjs";
 import vm from "node:vm";
 
 const html=readFileSync("exports/リンバスTRPG_戦術スキル期待値ランキング.html","utf8");
-const data=JSON.parse(html.match(/<script id="persona-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
-const appendix=JSON.parse(html.match(/<script id="appendix-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+const data=parseEmbeddedJson(html,"persona-data");
+const appendix=parseEmbeddedJson(html,"appendix-data");
 const PERSONAS=[...(data.normal_personas||[]),...(data.tokui_personas||[]),...(data.egos||[]),...appendix];
 
 // doc 103-110: d数 × (d値+1)/2, constants added/subtracted verbatim.

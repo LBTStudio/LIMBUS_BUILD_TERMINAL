@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { expandEmbeddedJson } from "../tools/embedded-json.mjs";
 
 const html = readFileSync(new URL("../exports/リンバスTRPG_戦術スキル期待値ランキング.html", import.meta.url), "utf8");
 
@@ -11,7 +12,7 @@ function embedded(id) {
   const contentStart = start + marker.length;
   const end = html.indexOf("</script>", contentStart);
   assert.notEqual(end, -1, "embedded JSON closes: " + id);
-  return JSON.parse(html.slice(contentStart, end));
+  return expandEmbeddedJson(JSON.parse(html.slice(contentStart, end)));
 }
 
 test("ガブナーのスキル0に混入していた非礼勿動を戦術1へ分離する", () => {

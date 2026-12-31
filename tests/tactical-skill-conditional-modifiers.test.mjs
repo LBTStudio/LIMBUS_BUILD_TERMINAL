@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { expandEmbeddedJson } from "../tools/embedded-json.mjs";
 import vm from "node:vm";
 
 const html = readFileSync(new URL("../exports/リンバスTRPG_戦術スキル期待値ランキング.html", import.meta.url), "utf8");
@@ -21,24 +22,26 @@ function sourceBetween(startMarker, endMarker) {
 
 function loadHelpers() {
   const controls = Object.fromEntries(
-    ["includeConditional", "includePassive", "includeEffect", "condStatus", "condResource", "condStats", "condTeam", "condTargetStatus", "condTargetStats", "condTargetType", "condTargetAffiliation", "targetConditionFilter", "resourceSupportPassiveNames", "condTrigger", "condOther", "condDeferred"]
+    ["includeConditional", "includePassive", "includeEffect", "condStatus", "condResource", "condStats", "condTeam", "condTargetStatus", "condTargetStats", "condTargetType", "condTargetAffiliation", "targetConditionFilter", "resourceSupportPassiveNames", "condTrigger", "condOther", "condDeferred", "critRate", "targetCount"]
       .map((id) => [id, { type: ["targetConditionFilter", "resourceSupportPassiveNames"].includes(id) ? "search" : "checkbox", checked: true, value: "" }])
   );
   controls.includePassive.checked = false;
   controls.includeEffect.checked = false;
   const context = { $: (id) => controls[id] ?? { checked: false, value: "", type: "text" }, EMBEDDED_DB: { support_passives: [] }, customSortColumn: "", customSortDirection: "desc" };
   vm.createContext(context);
+  vm.runInContext(sourceBetween("function evRoll", "function slotOf"), context);
   vm.runInContext(sourceBetween("function slotOf", "const CONDITION_FILTER_IDS"), context);
   vm.runInContext(sourceBetween("const CONDITION_FILTER_IDS=", "function formatModifierReason"), context);
   vm.runInContext(sourceBetween("function formatModifierReason", "function passiveBonus"), context);
   vm.runInContext(sourceBetween("function passiveBonus", "function deferredSkillBonus"), context);
   vm.runInContext(sourceBetween("function targetConditionMatches", "function selectedValue"), context);
   vm.runInContext(sourceBetween("function filterKey()", "function filteredRecords"), context);
+  vm.runInContext(sourceBetween("function dieMetric(", "function render()"), context);
   vm.runInContext(sourceBetween("function deferredSkillBonus", "function normalizeDbPersona"), context);
   vm.runInContext(sourceBetween("function affiliationFromName", "function addAppendix"), context);
   vm.runInContext(sourceBetween("function normalizeDbPersona", "function addPersona"), context);
   vm.runInContext(`
-    globalThis.api = { kindMods, uniqueEffectText, formatModifierReason, conditionClasses, targetConditionDetails, targetConditionMatches, resourceScalingDetails, affiliationFromName, normalizeDbPersona, normalizeSkillRecord, normalizeSkillSet, derivedSkillMatches, slotOf, resourceSupplyFor, passiveBonus, skillBonus, deferredSkillBonus, filterKey, conditionalPerDie, conditionalBonus };
+    globalThis.api = { evRoll, kindMods, candidateValue, uniqueEffectText, formatModifierReason, conditionClasses, targetConditionDetails, targetConditionMatches, resourceScalingDetails, affiliationFromName, normalizeDbPersona, normalizeSkillRecord, normalizeSkillSet, derivedSkillMatches, slotOf, resourceSupplyFor, passiveBonus, skillBonus, deferredSkillBonus, filterKey, conditionalPerDie, conditionalBonus, conditionModifierEnabled, flatDamage, selectedFlatDamage, matchPowerPerDie, matchOnlyDicePerDie, dieMetric, dieDamage, damageValue };
   `, context);
   return { api: context.api, controls, context };
 }
@@ -61,6 +64,21 @@ test("無条件・呼吸条件・最大値付き条件を区別して数値化�
   assert.equal(capped[0].unresolved, true);
   assert.equal(capped[0].resourceScaling, true);
   assert.equal(capped[0].conditional, true);
+  assert.match(api.formatModifierReason(capped[0]), /上限候補 \+2/);
+  assert.match(api.formatModifierReason(capped[0]), /実効値未確定/);
+});
+
+test("マッチd値/d数 are match-only; スキルd値/d数 modify the skill dice", () => {
+  const { api } = loadHelpers();
+  const dice = [{ roll: "2d8", effect: "" }, { roll: "2d9", effect: "" }];
+  const matchValue = api.kindMods("マッチd値+1", "打撃", dice).reasons[0];
+  const skillValue = api.kindMods("スキルd値+1", "打撃", dice).reasons[0];
+  const matchCount = api.kindMods("マッチd数+1", "打撃", dice).reasons[0];
+  const skillCount = api.kindMods("スキルd数+1", "打撃", dice).reasons[0];
+  assert.equal(matchValue.matchOnlyDice, true);
+  assert.equal(matchCount.matchOnlyDice, true);
+  assert.equal(skillValue.matchOnlyDice, false);
+  assert.equal(skillCount.matchOnlyDice, false);
 });
 
 test("最初・最後・銃撃ダイスの適用範囲を個別に識別する", () => {
@@ -77,6 +95,45 @@ test("最初・最後・銃撃ダイスの適用範囲を個別に識別する",
   assert.equal(last.conditional, true);
   assert.equal(bullet.scope, "matching");
   assert.deepEqual(Array.from(bullet.targets), [0, 2]);
+
+  const bluntBuff = api.kindMods("打撃スキルのダイス威力+2", "打撃", dice).reasons[0];
+  assert.equal(bluntBuff.label, "ダイス威力");
+  assert.equal(bluntBuff.value, 2);
+  assert.deepEqual(Array.from(bluntBuff.targets), [0, 1, 2]);
+
+  const slashPierceBuff = api.kindMods("斬撃・貫通スキルのダイス威力-2", "貫通", dice).reasons[0];
+  assert.equal(slashPierceBuff.label, "ダイス威力");
+  assert.equal(slashPierceBuff.value, -2);
+  assert.deepEqual(Array.from(slashPierceBuff.targets), [0, 1, 2]);
+  assert.equal(api.kindMods("斬撃・貫通スキルのダイス威力-2", "打撃", dice).reasons.length, 0, "対象外の攻撃属性には適用しない");
+});
+
+test("最初の銃撃ダイス指定はスキル全体の先頭ではなく属性一致の先頭へ適用する", () => {
+  const { api } = loadHelpers();
+  const dice = [{ effect: "斬撃" }, { effect: "銃撃" }, { effect: "銃撃" }];
+  const parsed = api.kindMods("戦術の最初の銃撃ダイスの威力+1", "打撃", dice).reasons[0];
+  assert.equal(parsed.scope, "firstMatching");
+  assert.deepEqual(Array.from(parsed.targets), [1]);
+  assert.equal(parsed.value, 1);
+  assert.equal(parsed.conditional, false);
+});
+
+test("このダイスの威力を資源依存で増やす未数値式は当該ダイスの未解決候補にする", () => {
+  const { api } = loadHelpers();
+  const result = api.skillBonus({ type: "貫通", effect: "", dice: [
+    { roll: "6d2", effect: "自分の麻痺だけこのダイスの威力増加" },
+    { roll: "6d2", effect: "自分の麻痺だけこのダイスの威力増加" }
+  ] }, { name: "鉄の兄弟", passive_effect: "", passive_always: "", unique_buffs: [] });
+  assert.equal(result.bonus, 0, "資源量を計算しない未数値式は基礎威力に加算しない");
+  const candidates = result.candidates.filter(x => x.label === "このダイスの威力変化");
+  assert.equal(candidates.length, 2);
+  assert.deepEqual(Array.from(candidates[0].targets), [0]);
+  assert.deepEqual(Array.from(candidates[1].targets), [1]);
+  assert.ok(candidates.every(x => x.unresolved && x.value === null && x.conditional));
+  const reason = api.formatModifierReason(candidates[0]);
+  assert.match(reason, /数値未確定/);
+  assert.match(reason, /EV対象外/);
+  assert.doesNotMatch(reason, /上限候補 \\+0/);
 });
 
 test("対象側の威力低下・マッチ威力・ダメージ量は攻撃側の威力補正に混入しない", () => {
@@ -87,12 +144,26 @@ test("対象側の威力低下・マッチ威力・ダメージ量は攻撃側�
   }
 });
 
-test("句点を越えて別の条件を引き継がない", () => {
+test("句点と新しい発動タイミングを越えて比例条件を引き継がず、式が続く改行は保持する", () => {
   const { api } = loadHelpers();
-  const reasons = api.kindMods("自分の呼吸が7以上ならスキル威力+2。スキル威力+1", "斬撃", [{ effect: "" }]).reasons;
-  assert.equal(reasons.length, 2);
-  assert.equal(reasons[0].conditional, true);
-  assert.equal(reasons[1].conditional, false);
+  const period = api.kindMods("自分の呼吸が7以上ならスキル威力+2。スキル威力+1", "斬撃", [{ effect: "" }]).reasons;
+  assert.equal(period.length, 2);
+  assert.equal(period[0].conditional, true);
+  assert.equal(period[1].conditional, false);
+
+  const gio = api.kindMods("対象の沈潜5ごとにダメージ量+1（最大3）\n一方攻撃時：スキル威力-3", "斬撃", [{ effect: "" }]).reasons;
+  assert.equal(gio.length, 1);
+  assert.equal(gio[0].value, -3, "the previous damage formula must not turn a later fixed power penalty into a per-unit formula");
+  assert.equal(gio[0].unresolved, false);
+  assert.equal(gio[0].resourceScaling, false);
+
+  const wrapped = api.kindMods("使用時：自分の呼吸が7以上なら\nスキル威力+2", "斬撃", [{ effect: "" }]).reasons[0];
+  assert.equal(wrapped.value, 2);
+  assert.equal(wrapped.conditional, true, "a condition ending with なら continues across the line wrap");
+
+  const rank = api.kindMods("使用時：ランダムなスキルを2つ捨てる。捨てたスキルのランク/2\nだけスキル威力増加", "斬撃", [{ effect: "" }]).reasons[0];
+  assert.equal(rank.value, null);
+  assert.equal(rank.unresolved, true, "the random discarded-skill rank formula continues across the line wrap but remains unquantified");
 });
 
 test("数値を確定できない可変量は候補として残し、加算値を捏造しない", () => {
@@ -223,6 +294,23 @@ test("資源の数・段階ごとに増える補正は上限値だけで実効�
   }
 });
 
+
+test("上限のない比例式の+Nを上限値と誤認せず、数値未確定としてEVから除外する", () => {
+  const { api } = loadHelpers();
+  const unbounded = api.kindMods("自分の充電5ごとにスキル威力+1", "斬撃", [{ effect: "" }]).reasons[0];
+  assert.ok(unbounded.resourceScaling);
+  assert.equal(unbounded.unresolved, true);
+  assert.equal(api.candidateValue(unbounded), 0, "+1 is a per-five increment, not an upper bound");
+  assert.match(api.formatModifierReason(unbounded), /数値未確定・EV対象外/);
+  const row = { dieRows: [{}], passCandidates: [], effectCandidates: [unbounded] };
+  assert.equal(api.conditionalBonus(row, "all", "effect"), 0);
+  assert.equal(api.conditionalBonus(row, "potential", "effect"), 0);
+
+  const capped = api.kindMods("呼吸5ごとにスキル威力+1（最大2）", "斬撃", [{ effect: "" }]).reasons[0];
+  assert.equal(capped.unresolved, true);
+  assert.equal(api.candidateValue(capped), 2, "an explicit maximum remains a maximum candidate");
+  assert.match(api.formatModifierReason(capped), /上限候補 \+2 \/ 実効値未確定/);
+});
 
 test("対象条件テキストフィルターは選択した対象だけを期待値へ反映する", () => {
   const { api, controls } = loadHelpers();
@@ -359,7 +447,7 @@ test("対象状態・対象数値の段階比例条件も個別フィルター�
 });
 
 
-test("人格・別冊・パッシブ全データを走査し、上限値だけの資源補正を加算しない", () => {
+test("全データの資源比例式を実効値と未確定の上限候補へ分ける", () => {
   const { api } = loadHelpers();
   const embedded = (id) => {
     const open = '<script id="' + id + '" type="application/json">';
@@ -368,7 +456,7 @@ test("人格・別冊・パッシブ全データを走査し、上限値だけ�
     const contentStart = start + open.length;
     const end = html.indexOf("</script>", contentStart);
     assert.notEqual(end, -1, "embedded JSON closes: " + id);
-    return JSON.parse(html.slice(contentStart, end));
+    return expandEmbeddedJson(JSON.parse(html.slice(contentStart, end)));
   };
   const db = embedded("persona-data");
   const appendix = embedded("appendix-data");
@@ -385,8 +473,11 @@ test("人格・別冊・パッシブ全データを走査し、上限値だけ�
         for (const item of api.kindMods(source, skill.type || "", skill.dice || []).reasons) {
           if (item.resourceScaling) {
             resourceScalingCandidates++;
-            if (item.unresolved) assert.equal(item.value, null, persona.name + " / " + (skill.name || skill.rank));
-            else assert.ok(Number.isFinite(item.value), persona.name + " / " + (skill.name || skill.rank));
+            if (item.unresolved) {
+              if (Number.isFinite(item.value)) {
+                assert.ok(api.formatModifierReason(item).includes("上限候補"), persona.name + " / " + (skill.name || skill.rank) + " must label a capped unresolved value as an upper bound");
+              } else assert.equal(item.value, null, persona.name + " / " + (skill.name || skill.rank));
+            } else assert.ok(Number.isFinite(item.value), persona.name + " / " + (skill.name || skill.rank));
           }
           if ((item.targetConditions || []).length) assert.equal(item.conditional, true, persona.name + " / " + (skill.name || skill.rank));
           for (const target of item.targetConditions || []) {
@@ -644,7 +735,7 @@ test("実データのN社人格は狂信10ではなく本人が次Rへ持ち越�
   assert.notEqual(start, -1);
   const contentStart = start + open.length;
   const end = html.indexOf("</script>", contentStart);
-  const db = JSON.parse(html.slice(contentStart, end));
+  const db = expandEmbeddedJson(JSON.parse(html.slice(contentStart, end)));
   const all = [...(db.normal_personas || []), ...(db.tokui_personas || [])];
   const byName = (name) => all.find(persona => persona.name === name);
   const attainable = (persona) => Math.max(0, ...(persona.skills || []).map(skill =>
@@ -719,6 +810,56 @@ test("所有者が省略された呼吸式は自己資源として扱い、対�
   assert.equal(api.resourceScalingDetails("自分の呼吸と対象の破裂の合計10ごとにスキル威力+1"), null);
 });
 
+test("固有資源のR開始時「数値が増加」も本人の供給量へ反映する", () => {
+  const { api } = loadHelpers();
+  const resource = "デリバリーキャリア-アレクセイ";
+  const persona = {
+    name: "北部ヂェーヴィチ協会3課フィクサー アレクセイ",
+    unique: [{ name: resource, max: 99, type: "バフ", desc: "R開始時、数値が3増加" }],
+    skills: [
+      { name: "前ラウンドの搬送", effect: "", dice: [{ effect: "的中時、デリバリーキャリア-アレクセイ8を得る" }] },
+      { name: "デリバリーキャリア-出力上昇", effect: "自分のデリバリーキャリア-アレクセイ10ごとにスキル威力+1", dice: [{ effect: "" }] }
+    ]
+  };
+  const skill = persona.skills[1];
+  const detail = api.resourceScalingDetails("自分のデリバリーキャリア-アレクセイ10ごとにスキル威力+1");
+  assert.equal(detail.resource, resource);
+  assert.equal(detail.per, 10);
+  const supply = api.resourceSupplyFor(persona, skill, resource);
+  assert.equal(supply.total, 11, "R-start +3 and one previous skill's hit gain +8 are combined");
+  assert.equal(supply.unresolved, false);
+  const scaled = api.kindMods("自分のデリバリーキャリア-アレクセイ10ごとにスキル威力+1", "打撃", skill.dice, persona, skill).reasons[0];
+  assert.equal(scaled.value, 1, "11 attainable resource gives +1 at the 10-per-unit threshold");
+  assert.equal(scaled.unresolved, false);
+
+  // 内蔵実データにも同じ読み取りを適用し、原文の固有バフを供給根拠として拾う。
+  const marker = '<script id="persona-data" type="application/json">';
+  const dataStart = html.indexOf(marker);
+  assert.notEqual(dataStart, -1);
+  const jsonStart = dataStart + marker.length;
+  const jsonEnd = html.indexOf("</script>", jsonStart);
+  const db = expandEmbeddedJson(JSON.parse(html.slice(jsonStart, jsonEnd)));
+  const appendixMarker = '<script id="appendix-data" type="application/json">';
+  const appendixStart = html.indexOf(appendixMarker);
+  const appendixJsonStart = appendixStart + appendixMarker.length;
+  const appendixJsonEnd = html.indexOf("</script>", appendixJsonStart);
+  const appendix = expandEmbeddedJson(JSON.parse(html.slice(appendixJsonStart, appendixJsonEnd)));
+  const actual = [...(db.normal_personas || []), ...(db.tokui_personas || []), ...appendix]
+    .find(item => item.name === "北部ヂェーヴィチ協会3課フィクサー アレクセイ");
+  assert.ok(actual, "the reviewed Alexei persona is present in embedded source data");
+  const actualSkill = actual.skills.find(item => item.name === "デリバリーキャリア-出力上昇");
+  assert.ok(actualSkill);
+  const actualSupply = api.resourceSupplyFor(actual, actualSkill, resource);
+  assert.ok(actualSupply.notes.some(note => note.includes("固有パッシブ:デリバリーキャリア-アレクセイ") && note.includes("+3")),
+    "the R-start unique-resource increment is sourced from the actual buff text");
+  assert.ok(actualSupply.total >= 3);
+  assert.equal(actualSupply.unresolved, false);
+  const actualScaled = api.kindMods(actualSkill.effect, actualSkill.type, actualSkill.dice, actual, actualSkill).reasons
+    .find(item => item.resourceScaling && item.resourceName === resource);
+  assert.ok(actualScaled);
+  assert.equal(actualScaled.resourceSupply.total, actualSupply.total);
+});
+
 test("初期弾丸数を資源供給に含め、効果側の最大値で加算量を制限する", () => {
   const { api } = loadHelpers();
   const persona = { name: "ロボトミーE.G.O:厳粛な哀悼", bullets: 20 };
@@ -786,7 +927,7 @@ test("カンパネルラの狂信は固有上限10ではなく本人の現実的
   assert.notEqual(start, -1);
   const contentStart = start + open.length;
   const end = html.indexOf("</script>", contentStart);
-  const appendix = JSON.parse(html.slice(contentStart, end));
+  const appendix = expandEmbeddedJson(JSON.parse(html.slice(contentStart, end)));
   const persona = appendix.find(item => item.name === "N社 握らんとする者 カンパネルラ");
   assert.ok(persona, "カンパネルラの別冊人格データが存在する");
   assert.equal(persona.unique.find(item => item.name === "狂信").max, 10);
@@ -830,7 +971,7 @@ test("実データのN社握らんとする者は5名編成の狂信付与を除
   assert.notEqual(start, -1);
   const contentStart = start + open.length;
   const end = html.indexOf("</script>", contentStart);
-  const db = JSON.parse(html.slice(contentStart, end));
+  const db = expandEmbeddedJson(JSON.parse(html.slice(contentStart, end)));
   const persona = (db.tokui_personas || []).find(item => item.name === "N社握らんとする者");
   assert.ok(persona, "実データの対象人格が存在する");
   const skill = persona.skills.find(item => item.name === "自滅的浄化");
@@ -847,7 +988,7 @@ test("N社中鎚の狂信はHP条件と前ラウンドのスキル獲得を合�
   assert.notEqual(start, -1);
   const contentStart = start + open.length;
   const end = html.indexOf("</script>", contentStart);
-  const appendix = JSON.parse(html.slice(contentStart, end));
+  const appendix = expandEmbeddedJson(JSON.parse(html.slice(contentStart, end)));
   const persona = appendix.find(item => item.name === "N社中鎚 ガブナー");
   assert.ok(persona, "N社中鎚の別冊人格データが存在する");
   assert.equal(persona.unique.find(item => item.name === "狂信").max, 10);
@@ -857,6 +998,19 @@ test("N社中鎚の狂信はHP条件と前ラウンドのスキル獲得を合�
   assert.equal(supply.unresolved, false);
 });
 
+
+test("自分以外のランダムなキャラクターに付与する固有バフを本人のスキル威力へ加算しない", () => {
+  const { api } = loadHelpers();
+  const persona = {
+    name: "ク事務所代表 アリス",
+    passives: "戦闘開始時、自分以外のランダムなキャラクター1名に私物1を付与",
+    unique: [{ name: "私物", max: 1, desc: "[1R]対象のデバフの種類1につきスキル威力1増加（最大3）" }]
+  };
+  const skill = { name: "遍く全てはこの手の中に", type: "斬撃", dice: [{ effect: "" }] };
+  const result = api.passiveBonus(persona, skill);
+  assert.equal(result.candidates.some(x => /私物/.test(String(x.origin || "")+" "+String(x.source || ""))), false,
+    "私物を保有する受け手がランダムな他者なので、アリス本人のEVへ継承しない");
+});
 
 test("自分を除外した味方への威力付与を評価対象本人の補正に混ぜない", () => {
   const { api } = loadHelpers();
@@ -1071,6 +1225,24 @@ test("直前の文で指定された自分以外の味方への追加威力付�
   const selfReason = api.kindMods(selfEffect, "斬撃", dice, {}).reasons[0];
   assert.ok(selfReason);
   assert.equal(selfReason.excludedRecipient, false, "後続が本人の威力補正なら直前の受け手を引き継がない");
+});
+
+test("補完マッチ威力候補は本人以外の味方への付与という判定を上書きしない", () => {
+  const { api } = loadHelpers();
+  const effect = "[結束]：自分以外の結束スキルを使う前方の味方1名に「対象の振動が6以上ならマッチ威力+1」を追加";
+  const skill = {
+    name: "虫けらの鎖時計をぶっ叩く",
+    type: "打撃",
+    effect,
+    dice: [{ effect: "" }, { effect: "" }]
+  };
+  const result = api.skillBonus(skill, {});
+  const candidates = result.candidates.filter(x => String(x.source || "").replace(/\s/g, "") === "マッチ威力+1");
+
+  assert.equal(candidates.length, 1, "kindModsで判定した候補を優先し、同一句の補完候補を重複登録しない");
+  assert.equal(candidates[0].excludedRecipient, true, "自己以外の前方味方へ付与する効果を本人の補正にしない");
+  assert.equal(candidates[0].recipientScope, "other");
+  assert.equal(result.bonus, 0);
 });
 
 test("選出対象の味方への付与は適用先未確定として加算を保留する", () => {
@@ -1373,7 +1545,7 @@ test("基本・特異・別冊の全データでN-1基底形態とN-2以降の�
     const dataStart = markerStart + marker.length;
     const dataEnd = html.indexOf("</script>", dataStart);
     assert.notEqual(dataEnd, -1, id + " の終端が存在する");
-    return JSON.parse(html.slice(dataStart, dataEnd));
+    return expandEmbeddedJson(JSON.parse(html.slice(dataStart, dataEnd)));
   }
   const db = embedded("persona-data");
   const appendix = embedded("appendix-data");
@@ -1471,7 +1643,7 @@ test("内蔵実データのマッチ敗北後スキル威力ペナルティは�
     const contentStart = start + open.length;
     const end = html.indexOf("</script>", contentStart);
     assert.notEqual(end, -1, "embedded JSON closes: " + id);
-    return JSON.parse(html.slice(contentStart, end));
+    return expandEmbeddedJson(JSON.parse(html.slice(contentStart, end)));
   };
   const db = embedded("persona-data");
   const appendix = embedded("appendix-data");
@@ -1625,7 +1797,7 @@ test("内蔵全人格の負の威力補正は受け手と発動時点を失わ�
     const contentStart = start + open.length;
     const end = html.indexOf("</script>", contentStart);
     assert.notEqual(end, -1, "embedded JSON closes: " + id);
-    return JSON.parse(html.slice(contentStart, end));
+    return expandEmbeddedJson(JSON.parse(html.slice(contentStart, end)));
   };
   const db = embedded("persona-data");
   const appendix = embedded("appendix-data");
@@ -1680,3 +1852,326 @@ test("無条件のマッチ威力+1が固有バフ文頭にあっても検出さ
   assert.equal(mp[0].value, 1);
   assert.equal(mp[0].conditional, false);
 });
+
+
+test("アニスのクリティカル失敗時ダメージ-44はスキル威力・マッチ威力へ混入しない", () => {
+  const { api } = loadHelpers();
+  const dice = [{ effect: "" }];
+  const source = "クリティカル失敗時：ダメージ量-44";
+  const parsed = api.kindMods(source, "貫通", dice).reasons;
+  assert.equal(parsed.length, 0, "ダメージ量の失敗時ペナルティは威力補正ではない");
+  const result = api.skillBonus({ type: "貫通", effect: source, dice }, {
+    name: "南部シ協会4課部長 アニス",
+    passive_effect: "",
+    passive_always: "",
+    unique_buffs: []
+  });
+  assert.equal(result.bonus, 0, "S4の基礎スキル威力は-44の影響を受けない");
+  assert.equal(result.candidates.length, 0, "-44はマッチ威力候補としても抽出されない");
+});
+
+test("アニスのダイス威力+45は条件付きのダイス補正としてのみ保持する", () => {
+  const { api } = loadHelpers();
+  const dice = [{ effect: "バフ・デバフを差し引いたダイスの値が4ならダイス威力+45" }];
+  const result = api.skillBonus({ type: "貫通", effect: "", dice }, {
+    name: "南部シ協会4課部長 アニス",
+    passive_effect: "",
+    passive_always: "",
+    unique_buffs: []
+  });
+  assert.equal(result.bonus, 0, "ダイス値4という条件が未成立の基準状態で常時+45にしない");
+  const candidate = result.candidates.find(x => x.label === "ダイス威力");
+  assert.ok(candidate, "原文の+45をダイス威力候補として検出する");
+  assert.equal(candidate.value, 45);
+  assert.equal(candidate.scope, "current");
+  assert.equal(candidate.conditional, true, "ダイス値4の条件を維持する");
+  assert.deepEqual(Array.from(candidate.targets), [0], "条件は該当する1d4だけに適用する");
+});
+
+test("ダイス効果に記載された次のダイス威力は次のダイスだけへ適用する", () => {
+  const { api } = loadHelpers();
+  const dice = [
+    { effect: "このダイスが破壊された時、次のダイス威力+3" },
+    { effect: "" },
+    { effect: "" }
+  ];
+  const result = api.skillBonus({ type: "貫通", effect: "", dice }, {
+    name: "終止符事務所フィクサー オルム",
+    passive_effect: "",
+    passive_always: "",
+    unique_buffs: []
+  });
+  assert.equal(result.bonus, 0, "破壊時に発動する条件付き補正は基礎値へ混ぜない");
+  const candidate = result.candidates.find(x => x.label === "次のダイス威力");
+  assert.ok(candidate, "次のダイス威力を独立して検出する");
+  assert.deepEqual(Array.from(candidate.targets), [1], "+3は2つ目のダイスへ適用する");
+  assert.equal(candidate.conditional, true, "前のダイスの破壊を発動条件として保持する");
+  assert.equal(candidate.afterResolution, false, "スキル全体の攻撃終了後ではなく、次のダイスへの補正");
+});
+
+
+test("弾丸を消費できなかった場合のダイス威力低下は記載されたダイスだけに適用する", () => {
+  const { api } = loadHelpers();
+  const dice = [
+    { effect: "" },
+    { effect: "弾丸を消費できなかった場合、ダイス威力-5" },
+    { effect: "" }
+  ];
+  const result = api.skillBonus({ type: "打撃", effect: "", dice }, {
+    name: "東部親指ソルダートIIII バベル",
+    passive_effect: "",
+    passive_always: "",
+    unique_buffs: []
+  });
+  assert.equal(result.bonus, 0, "弾丸未消費という条件付き補正は基礎値に混ぜない");
+  const candidate = result.candidates.find(x => x.label === "ダイス威力");
+  assert.ok(candidate);
+  assert.equal(candidate.value, -5);
+  assert.equal(candidate.scope, "current");
+  assert.deepEqual(Array.from(candidate.targets), [1], "-5は2つ目のダイスだけに適用する");
+  assert.equal(candidate.conditional, true);
+});
+
+
+test("実データのR社RRRチーム補正は受け手のチームを照合し、司令官本人へ漏らさない", () => {
+  const { api } = loadHelpers();
+  const parse = (id) => {
+    const marker = '<script id="' + id + '" type="application/json">';
+    const start = html.indexOf(marker);
+    assert.notEqual(start, -1, id + " のデータを読み込める");
+    const body = start + marker.length;
+    const end = html.indexOf("</script>", body);
+    return expandEmbeddedJson(JSON.parse(html.slice(body, end)));
+  };
+  const db = parse("persona-data");
+  const appendix = parse("appendix-data");
+  const all = [...(db.normal_personas || []), ...(db.tokui_personas || []), ...appendix];
+  const commanderRaw = all.find(p => p.name === "R社第四群 司令官");
+  const rabbitRaw = all.find(p => p.name === "R社第4群ウサギチーム シオン");
+  assert.ok(commanderRaw && rabbitRaw, "R社第四群の実人格データがある");
+  const commander = api.normalizeDbPersona(commanderRaw, "通常", "基本");
+  const rabbit = api.normalizeDbPersona(rabbitRaw, "通常", "基本");
+  const rrr = commander.unique_buffs.find(item => item.name === "RRR");
+  assert.ok(rrr, "司令官の固有バフRRRが登録されている");
+  const source = api.uniqueEffectText(rrr);
+  const dice = [{ effect: "銃撃" }, { effect: "斬撃" }, { effect: "銃撃" }];
+
+  const commanderReason = api.kindMods(source, "斬撃", dice, commander).reasons.find(x => /ダイス威力/.test(x.label));
+  const rabbitReason = api.kindMods(source, "斬撃", dice, rabbit).reasons.find(x => /ダイス威力/.test(x.label));
+  assert.ok(commanderReason && rabbitReason, "銃撃ダイス威力のチーム別条項を抽出する");
+  assert.equal(commanderReason.recipientScope, "team");
+  assert.equal(commanderReason.recipientTeam, "ウサギチーム");
+  assert.equal(commanderReason.excludedRecipient, true, "第四群司令官本人はウサギチーム限定補正を受けない");
+  assert.deepEqual(Array.from(commanderReason.targets), [0, 2]);
+  assert.equal(rabbitReason.recipientScope, "team");
+  assert.equal(rabbitReason.excludedRecipient, false, "実際のウサギチーム人格には適用できる");
+  assert.deepEqual(Array.from(rabbitReason.targets), [0, 2]);
+});
+
+test("実データのR社ランダム味方向け最終ダイス補正は本人のEVへ混ぜない", () => {
+  const { api } = loadHelpers();
+  const marker = '<script id="persona-data" type="application/json">';
+  const start = html.indexOf(marker);
+  assert.notEqual(start, -1);
+  const body = start + marker.length;
+  const end = html.indexOf("</script>", body);
+  const db = expandEmbeddedJson(JSON.parse(html.slice(body, end)));
+  const appendixMarker = '<script id="appendix-data" type="application/json">';
+  const appendixStart = html.indexOf(appendixMarker);
+  assert.notEqual(appendixStart, -1);
+  const appendixBody = appendixStart + appendixMarker.length;
+  const appendixEnd = html.indexOf("</script>", appendixBody);
+  const appendix = expandEmbeddedJson(JSON.parse(html.slice(appendixBody, appendixEnd)));
+  const all = [...(db.normal_personas || []), ...(db.tokui_personas || []), ...appendix];
+  const persona = all.find(p => p.name === "R社第4群トナカイチーム エーゲ");
+  assert.ok(persona, "トナカイチームのエーゲが実データに存在する");
+  assert.match(persona.passives || "", /ランダムなR社人格の味方1名/);
+  const skill = (persona.skills || []).find(s => (s.dice || []).length > 0);
+  assert.ok(skill);
+  const result = api.passiveBonus(persona, skill);
+  const candidate = result.candidates.find(x => /最終ダイス威力\+1/.test(String(x.source || "")));
+  assert.ok(candidate, "ランダムなR社人格の最終ダイス威力+1を検出する");
+  assert.equal(candidate.scope, "last");
+  assert.deepEqual(Array.from(candidate.targets), [skill.dice.length - 1]);
+  assert.equal(candidate.recipientUnresolved, true, "受け手はランダムなR社味方で本人とは確定しない");
+  const row = {
+    dieRows: skill.dice.map(d => ({ base: 0 })),
+    passCandidates: [candidate],
+    effectCandidates: []
+  };
+  assert.equal(api.conditionalBonus(row, "all", "passive"), 0, "ランダムな味方への補正は本人の通常EVへ加算しない");
+});
+
+
+test("実データの火力集中にある捨てたスキルのランク比例威力は未解決のままEVから除外する", () => {
+  const { api } = loadHelpers();
+  const marker = '<script id="persona-data" type="application/json">';
+  const start = html.indexOf(marker);
+  assert.notEqual(start, -1);
+  const body = start + marker.length;
+  const end = html.indexOf("</script>", body);
+  const db = expandEmbeddedJson(JSON.parse(html.slice(body, end)));
+  const appendixMarker = '<script id="appendix-data" type="application/json">';
+  const appendixStart = html.indexOf(appendixMarker);
+  assert.notEqual(appendixStart, -1);
+  const appendixBody = appendixStart + appendixMarker.length;
+  const appendixEnd = html.indexOf("</script>", appendixBody);
+  const appendix = expandEmbeddedJson(JSON.parse(html.slice(appendixBody, appendixEnd)));
+  const all = [...(db.normal_personas || []), ...(db.tokui_personas || []), ...appendix];
+  const persona = all.find(p => p.name === "南部親指カポIII ロンド");
+  assert.ok(persona, "ロンドの実人格データが存在する");
+  const skill = (persona.skills || []).find(s => s.name === "火力集中");
+  assert.ok(skill, "火力集中が登録されている");
+  assert.match(skill.effect, /ランダムなスキルを2つ捨てる/);
+  assert.match(skill.effect, /捨てたスキルのランク\/2\s*だけスキル威力増加/);
+  const result = api.skillBonus(skill, persona);
+  const candidate = result.candidates.find(x => /捨てたスキルのランク\/2\s*だけ/.test(String(x.context || "")));
+  assert.ok(candidate, "捨てたスキルのランクを参照する式を抽出する");
+  assert.equal(candidate.value, null, "捨てた2スキルのランクが不明なため実効値を決めない");
+  assert.equal(candidate.unresolved, true);
+  assert.match(api.formatModifierReason(candidate), /数値未確定・EV対象外/);
+  const row = {
+    dieRows: skill.dice.map(d => ({ base: 0 })),
+    passCandidates: [],
+    effectCandidates: [candidate]
+  };
+  assert.equal(api.conditionalBonus(row, "all", "effect"), 0, "ランク不明の式を通常EVへ加算しない");
+});
+
+
+test("終止符事務所ジェフタ「高速粉砕」のマッチEVとダメージEVを分離する", () => {
+  const { api, controls } = loadHelpers();
+  const marker = '<script id="appendix-data" type="application/json">';
+  const start = html.indexOf(marker);
+  assert.notEqual(start, -1, "別冊データが埋め込まれている");
+  const body = start + marker.length;
+  const end = html.indexOf("</script>", body);
+  assert.notEqual(end, -1, "別冊データのJSONが閉じている");
+  const appendix = expandEmbeddedJson(JSON.parse(html.slice(body, end)));
+  const persona = appendix.find(item => item.name === "終止符事務所フィクサー ジェフタ");
+  assert.ok(persona, "ジェフタ本人の別冊データが存在する");
+  const skill = persona.skills.find(item => item.rank === "スキル4-2" && item.name === "高速粉砕");
+  assert.ok(skill, "S4-2「高速粉砕」が存在する");
+  assert.deepEqual(skill.dice.map(die => die.roll), ["30-1d15"]);
+  assert.equal(api.evRoll(skill.dice[0].roll), 22, "30-1d15の基礎期待値は22");
+
+  const pass = api.passiveBonus(persona, skill);
+  const effect = api.skillBonus(skill, persona);
+  assert.equal(effect.bonus, 0, "呼吸3ごとのダメージ量+1はスキル威力に加算しない");
+  assert.equal(pass.bonus, 0, "条件付きパッシブ威力を無条件の値へ加算しない");
+
+  const power = pass.candidates.filter(item => ["スキル威力", "威力増加"].includes(item.label));
+  const targetPower = power.find(item => item.source === "スキル威力+2");
+  const passivePower = power.find(item => item.source === "貫通威力増加3");
+  assert.ok(targetPower, "対象が束縛状態ならスキル威力+2を検出する");
+  assert.equal(targetPower.value, 2);
+  assert.ok(targetPower.targetConditions.some(item => item.kind === "targetStatus" && item.value === "束縛状態"));
+  assert.ok(passivePower, "傲慢x4保有パッシブの貫通威力+3を検出する");
+  assert.equal(passivePower.value, 3);
+  assert.ok(passivePower.conditionCategories.includes("resource"));
+  assert.ok(passivePower.conditionCategories.includes("trigger"), "舞台開始時の+3は初回ラウンド条件として分類する");
+  assert.ok([...pass.candidates, ...effect.candidates].every(item => !/ダメージ量|クリティカルダメージ/.test(String(item.label || "") + String(item.source || ""))),
+    "ダメージ量・クリティカルの数値はマッチ威力候補へ混入しない");
+
+  const row = {
+    persona,
+    skill,
+    dieRows: skill.dice.map((die, index) => ({
+      roll: die.roll,
+      base: api.evRoll(die.roll),
+      passive: pass.perDie[index] || 0,
+      effect: effect.perDie[index] || 0
+    })),
+    passCandidates: pass.candidates,
+    effectCandidates: effect.candidates
+  };
+
+  controls.includePassive.checked = true;
+  controls.includeEffect.checked = true;
+  controls.includeConditional.checked = true;
+  for (const id of ["condStatus", "condResource", "condStats", "condTeam", "condTargetStatus", "condTargetStats", "condTargetType", "condTargetAffiliation", "condTrigger", "condOther", "condDeferred"]) {
+    controls[id].checked = true;
+  }
+  assert.equal(api.conditionalBonus(row, "selected", "both"), 5, "マッチ側へ入るのは束縛時+2と貫通威力+3だけ");
+  controls.condTrigger.checked = false;
+  assert.equal(api.conditionalBonus(row, "selected", "both"), 2, "舞台開始時の貫通威力+3はtrigger filterを通さないと無効");
+  controls.condTrigger.checked = true;
+  controls.condResource.checked = false;
+  assert.equal(api.conditionalBonus(row, "selected", "both"), 2, "傲慢x4保有の貫通威力+3はresource filterも必要");
+  controls.condResource.checked = true;
+  const matchMetric = api.dieMetric(row, 0);
+  assert.equal(matchMetric.base, 22);
+  assert.equal(matchMetric.selected, 27, "条件成立時のマッチ用ダイス期待値は22+2+3=27");
+  assert.equal(api.matchPowerPerDie(row, 0), 0, "マッチ威力の候補自体は別に加算されていない");
+  assert.equal(api.matchOnlyDicePerDie(row, 0), 0);
+
+  const damage = api.flatDamage(row);
+  assert.deepEqual(Array.from(damage.flatDice), [0], "呼吸3ごとのダメージ量+1（最大10）は資源未評価のため除外");
+  assert.deepEqual(Array.from(damage.critDice), [0], "条件付きクリティカルは通常ダメージへ合算しない");
+  assert.deepEqual(Array.from(damage.critCandidates.map(item => item.value).sort((a, b) => a - b)), [3, 5, 10],
+    "単一ダイスパッシブ+3、対象の束縛数による最大+5、特殊弾丸消費時+10を別候補として保持する");
+  assert.ok(damage.critCandidates.every(item => item.conditional), "クリティカル補正はすべて条件付きのまま保持する");
+  const bindCrit = damage.critCandidates.find(item => item.value === 5);
+  assert.ok(bindCrit.targetConditions.some(item => item.kind === "targetStatus" && item.value === "束縛"));
+  const passiveCrit = damage.critCandidates.find(item => item.value === 3);
+  assert.match(passiveCrit.context, /傲慢x4\s*保有/, "単一ダイス+3のパッシブ条件を落とさない");
+  const specialAmmoCrit = damage.critCandidates.find(item => item.value === 10);
+  assert.match(specialAmmoCrit.context, /特殊弾丸-ロジックアトリエを消費/, "特殊弾丸を消費した場合だけ+10");
+
+  controls.critRate.value = "0";
+  assert.equal(api.damageValue(row), 27, "クリティカル率0%では基礎ダメージ22と適用済み威力補正+5だけ");
+  controls.critRate.value = "100";
+  assert.equal(api.damageValue(row), 47, "クリティカル率100%では基礎22+威力5+クリティカル(基本2+条件候補18)");
+});
+
+test("実データのアニス「決死の境界線」のダイス威力+45は条件付き候補として保持される", () => {
+  const { api, controls } = loadHelpers();
+  const parse = (id) => {
+    const marker = '<script id="' + id + '" type="application/json">';
+    const start = html.indexOf(marker);
+    assert.notEqual(start, -1, id + " の埋め込みデータが存在する");
+    const body = start + marker.length;
+    const end = html.indexOf("</script>", body);
+    assert.notEqual(end, -1, id + " の埋め込みデータが閉じている");
+    return expandEmbeddedJson(JSON.parse(html.slice(body, end)));
+  };
+  const db = parse("persona-data");
+  const appendix = parse("appendix-data");
+  const all = [...(db.normal_personas || []), ...(db.tokui_personas || []), ...(db.egos || []), ...(appendix || [])];
+  const raw = all.find(p => p.name === "南部シ協会4課部長 アニス");
+  assert.ok(raw, "別冊の実アニスデータが存在する");
+  const persona = api.normalizeDbPersona(raw, raw.kind || "別冊・同期化", "別冊");
+  const skill = persona.skills.find(s => s.name === "決死の境界線");
+  assert.ok(skill, "決死の境界線が実データに存在する");
+  assert.equal(skill.dice.length, 1);
+  assert.equal(skill.dice[0].roll, "1d4");
+  assert.equal(skill.dice[0].effect, "バフ・デバフを差し引いたダイスの値が4ならダイス威力+45");
+
+  const result = api.skillBonus(skill, persona);
+  const candidate = result.candidates.find(x => x.source === "ダイス威力+45");
+  assert.ok(candidate, "実データの+45をダイス威力候補として抽出する");
+  assert.equal(candidate.value, 45);
+  assert.equal(candidate.scope, "current");
+  assert.equal(candidate.conditional, true, "補正後のダイス値4という条件を維持する");
+  assert.deepEqual(Array.from(candidate.targets), [0], "条件は1d4だけに適用する");
+  assert.deepEqual(Array.from(candidate.conditionCategories), ["status"], "補正後の値を成立させるバフ・デバフ条件は状態フィルターに分類する");
+  assert.match(candidate.context, /バフ・デバフを差し引いたダイスの値が4なら/);
+  assert.equal(result.bonus, 0, "条件付き+45は無条件のスキル威力へ混ぜない");
+  assert.ok(!result.candidates.some(x => /-44/.test(String(x.source || ""))), "クリティカル失敗時ダメージ-44を威力候補にしない");
+
+  const row = {
+    dieRows: skill.dice.map(d => ({ roll: d.roll, base: 0 })),
+    passCandidates: [],
+    effectCandidates: [candidate]
+  };
+  controls.includeEffect.checked = true;
+  controls.includeConditional.checked = false;
+  assert.equal(api.conditionalBonus(row, "selected", "effect"), 0, "条件補正フィルターOFFでは+45をEVへ入れない");
+  controls.includeConditional.checked = true;
+  controls.condOther.checked = false;
+  controls.condStatus.checked = false;
+  assert.equal(api.conditionalBonus(row, "selected", "effect"), 0, "状態フィルターOFFでは+45をEVへ入れない");
+  controls.condStatus.checked = true;
+  assert.equal(api.conditionalBonus(row, "selected", "effect"), 45, "状態フィルターONで+45候補を適用する");
+});
+
