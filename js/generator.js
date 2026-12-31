@@ -160,29 +160,49 @@ function scanEffectParagraphs(text) {
   const normalized = normalizeMultiline(text);
   if (!normalized) return [];
   const lines = normalized.split("\n").map((l) => l.trim()).filter(Boolean);
-  const markerRe = new RegExp("^" + TIMING_MARKER + "(?:\uFF1A|:)");
-  // 直前が「一方」「クリティカル」等なら、長い見出しの途中なので分割しない。
-  const guardRe = new RegExp("(?:" + TIMING_MARKER_GUARD_PREFIXES.join("|") + ")\\s{0,3}$");
-  const roundMarkerRe = new RegExp("^" + ROUND_STAGE_MARKER);
-  // DB prose can intentionally join PDF paragraphs. Recover an explicit
-  // timing heading after a full stop at rendering time, not by rewriting DB.
-  const commaMarkerRe = new RegExp("^" + TIMING_MARKER + "、");
+  // Sticky regexes test only the current index. Avoid line.slice(i) and repeated
+  // growing-buffer regex scans, which made long chained effects quadratic.
+  const markerRe = new RegExp(TIMING_MARKER + "(?:\\uFF1A|:)", "y");
+  const guardRe = new RegExp("(?:"
+    + TIMING_MARKER_GUARD_PREFIXES.join("|") + ")\\\\s{0,3}$");
+  const maxGuardLength = Math.max(0, ...TIMING_MARKER_GUARD_PREFIXES.map((prefix) => prefix.length)) + 3;
+  const roundMarkerRe = new RegExp(ROUND_STAGE_MARKER, "y");
+  const commaMarkerRe = new RegExp(TIMING_MARKER + "、", "y");
   const out = [];
   for (const line of lines) {
-    let buf = "";
+    let segmentStart = 0;
     let depth = 0;
+    let lastNonWhitespace = "";
     for (let i = 0; i < line.length; i++) {
       const ch = line[i];
       if (PARAGRAPH_OPEN_CHARS.includes(ch)) depth++;
       else if (PARAGRAPH_CLOSE_CHARS.includes(ch)) depth = Math.max(0, depth - 1);
-      const rest = line.slice(i);
-      if (depth === 0 && buf.length > 0 && !guardRe.test(buf) && (markerRe.test(rest) || roundMarkerRe.test(rest) || (/。\s*$/.test(buf) && commaMarkerRe.test(rest)))) {
-        out.push(buf);
-        buf = "";
+      let hasMarker = false;
+      if (depth === 0 && i > segmentStart) {
+        markerRe.lastIndex = i;
+        roundMarkerRe.lastIndex = i;
+        const isTiming = markerRe.test(line);
+        const isRound = roundMarkerRe.test(line);
+        let isCommaTiming = false;
+        if (lastNonWhitespace === "。") {
+          commaMarkerRe.lastIndex = i;
+          isCommaTiming = commaMarkerRe.test(line);
+        }
+        if (isTiming || isRound || isCommaTiming) {
+          const guardStart = Math.max(segmentStart, i - maxGuardLength);
+          const guarded = guardRe.test(line.slice(guardStart, i));
+          hasMarker = !guarded;
+        }
       }
-      buf += ch;
+      if (hasMarker) {
+        out.push(line.slice(segmentStart, i));
+        segmentStart = i;
+        lastNonWhitespace = "";
+      }
+      if (!/\\s/u.test(ch)) lastNonWhitespace = ch;
     }
-    if (buf.trim()) out.push(buf);
+    const tail = line.slice(segmentStart);
+    if (tail.trim()) out.push(tail);
   }
   return out.map((s) => stripSeparatorDashes(s.trim())).filter(Boolean);
 }
