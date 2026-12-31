@@ -260,9 +260,12 @@ async function verifyAutosaveRoundTrip(page, viewportName) {
     throw new Error(`${viewportName}: account autosave write failed: ${JSON.stringify(written)}`);
   }
 
-  /* 元のページはReactが保持する旧stateでpagehide同期保存するため、同一Contextの
-     新しいDocumentを開いてlocalStorageの永続化を検証する。これによりテスト側の
-     直接保存を古いReact stateで上書きする偽陽性・偽陰性を避ける。 */
+  /* この検証はReact stateを経由せずアカウント保存APIを直接呼んでいる。
+     元のDocumentは古いReact stateを保持しているため、新しいタブを開いた際の
+     visibilitychange/pagehide フラッシュが検証データを古いstateで上書きしないよう、
+     直接保存の検証後だけ元Documentの保存先束縛を解除する。別Documentでの読み戻しは
+     維持し、通常の画面編集からの自動保存は他のUI検証で確認する。 */
+  await page.evaluate(() => { window.__LBT_BOOT_ACCOUNT_ID = null; });
   const verificationPage = await page.context().newPage();
   let restored;
   try {
