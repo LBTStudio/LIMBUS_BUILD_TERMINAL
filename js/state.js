@@ -4032,30 +4032,19 @@ function withAccountIndexWriteLockAsync(operation) {
       return Promise.resolve(false);
     }
   }
-  let callbackStarted = false;
-  const guardedRun = () => {
-    callbackStarted = true;
-    return run();
-  };
-  const fallback = () => {
-    try { return Promise.resolve(run()); } catch (error) {
-      window.__LBT_LAST_SAVE_FAILURE__ =
-        window.__LBT_STORAGE_WRITE_FAILURE__?.code || classifyStorageFailure(error);
-      return Promise.resolve(false);
-    }
+  const failClosed = (error) => {
+    /* Web Locks が存在するページは全タブで同じロック名前空間を使う。
+       非同期拒否後に localStorage lease へ切り替えると、他タブの Web Lock と
+       排他制御が分離するため、方式を混在させず失敗として上位の再試行へ返す。 */
+    window.__LBT_LAST_SAVE_FAILURE__ =
+      error?.name === "AbortError" ? "write-lock-busy" : "account-lock-failed";
+    return false;
   };
   try {
-    return Promise.resolve(locks.request("lbt-accounts-index", { mode: "exclusive" }, guardedRun))
-      .catch((error) => {
-        /* ロック取得前の拒否・中断なら、lease方式で一度だけ再試行する。
-           コールバック開始後の失敗は二重実行しない。 */
-        if (!callbackStarted) return fallback();
-        window.__LBT_LAST_SAVE_FAILURE__ =
-          error?.name === "AbortError" ? "write-lock-busy" : "account-lock-failed";
-        return false;
-      });
-  } catch (_) {
-    return fallback();
+    return Promise.resolve(locks.request("lbt-accounts-index", { mode: "exclusive" }, run))
+      .catch(failClosed);
+  } catch (error) {
+    return Promise.resolve(failClosed(error));
   }
 }
 function withAccountWriteLockAsync(accountId, operation) {
@@ -4092,36 +4081,20 @@ function withAccountWriteLockAsync(accountId, operation) {
       return Promise.resolve(false);
     }
   }
-  let callbackStarted = false;
-  const guardedRun = () => {
-    callbackStarted = true;
-    return run();
-  };
-  const fallback = () => {
-    try { return Promise.resolve(run()); } catch (error) {
-      const code = window.__LBT_STORAGE_WRITE_FAILURE__?.code || classifyStorageFailure(error);
-      window.__LBT_STORAGE_WRITE_FAILURE__ = {
-        ...(window.__LBT_STORAGE_WRITE_FAILURE__ || {}),
-        code,
-        name: String(error?.name || "Error"),
-        message: String(error?.message || "")
-      };
-      window.__LBT_LAST_SAVE_FAILURE__ = code === "storage-quota" ? code : "account-lock-failed";
-      return Promise.resolve(false);
-    }
+  const failClosed = (error) => {
+    /* Web Locks が存在する場合、ロック取得拒否・中断時も localStorage lease へ
+       切り替えない。他タブの Web Locks とロック方式が分離する競合を防ぐ。 */
+    window.__LBT_LAST_SAVE_FAILURE__ =
+      error?.name === "AbortError" ? "write-lock-busy" : "account-lock-failed";
+    return false;
   };
   /* Global index first, then per-account, always in the same order. */
   try {
     return Promise.resolve(locks.request("lbt-accounts-index", { mode: "exclusive" }, () =>
-      locks.request(`lbt-account-save:${id}`, { mode: "exclusive" }, guardedRun)
-    )).catch((error) => {
-      if (!callbackStarted) return fallback();
-      window.__LBT_LAST_SAVE_FAILURE__ =
-        error?.name === "AbortError" ? "write-lock-busy" : "account-lock-failed";
-      return false;
-    });
-  } catch (_) {
-    return fallback();
+      locks.request(`lbt-account-save:${id}`, { mode: "exclusive" }, run)
+    )).catch(failClosed);
+  } catch (error) {
+    return Promise.resolve(failClosed(error));
   }
 }
 function createAccountAsync(name, purpose) {
