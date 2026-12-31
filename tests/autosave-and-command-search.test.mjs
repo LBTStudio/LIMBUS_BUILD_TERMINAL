@@ -13,7 +13,11 @@ test("端末内自動保存は成功と失敗を区別し、保存不能時に�
   assert.match(state, /phase: "saved", savedAt: Date\.now\(\), error: ""/);
   assert.match(state, /phase: "error", savedAt: null, error:/);
   assert.match(state, /saveStatus/);
-  assert.match(app, /const saveStateLabel = saveStatus\.phase/);
+  assert.match(state, /const saveGenerationRef = React\.useRef\(0\)/);
+  assert.match(state, /isCurrentEffect\(\)/);
+  assert.match(state, /failure\.code === "write-lock-busy"/);
+  assert.match(state, /window\.__LBT_EXIT_SAVE_FAILURE__ = failure/);
+  assert.match(app, /const saveStateLabel = saveStatus\.phase === "idle" \? "アカウント未選択"/);
   assert.match(app, /backup\.textContent = "JSONへ退避"/);
   assert.match(app, /anchor\.dataset\.autosave = saveStateLabel/);
   assert.match(app, /anchor\.dataset\.autosaveState = saveStatus\.phase/);
