@@ -3,11 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
-/* CCFOLIA・BCDICEは代入式とダイス式を四則演算・括弧・変数参照だけで解釈する。
-   floor()のような関数呼び出し、>=のような比較演算子、素の変数名に混ざる記号は
-   いずれもダイスボットで解決できず、セッション中に式が壊れる。
-   個別の人格を狙った回帰テストでは同種の混入を検出できないため、
-   DB全人格の生成結果を横断的に検査して同類のバグを恒久的に防ぐ。 */
+/* ここは高速な字句・括弧の事前検査。BCDice本体の文法適合を証明するものではない。
+   {ステータス名} はCCFOLIA側で数値へ展開された後にBCDiceへ渡るため、
+   実パーサーによる展開後の検査は verify workflow の
+   tools/audit-bcdice-expressions.rb でBCDice 3.17.0を使って別途行う。 */
 
 function loadGenerator() {
   const context = { window: {}, console, setTimeout, clearTimeout, Blob, URL };
@@ -19,7 +18,7 @@ function loadGenerator() {
 
 const db = JSON.parse(readFileSync(new URL("../data/db.json", import.meta.url), "utf8"));
 
-// 代入式に許されるのは {変数}・整数・+ - * /・括弧・空白だけ。
+// 事前検査として、変数参照を仮の整数に置き換えたうえで危険な文字や括弧崩れを検出する。
 function arithmeticError(expr) {
   const stripped = String(expr).replace(/\{[^{}]+\}/g, "1");
   // BCDiceの丸め指定Fは、除算項の末尾だけに許可する。

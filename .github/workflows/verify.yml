@@ -40,6 +40,18 @@ jobs:
         run: node tools/ui/verify-short-works.mjs
       - name: Verify emitted short-link size and preview markers
         run: node tools/ui/verify-short-url.mjs
+      - name: Set up Ruby for the native BCDice parser audit
+        uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b
+        with:
+          ruby-version: "3.3"
+      - name: Install pinned BCDice parser
+        run: gem install bcdice --version 3.17.0 --no-document
+      - name: Check native BCDice audit scripts
+        run: |
+          node --check tools/export-bcdice-expressions.mjs
+          ruby -c tools/audit-bcdice-expressions.rb
+      - name: Verify emitted expressions with the native BCDice parsers
+        run: node tools/export-bcdice-expressions.mjs | ruby tools/audit-bcdice-expressions.rb
       - name: Smoke-test deployed account recovery (main only, read-only)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: node tools/ui/verify-account-recovery-live.mjs
