@@ -578,7 +578,7 @@ const AccountSwitcher = ({ open, onClose, initialEditId, existingResults = [], o
     }, prefersReducedMotion() ? 0 : 180);
   };
   const doRemove = async (entry) => {
-    if (!confirm(`アカウント「${entry.name}」を削除しますか？\\n削除後も直近1件だけ「元に戻す」ができます（次の削除で古いごみ箱は完全に消えます）。\\n他のアカウントと旧データのバックアップには影響しません。`)) return;
+    if (!confirm(`アカウント「${entry.name}」を削除しますか？\n削除後も直近1件だけ「元に戻す」ができます（次の削除で古いごみ箱は完全に消えます）。\n他のアカウントと旧データのバックアップには影響しません。`)) return;
     if (switchInFlightRef.current || selectionTimer.current !== null) return;
 
     const currentAccountId = window.__LBT_BOOT_ACCOUNT_ID || info.activeId;
