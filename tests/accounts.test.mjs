@@ -622,6 +622,26 @@ test("ロック用キーの容量不足を解消できない場合は本体と�
     "ロック段階の容量不足も正しい理由として保持する");
 });
 
+test("離脱時の同期保存は一覧leaseを取得してから書き込み、完了後に解放する", () => {
+  const id = "acc-sync-index-lease";
+  const original = JSON.stringify({ schemaVersion: 5, charName: "保存前" });
+  const index = JSON.stringify({ version: 1, accounts: [
+    { id, name: "sync index lease", purpose: "", createdAt: 1, updatedAt: 1 }
+  ] });
+  const storage = createStorage({
+    [INDEX_KEY]: index,
+    [ACCOUNT_PREFIX + id]: original,
+    [ACTIVE_KEY]: id
+  });
+  const accounts = loadAccounts(storage);
+  const next = { schemaVersion: 5, charName: "同期flushの保存後" };
+
+  assert.equal(accounts.saveActive(next, id), true);
+  assert.equal(JSON.parse(storage.getItem(ACCOUNT_PREFIX + id)).charName, next.charName);
+  assert.equal(storage.getItem("lbt_accounts_index_write_lock"), null,
+    "同期保存の成否にかかわらず一覧leaseを解放する");
+});
+
 test("離脱時の同期保存は別タブのアカウント一覧ロック中に書き込まない", () => {
   const id = "acc-sync-index-lock-busy";
   const now = 1_700_000_000_000;
