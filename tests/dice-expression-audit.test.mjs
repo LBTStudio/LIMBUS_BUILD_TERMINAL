@@ -33,7 +33,7 @@ function arithmeticError(expr) {
   }
   if (depth !== 0) return "括弧の対応が不正";
   try {
-    new Function(`"use strict";return (${stripped});`)();
+    new Function(`"use strict";return (${withoutRoundingMode});`)();
   } catch (error) {
     return `式として評価できない: ${error.message}`;
   }
