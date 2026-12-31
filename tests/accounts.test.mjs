@@ -406,13 +406,15 @@ test("ローカル復旧世代は変更がある場合だけ1時間ごとに増�
   assert.equal(backups().length, 1, "最初の変更前状態を退避する");
 
   now += 30 * 60 * 1000;
+  /* ページを再読み込みした後でも前回のローカル復旧時刻を参照する。 */
+  const reloadedAccounts = loadAccounts(storage, { Date: ClockDate });
   const stateAtHalfHour = { schemaVersion: 5, charName: "30分後" };
-  assert.equal(accounts.saveActive(stateAtHalfHour, id), true);
-  assert.equal(backups().length, 1, "1時間未満では復旧世代を増やさない");
+  assert.equal(reloadedAccounts.saveActive(stateAtHalfHour, id), true);
+  assert.equal(backups().length, 1, "1時間未満・再読み込み後でも復旧世代を増やさない");
 
   now += 30 * 60 * 1000 + 1;
   const stateAfterHour = { schemaVersion: 5, charName: "1時間後" };
-  assert.equal(accounts.saveActive(stateAfterHour, id), true);
+  assert.equal(reloadedAccounts.saveActive(stateAfterHour, id), true);
   assert.equal(backups().length, 2, "1時間経過後の変更で直前状態を追加する");
   assert.ok(backups().some((key) => storage.getItem(key) === JSON.stringify(stateAtHalfHour)),
     "1時間後の保存直前データを復旧できる");
