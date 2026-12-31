@@ -3315,6 +3315,9 @@ const ACCOUNT_INDEX_LOCK_KEY = "lbt_accounts_index_write_lock";
 const BOOT_ACCOUNT_EPOCHS = new Map();
 const BOOT_ACCOUNT_REVISIONS = new Map();
 const ACTIVE_ACCOUNT_LOCKS = new Map();
+/* 同期pagehide flushが別タブの一覧ロックを迂回しないよう、現在の実行文脈が
+   自分で保持しているindex lease tokenを覚えておく。 */
+let ACTIVE_ACCOUNT_INDEX_LOCK_TOKEN = null;
 const LEGACY_BACKUP_PREFIX = `${STORAGE_KEY}.backup.`;
 const ACCOUNT_BACKUP_KEEP = 10;
 const LOCAL_ACCOUNT_BACKUP_INTERVAL_MS = 60 * 60 * 1000;
@@ -3818,10 +3821,21 @@ function saveActiveAccountState(state, accountId) {
     return false;
   }
 
+  const indexLockMarker = readStorageRaw(ACCOUNT_INDEX_LOCK_KEY);
+  window.__LBT_LOCK_RETRY_AFTER__ = 0;
+  if (indexLockMarker && indexLockMarker !== ACTIVE_ACCOUNT_INDEX_LOCK_TOKEN) {
+    const lockedAt = Number(String(indexLockMarker).split("|")[0]) || 0;
+    const now = Date.now();
+    if (lockedAt && now >= lockedAt && now - lockedAt < 30000) {
+      window.__LBT_LAST_SAVE_FAILURE__ = "write-lock-busy";
+      window.__LBT_LOCK_RETRY_AFTER__ = lockedAt + 30000;
+      return false;
+    }
+    removeStorageRaw(ACCOUNT_INDEX_LOCK_KEY);
+  }
   const lockKey = ACCOUNT_WRITE_LOCK_PREFIX + targetId;
   const lockToken = ACTIVE_ACCOUNT_LOCKS.get(targetId) || null;
   const lockMarker = readStorageRaw(lockKey);
-  window.__LBT_LOCK_RETRY_AFTER__ = 0;
   if (lockMarker && lockMarker !== lockToken) {
     const lockedAt = Number(String(lockMarker).split("|")[0]) || 0;
     const now = Date.now();
@@ -4021,8 +4035,13 @@ function withAccountIndexWriteLockAsync(operation) {
   const run = () => {
     const marker = acquireStorageLease(ACCOUNT_INDEX_LOCK_KEY);
     if (!marker) return false;
+    const previousIndexToken = ACTIVE_ACCOUNT_INDEX_LOCK_TOKEN;
+    ACTIVE_ACCOUNT_INDEX_LOCK_TOKEN = marker;
     try { return operation(); }
-    finally { if (readStorageRaw(ACCOUNT_INDEX_LOCK_KEY) === marker) removeStorageRaw(ACCOUNT_INDEX_LOCK_KEY); }
+    finally {
+      ACTIVE_ACCOUNT_INDEX_LOCK_TOKEN = previousIndexToken;
+      if (readStorageRaw(ACCOUNT_INDEX_LOCK_KEY) === marker) removeStorageRaw(ACCOUNT_INDEX_LOCK_KEY);
+    }
   };
   const locks = browserLocksApi();
   if (!locks) {
@@ -4053,9 +4072,12 @@ function withAccountWriteLockAsync(accountId, operation) {
   const run = () => {
     const indexMarker = acquireStorageLease(ACCOUNT_INDEX_LOCK_KEY);
     if (!indexMarker) return false;
+    const previousIndexToken = ACTIVE_ACCOUNT_INDEX_LOCK_TOKEN;
+    ACTIVE_ACCOUNT_INDEX_LOCK_TOKEN = indexMarker;
     const accountKey = ACCOUNT_WRITE_LOCK_PREFIX + id;
     const accountMarker = acquireStorageLease(accountKey);
     if (!accountMarker) {
+      ACTIVE_ACCOUNT_INDEX_LOCK_TOKEN = previousIndexToken;
       if (readStorageRaw(ACCOUNT_INDEX_LOCK_KEY) === indexMarker) removeStorageRaw(ACCOUNT_INDEX_LOCK_KEY);
       return false;
     }
@@ -4063,6 +4085,7 @@ function withAccountWriteLockAsync(accountId, operation) {
     try { return operation(); }
     finally {
       ACTIVE_ACCOUNT_LOCKS.delete(id);
+      ACTIVE_ACCOUNT_INDEX_LOCK_TOKEN = previousIndexToken;
       if (readStorageRaw(accountKey) === accountMarker) removeStorageRaw(accountKey);
       if (readStorageRaw(ACCOUNT_INDEX_LOCK_KEY) === indexMarker) removeStorageRaw(ACCOUNT_INDEX_LOCK_KEY);
     }
