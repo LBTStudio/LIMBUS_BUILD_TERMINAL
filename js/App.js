@@ -2737,6 +2737,9 @@ const App = () => {
       window.__LBT_BOOT_ACCOUNT_ID = id;
       window.LBT_accounts?.rebaseAfterRestore?.(id);
       dispatch({ type: "RELOAD_ACCOUNT" });
+      /* 実行中の切替なら管理パネルだけ閉じ、表示中の作業画面は維持する。 */
+      setAccountSwitcherOpen(false);
+      setAccountSwitcherInitialEditId(null);
       setAccountGateOpen(false);
     };
     window.addEventListener("lbt:accounts-entered", onAccountsEntered);
