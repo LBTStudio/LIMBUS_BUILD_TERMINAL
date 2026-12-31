@@ -3980,11 +3980,14 @@ function acquireStorageLease(key) {
   window.__LBT_LOCK_RETRY_AFTER__ = 0;
   if (existing) {
     const lockedAt = Number(String(existing).split("|")[0]) || 0;
-    if (!lockedAt || Date.now() - lockedAt < 30000) {
+    const now = Date.now();
+    if (lockedAt && now >= lockedAt && now - lockedAt < 30000) {
       window.__LBT_LAST_SAVE_FAILURE__ = "write-lock-busy";
-      window.__LBT_LOCK_RETRY_AFTER__ = lockedAt ? lockedAt + 30000 : 0;
+      window.__LBT_LOCK_RETRY_AFTER__ = lockedAt + 30000;
       return null;
     }
+    /* 時刻を読めないマーカーや、端末時計より未来のマーカーは正常な
+       lease と判定できない。永久ロック化を避けて回収する。 */
     removeStorageRaw(key);
   }
   const marker = `${Date.now()}|${Math.random().toString(36).slice(2)}`;
