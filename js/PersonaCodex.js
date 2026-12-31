@@ -1184,7 +1184,8 @@ const PersonaCodex = ({ state, dispatch, ownedOnly = false }) => {
       window.setTimeout(() => card.focus({ preventScroll: true }), 260);
     }, 20);
   };
-  const equipPersona = (p, variant = selectedPersonaVariant) => {
+  const equipPersona = (p) => {
+    const variant = selectedPersonaVariant;
     if (!saveUnsavedCustomPersonaBeforeSwitch(state, dispatch)) return;
     // 参照比較は、roster詳細パネルや再装備時の clone で同一人格を別参照として
     // 見逃す。名前とNoで照合し、それでも解決しないカスタム人格は __custom
@@ -1527,7 +1528,7 @@ const addRoster = (p) => {
       persona: selectedPersonaView,
       mode: currentMode,
       isEquipped: currentIsEquipped,
-      onEquip: () => equipPersona(selectedPersonaView, selectedPersonaVariant),
+      onEquip: () => equipPersona(selectedPersonaView),
       versionVariant: selectedPersonaVariant,
       hasSavedVersion: !!currentMeta?.roster?.build && currentMode !== "custom",
       onVersionChange: setSelectedPersonaVariant,
