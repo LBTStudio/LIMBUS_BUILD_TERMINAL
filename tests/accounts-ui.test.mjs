@@ -211,6 +211,33 @@ test("実行中のキャラクター切替は再読み込みせず、現在の�
     "アカウント本体を読み直しても現在の画面・サブ画面を保つ");
 });
 
+test("キャラクター削除は非選択なら作業画面を維持し、使用中なら保存後に残りへ切り替える", () => {
+  const switcher = ui.slice(ui.indexOf("const AccountSwitcher"), ui.indexOf("const AccountGate"));
+  const removeStart = switcher.indexOf("const doRemove =");
+  const remove = switcher.slice(removeStart, switcher.indexOf("/* 削除のごみ箱。", removeStart));
+
+  assert.match(remove, /const currentAccountId = window\.__LBT_BOOT_ACCOUNT_ID \|\| info\.activeId/,
+    "現在の画面が使っているキャラクターを判定する");
+  assert.match(remove, /const removingCurrent = entry\.id === currentAccountId/,
+    "削除対象が現在のキャラクターかを区別する");
+  assert.match(remove, /if \(removingCurrent && !\(await ensureCurrentAccountSaved\(\)\)\)/,
+    "現在のキャラクターを削除する前に保存し、失敗時は中止する");
+  assert.ok(remove.indexOf("await ensureCurrentAccountSaved()") < remove.indexOf("deleteAsync"),
+    "保存完了前に現在のキャラクターを削除しない");
+  assert.doesNotMatch(remove, /location\.reload\(\)/,
+    "非選択・使用中いずれのキャラクター削除でもページ全体を再読込しない");
+  assert.match(remove, /const nextActiveId = window\.LBT_accounts\?\.getActiveId\?\.\(\)/,
+    "削除後の実際の選択先を確認する");
+  assert.match(remove, /nextActiveId && nextActiveId !== currentAccountId/,
+    "使用中キャラクターを削除した場合だけ選択先を差し替える");
+  assert.match(remove, /new CustomEvent\(ACCOUNTS_ENTERED_EVENT, \{ detail: \{ id: nextActiveId \} \}\)/,
+    "切替先のデータを現在の画面へ読み込む");
+  assert.match(remove, /announceAccountsChanged\(\)/,
+    "非選択キャラクター削除後は一覧だけを更新する");
+  assert.doesNotMatch(ui, /lbt_deleted_account_name/,
+    "再読み込み前提の削除通知を残さない");
+});
+
 test("アクセス時のアカウント選択ゲートは毎回出て、選んだらそのアカウントで開く", () => {
   assert.match(ui, /const AccountGate = \(\{ onEditAccount \}\) => \{/);
   assert.match(ui, /h\("main", \{ className: "acct-gate" \}/, "ゲート表示中は本体が出ないので main ランドマークになる");

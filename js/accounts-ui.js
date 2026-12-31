@@ -579,15 +579,42 @@ const AccountSwitcher = ({ open, onClose, initialEditId, existingResults = [], o
   };
   const doRemove = async (entry) => {
     if (!confirm(`アカウント「${entry.name}」を削除しますか？\n削除後も直近1件だけ「元に戻す」ができます（次の削除で古いごみ箱は完全に消えます）。\n他のアカウントと旧データのバックアップには影響しません。`)) return;
-    const deleted = window.LBT_accounts?.deleteAsync
-      ? await window.LBT_accounts.deleteAsync(entry.id)
-      : window.LBT_accounts?.delete?.(entry.id);
-    if (deleted) {
-      /* リロード後も Undo の入口を知らせる（ごみ箱帯を再オープンせず表示）。 */
-      try { sessionStorage.setItem("lbt_deleted_account_name", entry.name); } catch (_) {}
-      announceAccountsChanged(); location.reload();
-    } else if (info.accounts.length <= 1) toast("最後のアカウントは削除できません", "assertive");
-    else toast("アカウントを削除できませんでした（別タブの保存中、または保存領域の問題）", "assertive");
+    if (switchInFlightRef.current || selectionTimer.current !== null) return;
+
+    const currentAccountId = window.__LBT_BOOT_ACCOUNT_ID || info.activeId;
+    const removingCurrent = entry.id === currentAccountId;
+    switchInFlightRef.current = true;
+    /* 使用中のキャラクターを削除する場合は、pagehide に頼らず先に保存する。
+       それ以外のキャラクターを削除しても、現在の作業データには触れない。 */
+    if (removingCurrent && !(await ensureCurrentAccountSaved())) {
+      switchInFlightRef.current = false;
+      return;
+    }
+
+    let deleted = false;
+    try {
+      deleted = window.LBT_accounts?.deleteAsync
+        ? await window.LBT_accounts.deleteAsync(entry.id)
+        : window.LBT_accounts?.delete?.(entry.id);
+    } catch (_) {}
+    switchInFlightRef.current = false;
+
+    if (!deleted) {
+      if (info.accounts.length <= 1) toast("最後のアカウントは削除できません", "assertive");
+      else toast("アカウントを削除できませんでした（別タブの保存中、または保存領域の問題）", "assertive");
+      return;
+    }
+
+    const nextActiveId = window.LBT_accounts?.getActiveId?.() || null;
+    announceAccountsChanged();
+    if (nextActiveId && nextActiveId !== currentAccountId) {
+      /* 使用中のキャラクターを削除したときだけ、残ったキャラクターの
+         データへその場で差し替える。非選択キャラクターの削除では画面を維持する。 */
+      window.dispatchEvent(new CustomEvent(ACCOUNTS_ENTERED_EVENT, { detail: { id: nextActiveId } }));
+      toast("使用中のキャラクターを削除し、残ったキャラクターへ切り替えました。復元は切替メニューのごみ箱から行えます。");
+      return;
+    }
+    toast("キャラクターを削除しました。ごみ箱から復元できます。");
   };
   /* 削除のごみ箱。直近1件だけ元に戻せる（state.js のソフト削除）。 */
   const doUndoDelete = async () => {
@@ -716,19 +743,6 @@ const AccountSwitcher = ({ open, onClose, initialEditId, existingResults = [], o
   );
 };
 Object.assign(window, { AccountSwitcher, AccountChip, AccountSummary, BalanceChip, ACCOUNTS_CHANGED_EVENT, ACCOUNTS_OPEN_EVENT });
-
-/* 削除直後の Undo 案内。リロードで消える toast を、起動後に一度だけ再表示する
-   （2026-12-09 ユーザビリティレビュー F1: ごみ箱帯はスイッチャーを開かないと
-   見えないため、削除の事実と Undo の入口を起動直後に届ける）。 */
-try {
-  const deletedName = sessionStorage.getItem("lbt_deleted_account_name");
-  if (deletedName) {
-    sessionStorage.removeItem("lbt_deleted_account_name");
-    window.setTimeout(() => {
-      toast(`「${deletedName}」を削除しました。元に戻すにはアカウント切替のごみ箱から`, "assertive");
-    }, 900);
-  }
-} catch (_) {}
 
 /* ---------------------------------------------------------------------------
    AccountGate — アクセス時のアカウント選択ゲート。
