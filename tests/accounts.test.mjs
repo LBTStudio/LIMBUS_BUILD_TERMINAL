@@ -435,6 +435,29 @@ test("Web Locks 非対応端末ではロックキーの容量不足時に重複�
     "最古の重複復旧世代だけを整理する");
 });
 
+test("離脱時の同期フラッシュでも壊れた孤立ロックマーカーを回収する", () => {
+  const id = "acc-sync-malformed-lock";
+  const original = JSON.stringify({ schemaVersion: 5, charName: "保存前" });
+  const index = JSON.stringify({ version: 1, accounts: [
+    { id, name: "同期flush", purpose: "", createdAt: 1, updatedAt: 1 }
+  ] });
+  const lockKey = "lbt_write_lock_account_" + id;
+  const storage = createStorage({
+    [INDEX_KEY]: index,
+    [ACCOUNT_PREFIX + id]: original,
+    [ACTIVE_KEY]: id,
+    [lockKey]: "corrupted-lock-marker"
+  });
+  const accounts = loadAccounts(storage);
+  const next = { schemaVersion: 5, charName: "離脱時の同期フラッシュ成功" };
+
+  assert.equal(accounts.saveActive(next, id), true,
+    "同期フラッシュ側でも壊れた時刻不明マーカーを回収する");
+  assert.equal(JSON.parse(storage.getItem(ACCOUNT_PREFIX + id)).charName, next.charName);
+  assert.equal(storage.getItem(lockKey), "corrupted-lock-marker",
+    "他タブの書き込みロックを回収した後は通常フローが保持するマーカーが無い状態で終わる");
+});
+
 test("唯一の大きな復旧コピーを現行本体で置換してロック取得の容量を確保する", async () => {
   const id = "acc-tablet-lock-single-backup";
   const now = 1_700_000_000_000;
