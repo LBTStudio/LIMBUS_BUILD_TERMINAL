@@ -27,6 +27,10 @@ test("端末内自動保存は成功と失敗を区別し、保存不能時に�
   assert.match(state, /saveActiveAsync\?\.\([\s\S]*?\(\) => isCurrentEffect\(\)/,
     "ロック待ちの古い保存要求を実書き込み直前に無効化する");
   assert.match(state, /failure\.code === "write-lock-busy"/);
+  assert.match(state, /window\.addEventListener\("pageshow", retryAfterRestore\)/,
+    "BFCache復帰時にも離脱保存失敗を再試行する");
+  assert.match(state, /window\.removeEventListener\("pageshow", retryAfterRestore\)/,
+    "BFCache復帰リスナーをeffect cleanupで解除する");
   assert.match(state, /staleLeaseRetryAt > Date\.now\(\)/,
     "異常終了したタブのlease失効時刻に合わせて保存を再試行する");
   assert.match(state, /error\?\.name === "AbortError" \? "write-lock-busy" : "account-lock-failed"/);
