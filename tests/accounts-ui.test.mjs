@@ -499,7 +499,7 @@ test("アカウント画面CIはPC・タブレット・スマホで通帳の自�
     "LP・欠片の収入リザルトを保存する");
   assert.match(accountLayoutCaptureSource, /entries: \[\.\.\.\(Array\.isArray\(current\.entries\)/,
     "LP・欠片の支出明細を保存する");
-  assert.match(accountLayoutCaptureSource, /saved ledger data did not survive reload/,
+  assert.match(accountLayoutCaptureSource, /saved ledger data did not survive a fresh document load/,
     "再読み込み後にデータの復元を確認する");
   assert.match(accountLayoutCaptureSource, /hasTouch: isTouch/,
     "タッチ入力を有効にしたタブレット相当のブラウザーを使う");
