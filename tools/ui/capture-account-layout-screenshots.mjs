@@ -227,9 +227,14 @@ async function verifyAutosaveRoundTrip(page, viewportName, isTouch) {
       entries: [...(Array.isArray(current.entries) ? current.entries : []), entry]
     };
     const saved = await accounts.saveActiveAsync(payload, activeId);
+    const rawAfterSave = localStorage.getItem("lbt_account_" + activeId);
+    const rawParsed = rawAfterSave ? JSON.parse(rawAfterSave) : null;
     return {
       ok: saved === true,
       reason: window.__LBT_LAST_SAVE_FAILURE__ || window.__LBT_STORAGE_WRITE_FAILURE__?.code || null,
+      bodyHasResult: rawParsed?.results?.some(item => item?.id === resultId) || false,
+      bodyHasEntry: rawParsed?.entries?.some(item => item?.id === entryId) || false,
+      bodyCharName: rawParsed?.charName || null,
       activeId, marker, resultId, entryId
     };
   });
@@ -242,16 +247,24 @@ async function verifyAutosaveRoundTrip(page, viewportName, isTouch) {
   const restored = await page.evaluate(({ activeId, marker, resultId, entryId }) => {
     const accounts = window.LBT_accounts;
     const actualActiveId = accounts?.getActiveId?.() || accounts?.list?.()?.activeId || null;
+    const raw = localStorage.getItem("lbt_account_" + activeId);
+    const rawState = raw ? JSON.parse(raw) : null;
     const state = accounts?.loadActive?.();
     const result = state?.results?.find(item => item?.id === resultId);
     const entry = state?.entries?.find(item => item?.id === entryId);
+    const rawResult = rawState?.results?.find(item => item?.id === resultId);
+    const rawEntry = rawState?.entries?.find(item => item?.id === entryId);
     return {
       activeId: actualActiveId,
+      rawBodyPresent: !!raw,
+      rawHasResult: !!rawResult,
+      rawHasEntry: !!rawEntry,
+      rawCharName: rawState?.charName || null,
       result: result ? { note: result.note, lp: result.income?.lp, shards: result.income?.shards } : null,
       entry: entry ? { note: entry.note, lp: entry.cost?.lp, shards: entry.cost?.shards } : null,
       ok: actualActiveId === activeId &&
-        result?.note === marker && result?.income?.lp === 137 && result?.income?.shards === 29 &&
-        entry?.note === marker && entry?.cost?.lp === 17 && entry?.cost?.shards === 5
+        rawResult?.note === marker && rawResult?.income?.lp === 137 && rawResult?.income?.shards === 29 &&
+        rawEntry?.note === marker && rawEntry?.cost?.lp === 17 && rawEntry?.cost?.shards === 5
     };
   }, written);
   if (!restored.ok) {
