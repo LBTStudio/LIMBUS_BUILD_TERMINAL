@@ -538,7 +538,7 @@ function ownUniqueScaleGate(variable, threshold, max) {
   if(!Number.isFinite(n)||!Number.isFinite(upper)||upper<=0)return "";
   if(n<=0)return "1";
   if(n>upper)return "0";
-  return "(("+variable+"+"+(upper-n)+")/"+upper+"F)";
+  return "(("+variable+"+"+(upper-n)+")/"+upper+")";
 }
 function ownUniqueScaleEquality(variable, threshold, max) {
   const n=Math.floor(Number(threshold));
