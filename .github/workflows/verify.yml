@@ -45,3 +45,12 @@ jobs:
         run: node tools/ui/verify-account-recovery-live.mjs
       - name: Run the complete project test command
         run: node --test "tests/*.test.mjs"
+
+      - name: Upload raw-context boundary diagnostic report
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: gate-boundary-derivation-${{ github.sha }}
+          path: tmp/gate-boundary-derivation.json
+          if-no-files-found: warn
+          retention-days: 14
