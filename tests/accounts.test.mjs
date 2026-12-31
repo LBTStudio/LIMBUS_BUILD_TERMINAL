@@ -590,7 +590,9 @@ test("ロック待ちの後に古い保存要求が無効化された場合は�
 
 test("ロック用キーの容量不足を解消できない場合は本体と唯一の復旧コピーを保持する", async () => {
   const id = "acc-tablet-lock-quota-hard-limit";
-  const original = JSON.stringify({ schemaVersion: 5, charName: "唯一の保存本体" });
+  const original = JSON.stringify({
+    schemaVersion: 5, charName: "唯一の保存本体", memo: "x".repeat(1800)
+  });
   const backup = JSON.stringify({ schemaVersion: 5, charName: "唯一の復旧コピー" });
   const backupKey = ACCOUNT_PREFIX + id + ".backup.100.only.0";
   const index = JSON.stringify({ version: 1, accounts: [
