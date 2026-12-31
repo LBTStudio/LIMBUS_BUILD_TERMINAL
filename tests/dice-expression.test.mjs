@@ -131,7 +131,7 @@ test("固有バフ由来の自動代入式は四則演算だけで出力し、�
   const mt = formulas.find((formula) => formula.name === "MT");
   const mdt = formulas.find((formula) => formula.name === "MDT");
 
-  assert.match(dm.expr, /\(\{指令の加護\}\/3\)/);
+  assert.match(dm.expr, /\(\{指令の加護\}\/3F\)/);
   assert.doesNotMatch(dm.expr, /floor|>=|<=|>|</);
   // 最大値9との完全一致は、整数入力0〜9で9のときだけ1になる。
   const exactMatch = generator.collectOwnUniqueScales(state).find((entry) => entry.buff === "指令の加護" && entry.kind === "match");
@@ -162,7 +162,7 @@ test("固有バフ名を分子にしたスケーリング記述はそのバフ�
   state.uniqueBuffs = [{ name: "指令の加護", max: 9, desc: "指令の加護/3だけダメージ量増加" }];
 
   const dm = generator.resolveFormulas(state).find((f) => f.name === "DM");
-  assert.match(dm.expr, /\(\{指令の加護\}\/3\)/);
+  assert.match(dm.expr, /\(\{指令の加護\}\/3F\)/);
 });
 
 test("上限が閾値の2倍以上ある固有バフも、整数全域で正確な0/1条件にする", () => {
@@ -321,7 +321,7 @@ test("通常守備とマッチ可能守備でDT/MDTを使い分け、マッチ�
   assert.equal(dt.expr.includes("{マッチ威力低下}"), false);
   assert.match(mdt.expr, /\{マッチ威力増加\}/);
   assert.match(mdt.expr, /\{マッチ威力低下\}/);
-  assert.match(mdt.expr, /\(\{マッチ補正の加護\}\/3\)/);
+  assert.match(mdt.expr, /\(\{マッチ補正の加護\}\/3F\)/);
   assert.ok(palette.includes("+{DT} 0：判定"));
   assert.ok(palette.includes("+{DT} 1：判定"));
   assert.ok(palette.includes("+{MDT} 2：判定"));
@@ -573,7 +573,7 @@ test("固有欄の「数値」は、その説明文の所有者自身の値と�
   const formulas=generator.resolveFormulas(state);
   const damage=formulas.find((f)=>f.name==="DM");
   const match=formulas.find((f)=>f.name==="MT");
-  assert.equal((damage.expr.match(/\{指令の加護\}\/3/g)||[]).length,1,"既存共通解析と重複して加算しない");
+  assert.equal((damage.expr.match(/\{指令の加護\}\/3F/g)||[]).length,1,"既存共通解析と重複して加算しない");
   assert.match(match.expr,/\{指令の加護\}/);
 });
 
@@ -764,16 +764,16 @@ test("一つの固有説明文に複数補正が読点で続いても、それ�
   const parsed=generator.collectOwnUniqueScales(state);
   const division=parsed.find((entry)=>entry.kind==="damage");
   const exact=parsed.find((entry)=>entry.kind==="match");
-  assert.ok(division&&division.expr.includes("{指令の加護}/3"),"数値/3だけは直接除算を維持する");
+  assert.ok(division&&division.expr.includes("{指令の加護}/3F"),"数値/3だけは直接除算を維持する");
   assert.ok(exact,"9との完全一致式を生成する");
   const evaluateExact=compileBcdiceIntegerExpression(exact.expr, "指令の加護");
   for(let value=0;value<=9;value++)assertNear(evaluateExact(value),value===9?1:0,"完全一致、固有値="+value);
   const formulas=generator.resolveFormulas(state);
   const dm=formulas.find((f)=>f.name==="DM");
   const mt=formulas.find((f)=>f.name==="MT");
-  assert.ok(dm.expr.includes("{指令の加護}/3"));
+  assert.ok(dm.expr.includes("{指令の加護}/3F"));
   assert.ok(mt.expr.includes("{指令の加護}"));
-  assert.doesNotMatch(mt.expr,/\{指令の加護\}\/3/,"前段の直接除算をマッチ威力へ再利用しない");
+  assert.doesNotMatch(mt.expr,/\{指令の加護\}\/3F/,"前段の直接除算をマッチ威力へ再利用しない");
 });
 
 test("固有説明文でスキル名を指定した追加効果は、そのスキル専用式だけへ反映する", () => {
@@ -1206,7 +1206,7 @@ test("上限99の上限付き除算は値域に関係なく補正を保持し、
   assert.ok(parsed.expr.length<180,"上限付き除算を補間多項式へ展開しない");
   const evaluate=compileBcdiceIntegerExpression(parsed.expr,"割算検証");
   for(let value=0;value<=99;value++){
-    assertNear(evaluate(value),Math.min(value/3*2,10),"固有値="+value);
+    assertNear(evaluate(value),Math.min(Math.floor(value/3)*2,10),"固有値="+value);
   }
 });
 
@@ -1243,5 +1243,52 @@ test("上限なしのNごと補正も短い整数除算式で表す", () => {
   const evaluate=compileBcdiceIntegerExpression(parsed.expr,"無上限段階");
   for(let value=0;value<=99;value++){
     assertNear(evaluate(value),Math.floor(value/10),"固有値="+value);
+  }
+});
+
+test("上限なしの「数値/3だけ」は「3ごと」と同じ整数切り捨てで計算する", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"三ごと検証",max:99,initial:0,desc:""}];
+  state.skills=[{
+    rank:"スキル1",name:"数値割算",type:"斬撃",effect:"自分の三ごと検証/3だけダメージ量増加",
+    dice:[{roll:"1d6",effect:""}]
+  }];
+  const division=generator.collectOwnUniqueScales(state).find((entry)=>
+    entry.buff==="三ごと検証"&&entry.kind==="damage");
+  assert.ok(division);
+  assert.match(division.expr,/\/3F/);
+  assert.ok(division.expr.length<40);
+  const evaluateDivision=compileBcdiceIntegerExpression(division.expr,"三ごと検証");
+
+  state.skills=[{
+    rank:"スキル1",name:"ごと表記",type:"斬撃",effect:"自分の三ごと検証3ごとにダメージ量+1",
+    dice:[{roll:"1d6",effect:""}]
+  }];
+  const perStep=generator.collectOwnUniqueScales(state).find((entry)=>
+    entry.buff==="三ごと検証"&&entry.kind==="damage");
+  assert.ok(perStep);
+  const evaluatePerStep=compileBcdiceIntegerExpression(perStep.expr,"三ごと検証");
+  for(let value=0;value<=99;value++){
+    const expected=Math.floor(value/3);
+    assertNear(evaluateDivision(value),expected,"数値/3だけ="+value);
+    assertNear(evaluatePerStep(value),expected,"3ごと="+value);
+  }
+});
+
+test("上限付きの「数値/3だけ」は整数段階を倍率後に上限適用する", () => {
+  const generator=loadGenerator();
+  const state=createState();
+  state.uniqueBuffs=[{name:"三ごと倍率",max:99,initial:0,desc:""}];
+  state.skills=[{
+    rank:"スキル1",name:"数値割算上限",type:"斬撃",effect:"自分の三ごと倍率/3だけダメージ量+2（最大10）",
+    dice:[{roll:"1d6",effect:""}]
+  }];
+  const parsed=generator.collectOwnUniqueScales(state).find((entry)=>
+    entry.buff==="三ごと倍率"&&entry.kind==="damage");
+  assert.ok(parsed);
+  const evaluate=compileBcdiceIntegerExpression(parsed.expr,"三ごと倍率");
+  for(let value=0;value<=99;value++){
+    assertNear(evaluate(value),Math.min(Math.floor(value/3)*2,10),"上限付き数値/3="+value);
   }
 });

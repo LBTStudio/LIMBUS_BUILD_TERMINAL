@@ -555,21 +555,6 @@ function ownUniqueScaleStep(variable, step, amount, cap, max, sourceMax=max) {
   const formula="("+raw+"*(1-"+gate+")"+(rawAmount<0?"-":"+")+effectiveCap+"*"+gate+")";
   return formula.length<=OWN_UNIQUE_MAX_FORMULA_LENGTH?formula:"";
 }
-/* 「数値/Nだけ（最大M）」は比例式を維持しつつ、M到達後だけ飽和させる。
-   上限値が大きくても補間多項式へ展開せず、上限超過で補正を捨てない。 */
-function ownUniqueScaleCappedDivision(variable, divisor, amount, cap, max) {
-  const denominator=Math.max(1,Math.floor(Number(divisor)||1));
-  const factor=Number(amount),limit=Math.max(0,Math.floor(Number(cap)||0));
-  const upper=Math.floor(Number(max)||0);
-  if(!Number.isFinite(factor)||!factor||!limit||upper<=0)return "0";
-  const raw="(("+variable+"/"+denominator+")*"+factor+")";
-  const threshold=Math.ceil(limit*denominator/Math.abs(factor));
-  const gate=ownUniqueScaleGate(variable,threshold,upper);
-  if(!gate)return "";
-  if(gate==="0")return raw;
-  const formula="("+raw+"*(1-"+gate+")"+(factor<0?"-":"+")+limit+"*"+gate+")";
-  return formula.length<=OWN_UNIQUE_MAX_FORMULA_LENGTH?formula:"";
-}
 function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=false) {
   const name=String(buff && buff.name || "").trim(), compact=name.replace(/\s/g,"");
   let text=String(clause || "").replace(/\s/g,"");
@@ -677,13 +662,13 @@ function ownUniqueScaleParse(buff, clause, sourceSkill, sourceDie, implicit=fals
         exprs.push(ownUniqueScaleStep(variable,stride,amount,inferredCap,max,max));
       }
     } else if(mode==="div"){
-      // 「数値/ Nだけ」は商そのもの。Nごとの整数段階数とは意味が異なる。
+      // 「数値/Nだけ」は「Nごとに」と同じ整数段階数。常に切り捨ててから倍率を掛ける。
+      const divisor=Number(div[1]);
       if(cap!=null){
-        exprs.push(ownUniqueScaleCappedDivision(variable,Number(div[1]),amount,cap,max));
+        exprs.push(ownUniqueScaleStep(variable,divisor,amount,cap,max,max));
       } else {
-        const divisor=Number(div[1]);
         const multiplier=amount==null?1:amount;
-        exprs.push(multiplier===1?"("+variable+"/"+divisor+")":"(("+variable+"/"+divisor+")*"+multiplier+")");
+        exprs.push("(("+variable+"/"+divisor+"F)"+(multiplier===1?"":"*"+multiplier)+")");
       }
     } else if(mode==="linear"){
       if(dynamicAfter||dynamicBeforeMatch){
