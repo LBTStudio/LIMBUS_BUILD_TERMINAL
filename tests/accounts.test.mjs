@@ -385,6 +385,42 @@ test("復旧コピーが上限の状態で容量不足になっても、古い�
   assert.ok(backups.some((key) => storage.getItem(key) === original), "上書き前の本体は復旧コピーとして残す");
 });
 
+
+test("ローカル復旧世代は変更がある場合だけ1時間ごとに増やす", () => {
+  const id = "acc-hourly-local-backup";
+  const index = JSON.stringify({ version: 1, accounts: [{ id, name: "時間別復旧", purpose: "", createdAt: 1, updatedAt: 1 }] });
+  const original = JSON.stringify({ schemaVersion: 5, charName: "起動時" });
+  const storage = createStorage({
+    [INDEX_KEY]: index,
+    [ACCOUNT_PREFIX + id]: original,
+    [ACTIVE_KEY]: id
+  });
+  let now = 1_700_000_000_000;
+  class ClockDate extends Date {
+    static now() { return now; }
+  }
+  const accounts = loadAccounts(storage, { Date: ClockDate });
+  const stateAtStart = { schemaVersion: 5, charName: "開始後" };
+  assert.equal(accounts.saveActive(stateAtStart, id), true);
+  let backups = () => storage.keys().filter((key) => key.startsWith(ACCOUNT_PREFIX + id + ".backup."));
+  assert.equal(backups().length, 1, "最初の変更前状態を退避する");
+
+  now += 30 * 60 * 1000;
+  const stateAtHalfHour = { schemaVersion: 5, charName: "30分後" };
+  assert.equal(accounts.saveActive(stateAtHalfHour, id), true);
+  assert.equal(backups().length, 1, "1時間未満では復旧世代を増やさない");
+
+  now += 30 * 60 * 1000 + 1;
+  const stateAfterHour = { schemaVersion: 5, charName: "1時間後" };
+  assert.equal(accounts.saveActive(stateAfterHour, id), true);
+  assert.equal(backups().length, 2, "1時間経過後の変更で直前状態を追加する");
+  assert.ok(backups().some((key) => storage.getItem(key) === JSON.stringify(stateAtHalfHour)),
+    "1時間後の保存直前データを復旧できる");
+
+  assert.equal(accounts.saveActive(stateAfterHour, id), true);
+  assert.equal(backups().length, 2, "差分のない保存では復旧世代を増やさない");
+});
+
 test("人格データ本体が増大して容量超過した場合も、重複復旧世代を整理してから本体を書き込む", () => {
   const id = "acc-tablet-body-growth";
   const index = JSON.stringify({ version: 1, accounts: [{ id, name: "タブレット用", purpose: "", createdAt: 1, updatedAt: 1 }] });
