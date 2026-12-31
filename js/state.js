@@ -3899,13 +3899,34 @@ function saveActiveAccountState(state, accountId) {
 
   const nextRevision = currentRevision + 1;
   const revisionKey = ACCOUNT_REVISION_PREFIX + targetId;
-  if (!writeStorageRaw(revisionKey, String(nextRevision))
-    || readAccountRevision(targetId) !== nextRevision) {
+  const revisionWritten = retryAccountStorageWriteAfterBackupPrune(() =>
+    writeStorageRaw(revisionKey, String(nextRevision))
+      && readStorageRaw(revisionKey) === String(nextRevision)
+  );
+  if (!revisionWritten) {
+    const revisionAfterFailure = readStorageRaw(revisionKey);
+    /* revision が従来値のままなら本体は未変更。容量回復後の再試行を許し、
+       不正な読み込みブロックを立てない。 */
+    if (revisionAfterFailure === (currentRevision > 0 ? String(currentRevision) : null)) {
+      window.__LBT_LAST_SAVE_FAILURE__ =
+        window.__LBT_STORAGE_WRITE_FAILURE__?.code || "revision-write-failed";
+      return false;
+    }
+    const revisionRolledBack = writeStorageRaw(revisionKey, String(currentRevision))
+      && readStorageRaw(revisionKey) === String(currentRevision);
+    if (revisionRolledBack) {
+      window.__LBT_LAST_SAVE_FAILURE__ =
+        window.__LBT_STORAGE_WRITE_FAILURE__?.code || "revision-write-failed";
+      return false;
+    }
     blockSaveForLoadFailure(targetId, "revision-write-failed");
     window.__LBT_LAST_SAVE_FAILURE__ = "revision-write-failed";
     return false;
   }
-  const bodyWriteOk = writeStorageRaw(key, serialized);
+
+  const bodyWriteOk = retryAccountStorageWriteAfterBackupPrune(() =>
+    writeStorageRaw(key, serialized) && readStorageRaw(key) === serialized
+  );
   const bodyAfterWrite = readStorageRaw(key);
   if (!bodyWriteOk || bodyAfterWrite !== serialized) {
     const revisionRolledBack = readAccountRevision(targetId) === nextRevision
@@ -4008,8 +4029,13 @@ function switchAccountAsync(id) {
   return withAccountWriteLockAsync(id, () => switchAccount(id));
 }
 function saveActiveAccountStateAsync(state, accountId) {
+  window.__LBT_STORAGE_WRITE_FAILURE__ = null;
+  window.__LBT_LAST_SAVE_FAILURE__ = null;
   const targetId = accountId || migrateLegacyAccounts().activeId;
-  if (!targetId) return Promise.resolve(false);
+  if (!targetId) {
+    window.__LBT_LAST_SAVE_FAILURE__ = "no-active-account";
+    return Promise.resolve(false);
+  }
   return withAccountWriteLockAsync(targetId, () => saveActiveAccountState(state, targetId));
 }
 function deleteAccountAsync(id) {
@@ -4516,6 +4542,30 @@ function replaceBackupWithCurrentBody(accountId, raw) {
     window.__LBT_STORAGE_WRITE_FAILURE__ = null;
     if (writeStorageRaw(candidate.key, raw) && readStorageRaw(candidate.key) === raw) return true;
     if (window.__LBT_STORAGE_WRITE_FAILURE__?.code !== "storage-quota") return false;
+  }
+  return false;
+}
+function retryAccountStorageWriteAfterBackupPrune(write) {
+  if (typeof write !== "function") return false;
+  const attempt = () => {
+    window.__LBT_STORAGE_WRITE_FAILURE__ = null;
+    try { return write() === true; } catch (error) {
+      window.__LBT_STORAGE_WRITE_FAILURE__ = {
+        code: classifyStorageFailure(error),
+        name: String(error?.name || "Error"),
+        message: String(error?.message || "")
+      };
+      return false;
+    }
+  };
+  if (attempt()) return true;
+  if (window.__LBT_STORAGE_WRITE_FAILURE__?.code !== "storage-quota") return false;
+
+  /* 本体や最後の復旧コピーには触れず、重複した古い復旧世代だけを整理して再試行する。 */
+  for (let retry = 0; retry < 100; retry += 1) {
+    if (!removeOldestRedundantAccountBackup()) break;
+    if (attempt()) return true;
+    if (window.__LBT_STORAGE_WRITE_FAILURE__?.code !== "storage-quota") break;
   }
   return false;
 }
@@ -8676,6 +8726,7 @@ function useAppState() {
   const sealsRef = React.useRef([]);
   const skipHistoryRef = React.useRef(false);
   const [saveStatus, setSaveStatus] = React.useState({ phase: "saving", savedAt: null, error: "" });
+  const saveGenerationRef = React.useRef(0);
 
   const resetHistory = React.useCallback(() => {
     historyRef.current = { past: [], future: [] };
@@ -8704,14 +8755,22 @@ function useAppState() {
     return () => window.removeEventListener("storage", onStorage);
   }, []);
   React.useEffect(() => {
-    setSaveStatus((previous) => ({ phase: "saving", savedAt: previous.savedAt, error: "" }));
+    const effectGeneration = ++saveGenerationRef.current;
+    let retryTimer = null;
+    let transientRetryCount = 0;
+    const isCurrentEffect = () => effectGeneration === saveGenerationRef.current;
+    setSaveStatus((previous) => ({ phase: "saving", savedAt: previous.savedAt, error: "", message: "" }));
+
     const persist = (options = {}) => {
       if (!options.silent) setSaveStatus((previous) => ({ phase: "saving", savedAt: previous.savedAt, error: "", message: "" }));
-      if (!window.__LBT_BOOT_ACCOUNT_ID) return;
+      if (!window.__LBT_BOOT_ACCOUNT_ID) {
+        if (!options.silent) setSaveStatus({ phase: "idle", savedAt: null, error: "", message: "" });
+        return;
+      }
       if (saveBlockedFor(window.__LBT_BOOT_ACCOUNT_ID || null)) {
         const failure = saveFailureDetails("load-failed");
-        if (options.silent) window.__LBT_EXIT_SAVE_FAILURE__ = failure;
-        else setSaveStatus({ phase: "error", savedAt: null, ...failure });
+        window.__LBT_EXIT_SAVE_FAILURE__ = failure;
+        if (!options.silent && isCurrentEffect()) setSaveStatus({ phase: "error", savedAt: null, ...failure });
         return;
       }
       let payload;
@@ -8730,8 +8789,9 @@ function useAppState() {
         };
       } catch (_) {
         const failure = { code: "serialization-error", message: "編集内容を保存用データへ変換できませんでした。ページを再読み込みする前にJSONへ退避してください。" };
-        if (options.silent) window.__LBT_EXIT_SAVE_FAILURE__ = failure;
-        else setSaveStatus({ phase: "error", savedAt: null, ...failure });
+        window.__LBT_EXIT_SAVE_FAILURE__ = failure;
+        if (options.silent) return;
+        if (isCurrentEffect()) setSaveStatus({ phase: "error", savedAt: null, ...failure });
         return;
       }
 
@@ -8747,19 +8807,36 @@ function useAppState() {
         ?? window.LBT_accounts?.saveActive?.(payload, window.__LBT_BOOT_ACCOUNT_ID || undefined);
       Promise.resolve(result).then((saved) => {
         if (!saved) {
-          setSaveStatus({ phase: "error", savedAt: null, ...saveFailureDetails("storage-write-failed") });
+          const failure = saveFailureDetails("storage-write-failed");
+          window.__LBT_EXIT_SAVE_FAILURE__ = failure;
+          if (isCurrentEffect()) {
+            setSaveStatus({ phase: "error", savedAt: null, ...failure });
+            /* 一時的な別タブロックだけ短い間隔で再試行する。
+               容量不足・破損・世代競合は連続再試行せず、JSON退避を案内する。 */
+            if (failure.code === "write-lock-busy" && transientRetryCount < 2) {
+              transientRetryCount += 1;
+              retryTimer = setTimeout(() => {
+                if (isCurrentEffect()) persist({ retry: true });
+              }, transientRetryCount * 750);
+            }
+          }
           return;
         }
-        window.__LBT_EXIT_SAVE_FAILURE__ = null;
-        setSaveStatus({ phase: "saved", savedAt: Date.now(), error: "", message: "" });
+        if (isCurrentEffect()) {
+          window.__LBT_EXIT_SAVE_FAILURE__ = null;
+          transientRetryCount = 0;
+          setSaveStatus({ phase: "saved", savedAt: Date.now(), error: "", message: "" });
+        }
       }).catch(() => {
-        setSaveStatus({ phase: "error", savedAt: null, ...saveFailureDetails("storage-write-failed") });
+        const failure = saveFailureDetails("storage-write-failed");
+        window.__LBT_EXIT_SAVE_FAILURE__ = failure;
+        if (isCurrentEffect()) setSaveStatus({ phase: "error", savedAt: null, ...failure });
       });
     };
+
     const t = setTimeout(persist, 400);
-    /* 400ms debounce の間にタブを閉じる・再読込すると最終編集が無音で失われる
-       （2026-12-08 攻撃的レビュー P29）。離脱経路で同期的にフラッシュする。
-       saveActive は localStorage 同期書込なので pagehide 内でも確実に完了する。 */
+    /* 400ms debounce の間にタブを閉じる・再読込すると最終編集が無音で失われるため、
+       離脱経路では同期フラッシュし、成否を保存しておく。 */
     const flushOnHide = () => persist({ silent: true });
     const flushOnVis = () => {
       if (document.visibilityState === "hidden") {
@@ -8775,6 +8852,7 @@ function useAppState() {
     document.addEventListener("visibilitychange", flushOnVis);
     return () => {
       clearTimeout(t);
+      if (retryTimer != null) clearTimeout(retryTimer);
       window.removeEventListener("pagehide", flushOnHide);
       document.removeEventListener("visibilitychange", flushOnVis);
     };
