@@ -622,6 +622,31 @@ test("ロック用キーの容量不足を解消できない場合は本体と�
     "ロック段階の容量不足も正しい理由として保持する");
 });
 
+test("離脱時の同期保存は別タブのアカウント一覧ロック中に書き込まない", () => {
+  const id = "acc-sync-index-lock-busy";
+  const now = 1_700_000_000_000;
+  class ClockDate extends Date { static now() { return now; } }
+  const original = JSON.stringify({ schemaVersion: 5, charName: "保存前" });
+  const index = JSON.stringify({ version: 1, accounts: [
+    { id, name: "index lock", purpose: "", createdAt: 1, updatedAt: 1 }
+  ] });
+  const storage = createStorage({
+    [INDEX_KEY]: index,
+    [ACCOUNT_PREFIX + id]: original,
+    [ACTIVE_KEY]: id,
+    ["lbt_accounts_index_write_lock"]: String(now - 1000) + "|other-tab"
+  });
+  const accounts = loadAccounts(storage, { Date: ClockDate });
+  const next = { schemaVersion: 5, charName: "同期flushが迂回してはいけない" };
+
+  assert.equal(accounts.saveActive(next, id), false,
+    "account単位のmarkerがまだ無くてもindex lockを尊重する");
+  assert.equal(storage.getItem(ACCOUNT_PREFIX + id), original,
+    "別タブの一覧操作と同期flushを競合させない");
+  assert.equal(accounts.__testWindow.__LBT_LAST_SAVE_FAILURE__, "write-lock-busy");
+  assert.equal(accounts.__testWindow.__LBT_LOCK_RETRY_AFTER__, now + 29000);
+});
+
 test("Web Locks が存在する環境では拒否後に別ロック方式へ切り替えず競合を防ぐ", async () => {
   const cases = [
     {
