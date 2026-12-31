@@ -704,7 +704,9 @@ function resolveSelectedPersonaFromPool(pool, selectedPersona, selectedMode, var
      所持レコードの保存ビルドを表示・再装備する。 */
   if (variant === "saved" && matched.roster?.build && state?.personaViewVariant === "source"
     && state.personaMode === matched.mode && String(state.personaNo) === selectedNo) {
-    return buildRosterDetailPersona(matched.roster, matched.source);
+    /* pool の生成時に解決した保存版を再利用する。render ごとに新規 object を作ると
+       selectedPersona の同期 useEffect が更新を繰り返してしまう。 */
+    return matched.saved || matched.p || selectedPersona;
   }
   return matched.p || selectedPersona;
 }
@@ -935,7 +937,13 @@ const PersonaCodex = ({ state, dispatch, ownedOnly = false }) => {
     if (!selectedPersona && state.personaSrc) setSelectedPersona(null);
   }, []);
   const pool = React.useMemo(() => {
-    const resolveOwnedEntry = (entry, fallback) => ({ p: resolvePersonaCodexEntry(entry, fallback, state), source: fallback, mode: entry.mode, roster: entry });
+    const resolveOwnedEntry = (entry, fallback) => ({
+      p: resolvePersonaCodexEntry(entry, fallback, state),
+      source: fallback,
+      saved: buildRosterDetailPersona(entry, fallback),
+      mode: entry.mode,
+      roster: entry
+    });
     const resolveCatalogEntry = (persona, personaMode) => {
       const entry = roster.personas.find((owned) => owned.mode === personaMode && String(owned.no) === String(persona.no));
       return entry ? resolveOwnedEntry(entry, persona) : { p: persona, mode: personaMode };
