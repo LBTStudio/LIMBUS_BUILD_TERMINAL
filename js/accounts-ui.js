@@ -545,6 +545,7 @@ const AccountSwitcher = ({ open, onClose, initialEditId, existingResults = [], o
         : window.LBT_accounts?.switch?.(created.id);
     } catch (_) {}
     if (switched) {
+      switchInFlightRef.current = false;
       announceAccountsChanged();
       window.dispatchEvent(new CustomEvent(ACCOUNTS_ENTERED_EVENT, { detail: { id: created.id } }));
     } else {
