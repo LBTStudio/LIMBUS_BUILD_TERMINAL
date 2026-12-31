@@ -183,6 +183,24 @@ test("未作成アカウントのアイコンは保留して作成後に適用�
   assert.match(ui, /onClick: \(\) => iconEditor\.startPick\(PENDING_ACCOUNT_ID\)/, "保留もエディタ経由");
 });
 
+test("実行中のキャラクター切替は再読み込みせず、現在の作業画面を維持する", () => {
+  const switcher = ui.slice(ui.indexOf("const AccountSwitcher"), ui.indexOf("const AccountGate"));
+  const create = switcher.slice(switcher.indexOf("const saveCreate ="), switcher.indexOf("const doSelect ="));
+  const select = switcher.slice(switcher.indexOf("const doSelect ="), switcher.indexOf("const doRemove ="));
+
+  assert.match(create, /announceAccountsChanged\(\)/, "作成後の切替を現在のUIへ通知");
+  assert.match(create, /new CustomEvent\(ACCOUNTS_ENTERED_EVENT, \{ detail: \{ id: created\.id \} \}\)/, "作成したキャラクターのデータを再読込");
+  assert.doesNotMatch(create, /location\.reload\(\)/, "作成後もページ全体を再読込しない");
+  assert.match(select, /announceAccountsChanged\(\)/, "選択後にチップとアカウント表示を更新");
+  assert.match(select, /new CustomEvent\(ACCOUNTS_ENTERED_EVENT, \{ detail: \{ id \} \}\)/, "選択したキャラクターのデータを再読込");
+  assert.doesNotMatch(select, /location\.reload\(\)/, "選択後もページ全体を再読込しない");
+
+  assert.match(app, /dispatch\(\{ type: "RELOAD_ACCOUNT" \}\);[\s\S]*?setAccountSwitcherOpen\(false\);[\s\S]*?setAccountSwitcherInitialEditId\(null\)/,
+    "選択先データに差し替えた後、切替パネルだけ閉じる");
+  assert.match(stateSource, /case "RELOAD_ACCOUNT":[\s\S]*?ui: state\.ui/,
+    "アカウント本体を読み直しても現在の画面・サブ画面を保つ");
+});
+
 test("アクセス時のアカウント選択ゲートは毎回出て、選んだらそのアカウントで開く", () => {
   assert.match(ui, /const AccountGate = \(\{ onEditAccount \}\) => \{/);
   assert.match(ui, /h\("main", \{ className: "acct-gate" \}/, "ゲート表示中は本体が出ないので main ランドマークになる");
