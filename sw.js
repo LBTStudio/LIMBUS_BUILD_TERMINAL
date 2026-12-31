@@ -21,7 +21,7 @@
 "use strict";
 
 /* ==== GENERATED (tools/sync-asset-versions.mjs) ==== */
-const CACHE_NAME = "lbt-14ec673c";
+const CACHE_NAME = "lbt-0c5e066d";
 const PRECACHE_URLS = [
   "index.html",
   "share.html",
@@ -61,7 +61,7 @@ const PRECACHE_URLS = [
   "data/items.json?v=b185394a",
   "data/provenance/persona-origins.json?v=29d99df2",
   "data/special-items.json?v=aaa21cfb",
-  "js/App.js?v=6e007d00",
+  "js/App.js?v=9630490f",
   "js/DataQuality.js?v=a8365c72",
   "js/InlineEffectGlossary.js?v=394bdc47",
   "js/ItemCodex.js?v=3c394422",
@@ -69,7 +69,7 @@ const PRECACHE_URLS = [
   "js/OtherSections.js?v=4a486b4b",
   "js/PersonaCodex.js?v=2cf1eef4",
   "js/SkillDeck.js?v=f01e2426",
-  "js/accounts-ui.js?v=8c359529",
+  "js/accounts-ui.js?v=c6ca805b",
   "js/cloud-backup.js?v=53f97d93",
   "js/core.js?v=6e4a5ff5",
   "js/discord-log-import.js?v=594fd319",
@@ -94,7 +94,7 @@ const PRECACHE_URLS = [
   "js/roster-resolver.js?v=bb84f9f2",
   "js/share-link.js?v=02313bf8",
   "js/share-viewer.js?v=e7677c97",
-  "js/state.js?v=146248e3",
+  "js/state.js?v=2c281237",
   "js/ui.js?v=cec73d70",
   "vendor/react-dom.min.js?v=35f4f974",
   "vendor/react.min.js?v=d949f1c3",
