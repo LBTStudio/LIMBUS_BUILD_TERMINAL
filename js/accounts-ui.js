@@ -611,7 +611,7 @@ const AccountSwitcher = ({ open, onClose, initialEditId, existingResults = [], o
       /* 使用中のキャラクターを削除したときだけ、残ったキャラクターの
          データへその場で差し替える。非選択キャラクターの削除では画面を維持する。 */
       window.dispatchEvent(new CustomEvent(ACCOUNTS_ENTERED_EVENT, { detail: { id: nextActiveId } }));
-      toast("キャラクターを削除し、残ったキャラクターへ切り替えました");
+      toast("使用中のキャラクターを削除し、残ったキャラクターへ切り替えました。復元は切替メニューのごみ箱から行えます。");
       return;
     }
     toast("キャラクターを削除しました。ごみ箱から復元できます。");
@@ -743,19 +743,6 @@ const AccountSwitcher = ({ open, onClose, initialEditId, existingResults = [], o
   );
 };
 Object.assign(window, { AccountSwitcher, AccountChip, AccountSummary, BalanceChip, ACCOUNTS_CHANGED_EVENT, ACCOUNTS_OPEN_EVENT });
-
-/* 削除直後の Undo 案内。リロードで消える toast を、起動後に一度だけ再表示する
-   （2026-12-09 ユーザビリティレビュー F1: ごみ箱帯はスイッチャーを開かないと
-   見えないため、削除の事実と Undo の入口を起動直後に届ける）。 */
-try {
-  const deletedName = sessionStorage.getItem("lbt_deleted_account_name");
-  if (deletedName) {
-    sessionStorage.removeItem("lbt_deleted_account_name");
-    window.setTimeout(() => {
-      toast(`「${deletedName}」を削除しました。元に戻すにはアカウント切替のごみ箱から`, "assertive");
-    }, 900);
-  }
-} catch (_) {}
 
 /* ---------------------------------------------------------------------------
    AccountGate — アクセス時のアカウント選択ゲート。
