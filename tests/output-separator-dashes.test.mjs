@@ -117,3 +117,17 @@ test("区切りハイフンの除去は冪等で、段落の本文を変えな�
     assert.deepEqual(runtime.splitEffectLinesPlain(expected), [expected]);
   }
 });
+
+test("実DBの湯の花運送会社員は温度条件を巨大な補間式にせず出力する", () => {
+  const palette = paletteOf("normal_personas", "湯の花運送会社員");
+  assert.ok(palette.includes("温度が10以上の時"), "温度10以上の効果本文を保持する");
+  const temperatureFormulas = palette.split("\n").filter((line) =>
+    line.startsWith("//") && line.includes("{温度}")
+  );
+  assert.ok(temperatureFormulas.length > 0, "温度参照を含むダイス別代入式を出力する");
+  assert.ok(
+    temperatureFormulas.every((line) => line.length < 400),
+    "各温度式は短く保ち、巨大な補間式を出力しない"
+  );
+  assert.doesNotMatch(palette, /\{温度\}-\d+\)\/-\d+/);
+});
