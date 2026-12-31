@@ -494,7 +494,10 @@ test("navigator.locks の取得・呼び出しが例外になる端末でも代�
     ["locks getter", Object.defineProperty({}, "locks", {
       get() { throw new Error("Locks API unavailable"); }
     })],
-    ["request sync throw", { locks: { request() { throw new Error("Locks request unavailable"); } } }]
+    ["request sync throw", { locks: { request() { throw new Error("Locks request unavailable"); } } }],
+    ["request reject before callback", { locks: {
+      request() { return Promise.reject(Object.assign(new Error("Locks request aborted"), { name: "AbortError" })); }
+    } }]
   ];
   for (const [label, navigator] of cases) {
     const id = "acc-lock-api-fallback-" + label.replace(/\W+/g, "-");
