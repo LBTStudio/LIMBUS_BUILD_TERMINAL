@@ -292,7 +292,8 @@ async function verifyAutosaveRoundTrip(page, viewportName) {
         entry: entry ? { note: entry.note, lp: entry.cost?.lp, shards: entry.cost?.shards } : null,
         ok: actualActiveId === activeId &&
           rawResult?.note === marker && rawResult?.income?.lp === 137 && rawResult?.income?.shards === 29 &&
-          rawEntry?.note === marker && rawEntry?.cost?.lp === 17 && rawEntry?.cost?.shards === 5
+          rawEntry?.note === marker && rawEntry?.cost?.lp === 17 && rawEntry?.cost?.shards === 5 &&
+          rawPersona?.notes === marker && persona?.notes === marker
       };
     }, written);
   } finally {
