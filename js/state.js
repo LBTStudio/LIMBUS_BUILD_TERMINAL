@@ -3892,8 +3892,7 @@ function saveActiveAccountState(state, accountId) {
   if (existing === serialized) return true;
 
   const latestBackupAt = latestAccountBackupTimestamp(targetId);
-  const backupDue = !sessionBackedUpAccounts.has(targetId)
-    || !latestBackupAt
+  const backupDue = !latestBackupAt
     || (Date.now() - latestBackupAt) >= LOCAL_ACCOUNT_BACKUP_INTERVAL_MS;
   if (backupDue && !preserveAccountBackup(targetId, existing)) {
     blockSaveForLoadFailure(targetId, "backup-failed");
