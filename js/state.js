@@ -8914,6 +8914,7 @@ function useAppState() {
   }, []);
   React.useEffect(() => {
     const effectGeneration = ++saveGenerationRef.current;
+    const effectAccountId = window.__LBT_BOOT_ACCOUNT_ID || null;
     let retryTimer = null;
     let transientRetryCount = 0;
     const isCurrentEffect = () => effectGeneration === saveGenerationRef.current;
@@ -8921,11 +8922,14 @@ function useAppState() {
 
     const persist = (options = {}) => {
       if (!options.silent) setSaveStatus((previous) => ({ phase: "saving", savedAt: previous.savedAt, error: "", message: "" }));
-      if (!window.__LBT_BOOT_ACCOUNT_ID) {
+      if (!effectAccountId) {
         if (!options.silent) setSaveStatus({ phase: "idle", savedAt: null, error: "", message: "" });
         return;
       }
-      if (saveBlockedFor(window.__LBT_BOOT_ACCOUNT_ID || null)) {
+      /* 切替通知後、React effect cleanup より先に旧タイマーが発火しても、
+         旧キャラクターの state を新しい activeId へ書き込まない。 */
+      if (window.__LBT_BOOT_ACCOUNT_ID !== effectAccountId) return;
+      if (saveBlockedFor(effectAccountId)) {
         const failure = saveFailureDetails("load-failed");
         window.__LBT_EXIT_SAVE_FAILURE__ = failure;
         if (!options.silent && isCurrentEffect()) setSaveStatus({ phase: "error", savedAt: null, ...failure });
@@ -8956,15 +8960,15 @@ function useAppState() {
       /* pagehide / visibilitychange は非同期ロックの完了を待てないため同期保存。
          失敗は記録し、タブレットが前面へ戻ったときに画面表示と再試行を行う。 */
       if (options.silent) {
-        const saved = window.LBT_accounts?.saveActive?.(payload, window.__LBT_BOOT_ACCOUNT_ID || undefined);
+        const saved = window.LBT_accounts?.saveActive?.(payload, effectAccountId);
         window.__LBT_EXIT_SAVE_FAILURE__ = saved ? null : saveFailureDetails("storage-write-failed");
         return;
       }
 
       const result = window.LBT_accounts?.saveActiveAsync?.(
         payload,
-        window.__LBT_BOOT_ACCOUNT_ID || undefined,
-        () => isCurrentEffect()
+        effectAccountId,
+        () => isCurrentEffect() && window.__LBT_BOOT_ACCOUNT_ID === effectAccountId
       ) ?? window.LBT_accounts?.saveActive?.(payload, window.__LBT_BOOT_ACCOUNT_ID || undefined);
       Promise.resolve(result).then((saved) => {
         if (!saved) {
