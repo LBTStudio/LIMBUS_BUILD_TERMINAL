@@ -4011,8 +4011,13 @@ function withAccountWriteLockAsync(accountId, operation) {
   const locks = window.navigator && window.navigator.locks;
   if (!locks || typeof locks.request !== "function") {
     try { return Promise.resolve(run()); } catch (error) {
-      window.__LBT_LAST_SAVE_FAILURE__ =
-        error?.name === "QuotaExceededError" ? "storage-quota" : "account-lock-failed";
+      const code = classifyStorageFailure(error);
+      window.__LBT_STORAGE_WRITE_FAILURE__ = {
+        code,
+        name: String(error?.name || "Error"),
+        message: String(error?.message || "")
+      };
+      window.__LBT_LAST_SAVE_FAILURE__ = code === "storage-quota" ? code : "account-lock-failed";
       return Promise.resolve(false);
     }
   }
@@ -8754,8 +8759,11 @@ function useAppState() {
         || (expectedRevision != null && readAccountRevision(id) !== expectedRevision)
         || (expectedEpoch != null && readAccountEpoch(id) !== expectedEpoch);
       if (conflict) {
+        window.__LBT_STORAGE_WRITE_FAILURE__ = null;
+        window.__LBT_LAST_SAVE_FAILURE__ = "cross-tab-conflict";
         blockSaveForLoadFailure(id, "cross-tab-conflict");
-        setSaveStatus({ phase: "error", savedAt: null, error: "cross-tab-conflict" });
+        const failure = saveFailureDetails("cross-tab-conflict");
+        setSaveStatus({ phase: "error", savedAt: null, ...failure });
       }
     };
     window.addEventListener("storage", onStorage);
@@ -8820,7 +8828,7 @@ function useAppState() {
             setSaveStatus({ phase: "error", savedAt: null, ...failure });
             /* 一時的な別タブロックだけ短い間隔で再試行する。
                容量不足・破損・世代競合は連続再試行せず、JSON退避を案内する。 */
-            if (failure.code === "write-lock-busy" && transientRetryCount < 2) {
+            if ((failure.code === "write-lock-busy" || failure.code === "account-lock-failed") && transientRetryCount < 2) {
               transientRetryCount += 1;
               retryTimer = setTimeout(() => {
                 if (isCurrentEffect()) persist({ retry: true });
