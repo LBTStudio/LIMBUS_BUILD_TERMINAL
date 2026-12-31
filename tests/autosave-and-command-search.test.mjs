@@ -126,7 +126,9 @@ test("保存フィールド・インポートカテゴリ・APPLY_PARTIAL許可�
   const initFields = [...state.slice(initStart, initEnd).matchAll(/^  ([A-Za-z_$][\w$]*):/gm)]
     .map(([, field]) => field);
   const deliberateExclusions = new Set([
-    "schemaVersion", "ui", "shareImageBlockedReason", "egoManual", "selfStatusCandidates"
+    "schemaVersion", "ui", "shareImageBlockedReason", "egoManual", "selfStatusCandidates",
+    /* 現在装備中の原典／保存版の切替状態。ビルド本体や所持データではなく画面上の選択状態。 */
+    "personaViewVariant"
   ]);
   const missingCategories = initFields.filter((field) =>
     !groupedFields.includes(field) && !deliberateExclusions.has(field)

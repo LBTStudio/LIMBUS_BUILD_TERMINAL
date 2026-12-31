@@ -4930,6 +4930,7 @@ const INIT_STATE = {
   personaNo: null,
   // number
   personaSrc: null,
+  personaViewVariant: null,
   // snapshot of imported persona (immutable ref)
   // v48: 同期化(=手動編集)モード。true にすると装備人格を保ったまま
   // ステータス/パッシブ/スキル/固有バフをすべて自由編集可能扱いにする。
@@ -5863,13 +5864,13 @@ function appReducer(state, action) {
       let personas = state.roster.personas.slice();
       const currentKey = state.personaMode != null && state.personaNo != null ? `${state.personaMode}:${state.personaNo}` : null;
       const currentBuild = createPersonaBuildSnapshot(state);
-      if (currentKey && currentBuild) {
+      if (currentKey && currentBuild && state.personaViewVariant !== "source") {
         const currentIndex = personas.findIndex((p) => `${p.mode}:${p.no}` === currentKey);
         if (currentIndex >= 0) personas[currentIndex] = { ...personas[currentIndex], build: currentBuild };
       }
       personas = personas.map((p) => ({ ...p, equipped: false }));
       const existing = personas.findIndex((p) => `${p.mode}:${p.no}` === uniqKey);
-      const savedBuild = existing >= 0 ? personas[existing].build : null;
+      const savedBuild = existing >= 0 && action.sourceVariant !== true ? personas[existing].build : null;
       if (existing >= 0) {
         personas[existing] = { ...personas[existing], equipped: true };
       } else {
@@ -5898,6 +5899,9 @@ function appReducer(state, action) {
         personaMode: mode,
         personaNo: no,
         personaSrc: src,
+        // source の独立版は、既に保存済みビルドがある人格に対して明示選択した時だけ。
+        // 初回装備の原典人格は、その後の通常編集・保存を妨げない。
+        personaViewVariant: action.sourceVariant === true && existing >= 0 && !!personas[existing].build ? "source" : "saved",
         syncedManual: false,
         // v48: 装備切替時は同期化モードをリセット
         // T35/T36: 装備切替時は前人格の戦闘設定を引き継がない（人格ごとに独立割り振り）。
@@ -5994,12 +5998,13 @@ function appReducer(state, action) {
         personaMode: null,
         personaNo: null,
         personaSrc: null,
+        personaViewVariant: null,
         syncedManual: false,
         roster: { ...state.roster, personas: state.roster.personas.map((p) => ({ ...p, equipped: false })) }
       });
     /* v48: 同期化＝手動編集モードのトグル */
     case "SET_SYNCED_MANUAL":
-      return { ...state, syncedManual: !!action.value };
+      return { ...state, syncedManual: !!action.value, ...(action.value ? { personaViewVariant: "saved" } : {}) };
     /* v49: 同期化時、装備中人格の名前/No/モードを書き換え（personaSrcも更新） */
     case "PATCH_PERSONA_META": {
       const patch = action.patch || {};
@@ -6810,10 +6815,18 @@ case "ADD_CUSTOM_ITEM": {
     }
     case "SET_EGO_SLOT": {
       let nextValue = action.value ? cloneJSON(action.value) : null;
-      // V01/V25: 所持EGOに保存済みの解析ビルドがあれば DB 既定の代わりにそちらを装備する。
+      // 原典と解析後ビルドは同じ所持レコードの別バージョンとして選択する。
+      // 明示的な source は保存済み解析版を合成せず、元のDBデータをそのまま装備する。
       if (nextValue) {
+        const requestedVariant = action.variant || nextValue.__variant || "saved";
         const saved = (state.roster.egos || []).find((e) => e.rank === action.rank && String(e.no) === String(nextValue.no) && e.build);
-        if (saved) nextValue = { ...nextValue, ...cloneJSON(saved.build) };
+        if (requestedVariant === "source") {
+          nextValue = { ...nextValue, __variant: "source" };
+        } else if (saved?.build) {
+          nextValue = { ...nextValue, ...cloneJSON(saved.build), __variant: "analyzed" };
+        } else {
+          nextValue = { ...nextValue, __variant: requestedVariant === "analyzed" ? "analyzed" : "source" };
+        }
       }
 /* 装備は所持を確定させない。所持への登録は ADD_ROSTER_EGO（指定購入＝欠片を請求、
          または購入せず所持に追加＝無料）だけが行う。装備を所持確定にしていると、未所持E.G.Oの
@@ -6834,9 +6847,11 @@ case "ADD_CUSTOM_ITEM": {
       const rank = action.rank;
       const slot = state.egoSlots?.[rank];
       if (!slot) return state;
-      const build = { savedAt: Date.now(), ...cloneJSON(slot) };
+      const build = { savedAt: Date.now(), ...cloneJSON(slot), __variant: "analyzed" };
       const egos = (state.roster.egos || []).slice();
       const idx = egos.findIndex((e) => e.rank === rank && String(e.no) === String(slot.no));
+      /* 原典版を表示しているだけなら、既存の解析後ビルドは置き換えない。 */
+      if (slot.__variant === "source" && idx >= 0 && egos[idx].build) return state;
       const wasAnalyzed = idx >= 0 && (egos[idx].analyzed === true || egos[idx].analyzeMax === true);
       /* 解析は危険度ランク分の自我の欠片を支払う（supplement P7）。保存のたびに
          取るのは誤りで、解析を初めて確定させた1回だけ。既に解析済みなら積まない。
@@ -8552,6 +8567,7 @@ case "ADD_ENTRY":
         personaMode: isAffiliated ? affiliatedMode : "custom",
         personaNo: isAffiliated ? affiliatedSource.no : uid,
         personaSrc: importedSource,
+        personaViewVariant: "saved",
         syncedManual: !readOnlyShareImport,
         spirit: importedBuild.spirit,
         spiritMorale: importedBuild.spiritMorale,
@@ -8700,6 +8716,7 @@ case "ADD_ENTRY":
       const build = createPersonaBuildSnapshot(state);
       let personas = state.roster.personas.slice();
       const idx = personas.findIndex((p) => `${p.mode}:${p.no}` === uniqKey);
+      if (state.personaViewVariant === "source" && idx >= 0 && personas[idx].build) return state;
       if (idx >= 0) {
         const existing = personas[idx];
         personas[idx] = state.personaMode === "custom"
@@ -8722,7 +8739,7 @@ case "ADD_ENTRY":
           syncRank: null, syncMax: false, lcb: false, equipped: true, notes: "", build
         });
       }
-      return { ...state, roster: { ...state.roster, personas } };
+      return { ...state, roster: { ...state.roster, personas }, personaViewVariant: "saved" };
     }
     /* T36: 所持人格の保存ビルドを破棄して DB 既定に戻す */
     case "CLEAR_PERSONA_BUILD": {
