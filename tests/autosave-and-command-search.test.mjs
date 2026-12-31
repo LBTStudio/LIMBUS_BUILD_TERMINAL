@@ -38,6 +38,18 @@ test("端末内自動保存は成功と失敗を区別し、保存不能時に�
   assert.match(state, /staleLeaseRetryAt > Date\.now\(\)/,
     "異常終了したタブのlease失効時刻に合わせて保存を再試行する");
   assert.match(state, /error\?\.name === "AbortError" \? "write-lock-busy" : "account-lock-failed"/);
+  assert.match(state, /function saveActiveAccountState\(state, accountId\)[\s\S]*?acquireStorageLease\(ACCOUNT_INDEX_LOCK_KEY\)/,
+    "同期pagehide flushも一覧lease取得後に保存する");
+  assert.match(state, /ACTIVE_ACCOUNT_INDEX_LOCK_TOKEN = marker;[\s\S]*?saveActiveAccountStateUnlocked\(state, accountId\)[\s\S]*?removeStorageRaw\(ACCOUNT_INDEX_LOCK_KEY\)/,
+    "同期flushは自分のleaseを再利用して完了時に解放する");
+  assert.match(state, /indexLockMarker !== ACTIVE_ACCOUNT_INDEX_LOCK_TOKEN/,
+    "同期flushも別タブのアカウント一覧ロックを迂回しない");
+  assert.match(state, /ACTIVE_ACCOUNT_INDEX_LOCK_TOKEN = marker/,
+    "同一タブが保持する一覧ロックは通常の保存コールバックから再利用できる");
+  assert.doesNotMatch(state, /if \(!callbackStarted\) return fallback\(\)/,
+    "Web Locks の非同期拒否後に localStorage lease へ切り替えない");
+  assert.match(state, /return Promise\.resolve\(failClosed\(error\)\)/,
+    "Web Locks API 自体の同期例外も同じ排他方式のまま失敗として返す");
   assert.match(state, /window\.__LBT_EXIT_SAVE_FAILURE__ = failure/);
   assert.match(app, /const saveStateLabel = saveStatus\.phase === "idle" \? "アカウント未選択"/);
   assert.match(app, /backup\.textContent = "JSONへ退避"/);
