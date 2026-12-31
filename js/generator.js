@@ -160,49 +160,29 @@ function scanEffectParagraphs(text) {
   const normalized = normalizeMultiline(text);
   if (!normalized) return [];
   const lines = normalized.split("\n").map((l) => l.trim()).filter(Boolean);
-  // Sticky regexes test only the current index. Avoid line.slice(i) and repeated
-  // growing-buffer regex scans, which made long chained effects quadratic.
-  const markerRe = new RegExp(TIMING_MARKER + "(?:\\uFF1A|:)", "y");
-  const guardRe = new RegExp("(?:"
-    + TIMING_MARKER_GUARD_PREFIXES.join("|") + ")\\s{0,3}$");
-  const maxGuardLength = Math.max(0, ...TIMING_MARKER_GUARD_PREFIXES.map((prefix) => prefix.length)) + 3;
-  const roundMarkerRe = new RegExp(ROUND_STAGE_MARKER, "y");
-  const commaMarkerRe = new RegExp(TIMING_MARKER + "、", "y");
+  const markerRe = new RegExp("^" + TIMING_MARKER + "(?:\uFF1A|:)");
+  // 直前が「一方」「クリティカル」等なら、長い見出しの途中なので分割しない。
+  const guardRe = new RegExp("(?:" + TIMING_MARKER_GUARD_PREFIXES.join("|") + ")\\s{0,3}$");
+  const roundMarkerRe = new RegExp("^" + ROUND_STAGE_MARKER);
+  // DB prose can intentionally join PDF paragraphs. Recover an explicit
+  // timing heading after a full stop at rendering time, not by rewriting DB.
+  const commaMarkerRe = new RegExp("^" + TIMING_MARKER + "、");
   const out = [];
   for (const line of lines) {
-    let segmentStart = 0;
+    let buf = "";
     let depth = 0;
-    let lastNonWhitespace = "";
     for (let i = 0; i < line.length; i++) {
       const ch = line[i];
       if (PARAGRAPH_OPEN_CHARS.includes(ch)) depth++;
       else if (PARAGRAPH_CLOSE_CHARS.includes(ch)) depth = Math.max(0, depth - 1);
-      let hasMarker = false;
-      if (depth === 0 && i > segmentStart) {
-        markerRe.lastIndex = i;
-        roundMarkerRe.lastIndex = i;
-        const isTiming = markerRe.test(line);
-        const isRound = roundMarkerRe.test(line);
-        let isCommaTiming = false;
-        if (lastNonWhitespace === "。") {
-          commaMarkerRe.lastIndex = i;
-          isCommaTiming = commaMarkerRe.test(line);
-        }
-        if (isTiming || isRound || isCommaTiming) {
-          const guardStart = Math.max(segmentStart, i - maxGuardLength);
-          const guarded = guardRe.test(line.slice(guardStart, i));
-          hasMarker = !guarded;
-        }
+      const rest = line.slice(i);
+      if (depth === 0 && buf.length > 0 && !guardRe.test(buf) && (markerRe.test(rest) || roundMarkerRe.test(rest) || (/。\s*$/.test(buf) && commaMarkerRe.test(rest)))) {
+        out.push(buf);
+        buf = "";
       }
-      if (hasMarker) {
-        out.push(line.slice(segmentStart, i));
-        segmentStart = i;
-        lastNonWhitespace = "";
-      }
-      if (!/\\s/u.test(ch)) lastNonWhitespace = ch;
+      buf += ch;
     }
-    const tail = line.slice(segmentStart);
-    if (tail.trim()) out.push(tail);
+    if (buf.trim()) out.push(buf);
   }
   return out.map((s) => stripSeparatorDashes(s.trim())).filter(Boolean);
 }
@@ -533,9 +513,6 @@ function ownUniqueScaleClauses(text) {
     .replace(/[＋]/g,"+").replace(/[－−―]/g,"-").split(/[。\n；;]/u).map((v)=>v.trim()).filter(Boolean);
 }
 const OWN_UNIQUE_MAX_EXACT_RANGE = 20;
-const OWN_UNIQUE_MAX_LARGE_RANGE = 120;
-const OWN_UNIQUE_MAX_LAGRANGE_TERMS = 16;
-const OWN_UNIQUE_MAX_GATE_FORMULA_LENGTH = 20000;
 const OWN_UNIQUE_MAX_FORMULA_LENGTH = 20000;
 function ownUniqueScaleNewton(variable, values) {
   let row=values.map((value)=>Number(value));
@@ -552,37 +529,16 @@ function ownUniqueScaleNewton(variable, values) {
   }
   return "("+coefficients[0]+"+"+variable+"*("+inner+"))";
 }
-function ownUniqueScaleLagrangeNode(variable, node, max) {
-  const factors=[];
-  for(let value=0;value<=max;value++){
-    if(value===node)continue;
-    const numerator=value===0?variable:"("+variable+"-"+value+")";
-    factors.push("("+numerator+"/"+(node-value)+")");
-  }
-  return factors.length ? "("+factors.join("*")+")" : "1";
-}
+/* 固有値は 0〜max の整数。BCDice の整数除算（F=切り捨て）を使えば、
+   しきい値 n 以上の真偽値は巨大な補間多項式なしで正確に表せる。
+   x が 0..max の範囲なら floor((x + max - n) / max) は、
+   x<n で0、x>=n で1になる。 */
 function ownUniqueScaleGate(variable, threshold, max) {
   const n=Math.floor(Number(threshold)),upper=Math.floor(Number(max));
   if(!Number.isFinite(n)||!Number.isFinite(upper)||upper<=0)return "";
   if(n<=0)return "1";
   if(n>upper)return "0";
-  if(upper<=OWN_UNIQUE_MAX_EXACT_RANGE){
-    const values=Array.from({length:upper+1},(_,value)=>value>=n?1:0);
-    return ownUniqueScaleNewton(variable,values);
-  }
-  // 高次数の中間閾値は巨大・不安定な式になるため、端点から4段階以内だけ補間する。
-  const lowerCount=n,upperCount=upper-n+1,terms=Math.min(lowerCount,upperCount);
-  if(upper>OWN_UNIQUE_MAX_LARGE_RANGE||terms>OWN_UNIQUE_MAX_LAGRANGE_TERMS)return "";
-  if(lowerCount<=upperCount){
-    const excluded=[];
-    for(let node=0;node<n;node++)excluded.push(ownUniqueScaleLagrangeNode(variable,node,upper));
-    const formula="(1-("+excluded.join("+")+"))";
-    return formula.length<=OWN_UNIQUE_MAX_GATE_FORMULA_LENGTH?formula:"";
-  }
-  const included=[];
-  for(let node=n;node<=upper;node++)included.push(ownUniqueScaleLagrangeNode(variable,node,upper));
-  const formula="("+included.join("+")+")";
-  return formula.length<=OWN_UNIQUE_MAX_GATE_FORMULA_LENGTH?formula:"";
+  return "(("+variable+"+"+(upper-n)+")/"+upper+"F)";
 }
 function ownUniqueScaleEquality(variable, threshold, max) {
   const n=Math.floor(Number(threshold));
@@ -597,13 +553,6 @@ function ownUniqueScaleStep(variable, step, amount, cap, max, sourceMax=max) {
   const stride=Math.max(1,Math.floor(Number(step)||1)),unit=Math.abs(Number(amount)),limit=Math.floor(Number(cap));
   const upper=Math.min(max,Math.max(0,Number(sourceMax)||0));
   if(!max||!unit||!limit||!upper)return "0";
-  if(max<=OWN_UNIQUE_MAX_EXACT_RANGE){
-    const values=Array.from({length:max+1},(_,value)=>{
-      const steps=Math.floor(Math.min(value,upper)/stride);
-      return Math.sign(Number(amount))*Math.min(steps*unit,limit);
-    });
-    return ownUniqueScaleNewton(variable,values);
-  }
   const terms=[];
   for(let n=1;n*stride<=upper&&(n-1)*unit<limit;n++){
     const delta=Math.min(n*unit,limit)-Math.min((n-1)*unit,limit);
