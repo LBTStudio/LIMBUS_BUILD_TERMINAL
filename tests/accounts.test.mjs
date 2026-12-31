@@ -622,18 +622,37 @@ test("ロック用キーの容量不足を解消できない場合は本体と�
     "ロック段階の容量不足も正しい理由として保持する");
 });
 
-test("navigator.locks の取得・呼び出しが例外になる端末でも代替ロックで保存を継続する", async () => {
+test("Web Locks が存在する環境では拒否後に別ロック方式へ切り替えず競合を防ぐ", async () => {
   const cases = [
-    ["locks getter", Object.defineProperty({}, "locks", {
-      get() { throw new Error("Locks API unavailable"); }
-    })],
-    ["request sync throw", { locks: { request() { throw new Error("Locks request unavailable"); } } }],
-    ["request reject before callback", { locks: {
-      request() { return Promise.reject(Object.assign(new Error("Locks request aborted"), { name: "AbortError" })); }
-    } }]
+    {
+      label: "locks getter",
+      navigator: Object.defineProperty({}, "locks", {
+        get() { throw new Error("Locks API unavailable"); }
+      }),
+      expected: true,
+      failure: null
+    },
+    {
+      label: "request sync throw",
+      navigator: { locks: { request() { throw new Error("Locks request unavailable"); } } },
+      expected: false,
+      failure: "account-lock-failed"
+    },
+    {
+      label: "request reject before callback",
+      navigator: {
+        locks: {
+          request() {
+            return Promise.reject(Object.assign(new Error("Locks request aborted"), { name: "AbortError" }));
+          }
+        }
+      },
+      expected: false,
+      failure: "write-lock-busy"
+    }
   ];
-  for (const [label, navigator] of cases) {
-    const id = "acc-lock-api-fallback-" + label.replace(/\W+/g, "-");
+  for (const { label, navigator, expected, failure } of cases) {
+    const id = "acc-lock-api-domain-" + label.replace(/\W+/g, "-");
     const original = JSON.stringify({ schemaVersion: 5, charName: "保存前" });
     const index = JSON.stringify({ version: 1, accounts: [
       { id, name: label, purpose: "", createdAt: 1, updatedAt: 1 }
@@ -644,12 +663,21 @@ test("navigator.locks の取得・呼び出しが例外になる端末でも代�
       [ACTIVE_KEY]: id
     });
     const accounts = loadAccounts(storage, { navigator });
-    const next = { schemaVersion: 5, charName: "fallback saved" };
+    const next = { schemaVersion: 5, charName: "Web Locks coordination test" };
 
-    assert.equal(await accounts.saveActiveAsync(next, id), true, label + "時もleaseへフォールバックする");
-    assert.equal(JSON.parse(storage.getItem(ACCOUNT_PREFIX + id)).charName, next.charName);
-    assert.equal(storage.getItem("lbt_accounts_index_write_lock"), null);
-    assert.equal(storage.getItem("lbt_write_lock_account_" + id), null);
+    assert.equal(await accounts.saveActiveAsync(next, id), expected, label);
+    assert.equal(storage.getItem("lbt_accounts_index_write_lock"), null,
+      "Web Locks があるとき、失敗後にlocalStorageのindex leaseを取得しない");
+    assert.equal(storage.getItem("lbt_write_lock_account_" + id), null,
+      "Web Locks があるとき、失敗後にlocalStorageのaccount leaseを取得しない");
+    if (expected) {
+      assert.equal(JSON.parse(storage.getItem(ACCOUNT_PREFIX + id)).charName, next.charName,
+        "Web Locks API自体が使えない場合だけ代替lease経由で保存する");
+    } else {
+      assert.equal(storage.getItem(ACCOUNT_PREFIX + id), original,
+        "Web Locks要求が拒否された場合はロック方式を混在させず本体を保持する");
+      assert.equal(accounts.__testWindow.__LBT_LAST_SAVE_FAILURE__, failure);
+    }
   }
 });
 
