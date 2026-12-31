@@ -3317,6 +3317,7 @@ const BOOT_ACCOUNT_REVISIONS = new Map();
 const ACTIVE_ACCOUNT_LOCKS = new Map();
 const LEGACY_BACKUP_PREFIX = `${STORAGE_KEY}.backup.`;
 const ACCOUNT_BACKUP_KEEP = 10;
+const LOCAL_ACCOUNT_BACKUP_INTERVAL_MS = 60 * 60 * 1000;
 const sessionBackedUpAccounts = new Set();
 const ACCOUNT_NAME_MAX = 40;
 /* アイコンは索引とは別キーに置く。索引は毎回の一覧描画で読むため、
@@ -3890,12 +3891,16 @@ function saveActiveAccountState(state, accountId) {
   /* 同じ内容の離脱フラッシュはrevisionも容量も消費しない。 */
   if (existing === serialized) return true;
 
-  if (!sessionBackedUpAccounts.has(targetId) && !preserveAccountBackup(targetId, existing)) {
+  const latestBackupAt = latestAccountBackupTimestamp(targetId);
+  const backupDue = !sessionBackedUpAccounts.has(targetId)
+    || !latestBackupAt
+    || (Date.now() - latestBackupAt) >= LOCAL_ACCOUNT_BACKUP_INTERVAL_MS;
+  if (backupDue && !preserveAccountBackup(targetId, existing)) {
     blockSaveForLoadFailure(targetId, "backup-failed");
     window.__LBT_LAST_SAVE_FAILURE__ = "backup-failed";
     return false;
   }
-  if (!sessionBackedUpAccounts.has(targetId)) sessionBackedUpAccounts.add(targetId);
+  if (backupDue) sessionBackedUpAccounts.add(targetId);
 
   const nextRevision = currentRevision + 1;
   const revisionKey = ACCOUNT_REVISION_PREFIX + targetId;
@@ -4579,6 +4584,21 @@ function retryAccountStorageWriteAfterBackupPrune(write) {
     if (window.__LBT_STORAGE_WRITE_FAILURE__?.code !== "storage-quota") break;
   }
   return false;
+}
+function latestAccountBackupTimestamp(accountId) {
+  const storage = lbtStorage();
+  if (!accountId || !storage || typeof storage.key !== "function") return 0;
+  const prefix = ACCOUNT_PREFIX + accountId + ".backup.";
+  let latest = 0;
+  try {
+    for (let i = 0; i < storage.length; i += 1) {
+      const key = storage.key(i);
+      if (typeof key !== "string" || !key.startsWith(prefix)) continue;
+      const timestamp = Number(key.slice(prefix.length).split(".")[0]) || 0;
+      latest = Math.max(latest, timestamp);
+    }
+  } catch (_) {}
+  return latest;
 }
 function preserveAccountBackup(accountId, raw) {
   if (!accountId || raw == null) return false;
@@ -8873,6 +8893,18 @@ function useAppState() {
       document.removeEventListener("visibilitychange", flushOnVis);
     };
   }, [state]);
+  React.useEffect(() => {
+    if (!window.__LBT_BOOT_ACCOUNT_ID) return;
+    const probe = window.LBT_accounts?.testStorageWritable?.();
+    if (!probe || probe.ok) return;
+    const code = probe.code || "storage-write-failed";
+    const message = code === "storage-quota"
+      ? "端末内保存領域の書き込みテストで容量不足を検出しました。実際の保存時には余分な復旧コピーを整理して再試行します。空き容量が不足する場合はJSONへ退避してください。"
+      : code === "storage-unavailable"
+        ? "ブラウザーが端末内保存領域へのアクセスを拒否しています。プライベートブラウズを解除し、このサイトの保存データ利用を許可してください。"
+        : "端末内保存領域への書き込み・読み戻しテストに失敗しました。ブラウザーのサイトデータ設定を確認してください。";
+    setSaveStatus({ phase: "error", savedAt: null, error: code, message });
+  }, []);
   const wrappedDispatch = React.useCallback((action) => {
     /* __sealed は「履歴に記録しないが、Undoで巻き戻されたとき復元する」。
        抽選の決定記録に使う。支払いと取得物は普通の action なので、
