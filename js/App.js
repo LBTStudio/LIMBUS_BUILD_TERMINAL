@@ -2605,7 +2605,8 @@ const App = () => {
   };
   const selectedImportGroups = importData ? IMPORT_GROUPS.filter((g) => importSel[g.key] && g.fields.some((f) => f in importData)) : [];
   const selectedImportLabel = selectedImportGroups.length ? selectedImportGroups.map((g) => g.label).join("\u30FB") : "\u9078\u629E\u306A\u3057";
-  const saveStateLabel = saveStatus.phase === "error"
+  const saveStateLabel = saveStatus.phase === "idle" ? "アカウント未選択"
+    : saveStatus.phase === "error"
     ? saveStatus.error === "storage-quota" ? "保存容量不足"
       : saveStatus.error === "cross-tab-conflict" ? "別タブと競合"
         : saveStatus.error === "storage-unavailable" ? "保存領域利用不可"
