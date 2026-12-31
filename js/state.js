@@ -3475,6 +3475,17 @@ function removeStorageRaw(key) {
     return false;
   }
 }
+
+/* 一部ブラウザーでは navigator.locks の取得自体が例外になる場合がある。
+   機能検出でページ全体の自動保存を止めず、同一のlocalStorage leaseへ退避する。 */
+function browserLocksApi() {
+  try {
+    const locks = window.navigator?.locks;
+    return locks && typeof locks.request === "function" ? locks : null;
+  } catch (_) {
+    return null;
+  }
+}
 /* 読めない保存値は上書きせず、別キーへ退避してから初めて既定で再出発できる。 */
 function preserveUnreadable(key, raw) {
   if (raw == null) return true;
@@ -3995,11 +4006,24 @@ function withAccountIndexWriteLockAsync(operation) {
     try { return operation(); }
     finally { if (readStorageRaw(ACCOUNT_INDEX_LOCK_KEY) === marker) removeStorageRaw(ACCOUNT_INDEX_LOCK_KEY); }
   };
-  const locks = window.navigator && window.navigator.locks;
-  if (!locks || typeof locks.request !== "function") {
+  const locks = browserLocksApi();
+  if (!locks) {
+    try { return Promise.resolve(run()); } catch (error) {
+      window.__LBT_LAST_SAVE_FAILURE__ =
+        window.__LBT_STORAGE_WRITE_FAILURE__?.code || classifyStorageFailure(error);
+      return Promise.resolve(false);
+    }
+  }
+  try {
+    return Promise.resolve(locks.request("lbt-accounts-index", { mode: "exclusive" }, run))
+      .catch(() => false);
+  } catch (error) {
+    /* locks.request 自体が同期例外を投げた場合のみ代替leaseを使う。
+       コールバック実行後の非同期rejectは二重実行を避けるため再実行しない。 */
+    window.__LBT_LAST_SAVE_FAILURE__ =
+      window.__LBT_STORAGE_WRITE_FAILURE__?.code || classifyStorageFailure(error);
     try { return Promise.resolve(run()); } catch (_) { return Promise.resolve(false); }
   }
-  return locks.request("lbt-accounts-index", { mode: "exclusive" }, run).catch(() => false);
 }
 function withAccountWriteLockAsync(accountId, operation) {
   const id = String(accountId || "");
@@ -4021,11 +4045,12 @@ function withAccountWriteLockAsync(accountId, operation) {
       if (readStorageRaw(ACCOUNT_INDEX_LOCK_KEY) === indexMarker) removeStorageRaw(ACCOUNT_INDEX_LOCK_KEY);
     }
   };
-  const locks = window.navigator && window.navigator.locks;
-  if (!locks || typeof locks.request !== "function") {
+  const locks = browserLocksApi();
+  if (!locks) {
     try { return Promise.resolve(run()); } catch (error) {
-      const code = classifyStorageFailure(error);
+      const code = window.__LBT_STORAGE_WRITE_FAILURE__?.code || classifyStorageFailure(error);
       window.__LBT_STORAGE_WRITE_FAILURE__ = {
+        ...(window.__LBT_STORAGE_WRITE_FAILURE__ || {}),
         code,
         name: String(error?.name || "Error"),
         message: String(error?.message || "")
@@ -4035,13 +4060,20 @@ function withAccountWriteLockAsync(accountId, operation) {
     }
   }
   /* Global index first, then per-account, always in the same order. */
-  return locks.request("lbt-accounts-index", { mode: "exclusive" }, () =>
-    locks.request(`lbt-account-save:${id}`, { mode: "exclusive" }, run)
-  ).catch((error) => {
-    window.__LBT_LAST_SAVE_FAILURE__ =
-      error?.name === "AbortError" ? "write-lock-busy" : "account-lock-failed";
-    return false;
-  });
+  try {
+    return Promise.resolve(locks.request("lbt-accounts-index", { mode: "exclusive" }, () =>
+      locks.request(`lbt-account-save:${id}`, { mode: "exclusive" }, run)
+    )).catch((error) => {
+      window.__LBT_LAST_SAVE_FAILURE__ =
+        error?.name === "AbortError" ? "write-lock-busy" : "account-lock-failed";
+      return false;
+    });
+  } catch (error) {
+    /* Web Locks accessor/request が同期例外の場合はlease方式へフォールバック。 */
+    const code = classifyStorageFailure(error);
+    window.__LBT_LAST_SAVE_FAILURE__ = code === "storage-quota" ? code : "account-lock-failed";
+    try { return Promise.resolve(run()); } catch (_) { return Promise.resolve(false); }
+  }
 }
 function createAccountAsync(name, purpose) {
   return withAccountIndexWriteLockAsync(() => createAccount(name, purpose));
