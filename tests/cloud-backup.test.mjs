@@ -353,10 +353,9 @@ test("不完全な端末データは初回保全・手動更新・自動同期�
 
 test("復元前の同一アカウント退避は、一覧で日時順に認識できるキー形式を使う", () => {
   assert.match(client, /\.backup\.\$\{Date\.now\(\)\}\.restore\./);
-  assert.match(storage, /let timestamp = Date\\.now\\(\\);/, "既存世代の日時より新しい値を決める");
-  assert.match(storage, /const candidate = ACCOUNT_PREFIX \\+ accountId/, "アカウント別の復旧キーを作る");
-  assert.match(storage, /\\+ timestamp \\+ "\\."/, "単調増加する日時をキーへ含める");
-  assert.match(storage, /\\+ nonce/, "同一時刻の衝突をnonceで避ける");
+  assert.ok(storage.includes("let timestamp = Date.now();"), "既存世代の日時より新しい値を決める");
+  assert.ok(storage.includes('const candidate = ACCOUNT_PREFIX + accountId + ".backup."'), "アカウント別の復旧キーを作る");
+  assert.ok(storage.includes('+ timestamp + "." + nonce + "." + attempt;'), "単調増加する日時とnonceをキーへ含める");
 });
 
 test("クラウドとローカルのアカウント索引が異なっても、端末専用アイコンを残す", () => {
