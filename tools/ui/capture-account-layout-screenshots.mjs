@@ -243,6 +243,10 @@ async function verifyAutosaveRoundTrip(page, viewportName) {
       results: [...(Array.isArray(current.results) ? current.results : []), result],
       entries: [...(Array.isArray(current.entries) ? current.entries : []), entry]
     };
+    /* この試験はReact stateではなく保存APIの往復を直接検証するため、
+       元Documentの通常autosaveが古いメモリstateを書き戻さないよう先に束縛を解除する。
+       saveActiveAsyncにはactiveIdを明示しているので、保存処理自体は通常経路を通る。 */
+    window.__LBT_BOOT_ACCOUNT_ID = null;
     const saved = await accounts.saveActiveAsync(payload, activeId);
     const rawAfterSave = localStorage.getItem("lbt_account_" + activeId);
     const rawParsed = rawAfterSave ? JSON.parse(rawAfterSave) : null;
@@ -260,12 +264,7 @@ async function verifyAutosaveRoundTrip(page, viewportName) {
     throw new Error(`${viewportName}: account autosave write failed: ${JSON.stringify(written)}`);
   }
 
-  /* この検証はReact stateを経由せずアカウント保存APIを直接呼んでいる。
-     元のDocumentは古いReact stateを保持しているため、新しいタブを開いた際の
-     visibilitychange/pagehide フラッシュが検証データを古いstateで上書きしないよう、
-     直接保存の検証後だけ元Documentの保存先束縛を解除する。別Documentでの読み戻しは
-     維持し、通常の画面編集からの自動保存は他のUI検証で確認する。 */
-  await page.evaluate(() => { window.__LBT_BOOT_ACCOUNT_ID = null; });
+  /* 元Documentは保存先束縛を解除済み。新しいDocumentでlocalStorageを読み直す。 */
   const verificationPage = await page.context().newPage();
   let restored;
   try {
