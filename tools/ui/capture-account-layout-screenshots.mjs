@@ -203,6 +203,7 @@ async function verifyAutosaveRoundTrip(page, viewportName) {
     const marker = "autosave-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
     const resultId = "res-" + marker;
     const entryId = "entry-" + marker;
+    const personaUid = "custom-" + marker;
     const result = {
       id: resultId,
       name: "自動保存ラウンドトリップ検証",
@@ -221,8 +222,24 @@ async function verifyAutosaveRoundTrip(page, viewportName) {
       note: marker,
       ref: null
     };
+    const persona = {
+      uid: personaUid,
+      no: personaUid,
+      mode: "custom",
+      displayName: "自動保存ラウンドトリップ検証人格",
+      src: { no: personaUid, name: "自動保存ラウンドトリップ検証人格", skills: [], unique_buffs: [], keywords: [], __custom: true },
+      notes: marker,
+      syncRank: "0",
+      syncMax: false,
+      lcb: false,
+      equipped: false
+    };
     const payload = {
       ...current,
+      roster: {
+        ...(current.roster || {}),
+        personas: [...(Array.isArray(current.roster?.personas) ? current.roster.personas : []), persona]
+      },
       results: [...(Array.isArray(current.results) ? current.results : []), result],
       entries: [...(Array.isArray(current.entries) ? current.entries : []), entry]
     };
@@ -234,8 +251,9 @@ async function verifyAutosaveRoundTrip(page, viewportName) {
       reason: window.__LBT_LAST_SAVE_FAILURE__ || window.__LBT_STORAGE_WRITE_FAILURE__?.code || null,
       bodyHasResult: rawParsed?.results?.some(item => item?.id === resultId) || false,
       bodyHasEntry: rawParsed?.entries?.some(item => item?.id === entryId) || false,
+      bodyHasPersona: rawParsed?.roster?.personas?.some(item => item?.uid === personaUid) || false,
       bodyCharName: rawParsed?.charName || null,
-      activeId, marker, resultId, entryId
+      activeId, marker, resultId, entryId, personaUid
     };
   });
   if (!written.ok) {
@@ -250,7 +268,7 @@ async function verifyAutosaveRoundTrip(page, viewportName) {
   try {
     await verificationPage.goto(page.url(), { waitUntil: "load", timeout: 90000 });
     await verificationPage.waitForSelector(".acct-gate, .rail-item", { timeout: 90000 });
-    restored = await verificationPage.evaluate(({ activeId, marker, resultId, entryId }) => {
+    restored = await verificationPage.evaluate(({ activeId, marker, resultId, entryId, personaUid }) => {
       const accounts = window.LBT_accounts;
       const actualActiveId = accounts?.getActiveId?.() || accounts?.list?.()?.activeId || null;
       const raw = localStorage.getItem("lbt_account_" + activeId);
@@ -258,13 +276,17 @@ async function verifyAutosaveRoundTrip(page, viewportName) {
       const state = accounts?.loadActive?.();
       const result = state?.results?.find(item => item?.id === resultId);
       const entry = state?.entries?.find(item => item?.id === entryId);
+      const persona = state?.roster?.personas?.find(item => item?.uid === personaUid);
       const rawResult = rawState?.results?.find(item => item?.id === resultId);
       const rawEntry = rawState?.entries?.find(item => item?.id === entryId);
+      const rawPersona = rawState?.roster?.personas?.find(item => item?.uid === personaUid);
       return {
         activeId: actualActiveId,
         rawBodyPresent: !!raw,
         rawHasResult: !!rawResult,
         rawHasEntry: !!rawEntry,
+        rawHasPersona: !!rawPersona,
+        personaNote: persona?.notes || null,
         rawCharName: rawState?.charName || null,
         result: result ? { note: result.note, lp: result.income?.lp, shards: result.income?.shards } : null,
         entry: entry ? { note: entry.note, lp: entry.cost?.lp, shards: entry.cost?.shards } : null,
