@@ -265,7 +265,8 @@ function compactUniqueForPersonaDiff(items) {
 }
 function getPersonaDetachChanges(state) {
   const src = state.personaSrc || {};
-  const saved = (state.roster?.personas || []).find((entry) => entry.mode === state.personaMode && String(entry.no) === String(state.personaNo))?.build;
+  const saved = state.personaViewVariant === "source" ? null
+    : (state.roster?.personas || []).find((entry) => entry.mode === state.personaMode && String(entry.no) === String(state.personaNo))?.build;
   const current = {
     stats: [state.hp, state.san, state.speed, state.bullets, state.resS, state.resP, state.resB],
     passive: state.pas || {},
