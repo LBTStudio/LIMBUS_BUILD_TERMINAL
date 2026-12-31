@@ -490,6 +490,23 @@ test("アカウントモーションは単一イージング・押下表現・�
     "グラデーションを追加しない");
 });
 
+test("アカウント画面CIはPC・タブレット・スマホで通帳の自動保存を再読み込み後まで検証する", () => {
+  assert.match(accountLayoutCaptureSource, /async function verifyAutosaveRoundTrip\(/,
+    "実ブラウザーでアカウント自動保存の往復試験を行う");
+  assert.match(accountLayoutCaptureSource, /accounts\.saveActiveAsync\(payload, activeId\)/,
+    "本番と同じアカウント保存APIを通す");
+  assert.match(accountLayoutCaptureSource, /results: \[\.\.\.\(Array\.isArray\(current\.results\)/,
+    "LP・欠片の収入リザルトを保存する");
+  assert.match(accountLayoutCaptureSource, /entries: \[\.\.\.\(Array\.isArray\(current\.entries\)/,
+    "LP・欠片の支出明細を保存する");
+  assert.match(accountLayoutCaptureSource, /saved ledger data did not survive reload/,
+    "再読み込み後にデータの復元を確認する");
+  assert.match(accountLayoutCaptureSource, /hasTouch: isTouch/,
+    "タッチ入力を有効にしたタブレット相当のブラウザーを使う");
+  assert.match(accountLayoutCaptureSource, /capture\(browser, "1024-tablet", 1024, 768\)/,
+    "PC・スマホに加えてタブレット横向き相当の1024×768を実行する");
+});
+
 test("アカウント画面のブラウザー監査はキャンセル・保存後に実クリックで切替を検証する", () => {
   assert.match(accountLayoutCaptureSource, /verifyAccountHitTargetsAfterFormReturn/,
     "Playwrightで編集フォームから戻った後を実行する");
