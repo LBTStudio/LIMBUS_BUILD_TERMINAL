@@ -566,6 +566,100 @@ async function verifyAccountHitTargetsAfterFormReturn(page, viewportName) {
   return { afterCancel, afterSave, gateAfterEditCancel: { gateId, gateHitTest, gatePressed, activeId: gateId } };
 }
 
+async function verifyCharacterRemovalPreservesWorkspace(page, viewportName) {
+  const viewportWidth = page.viewportSize()?.width || 1440;
+  const isMobile = viewportWidth <= 640;
+  const workspaceLabel = "ビルド";
+
+  if (await page.locator(".acct-panel-cloud .lbt-cloud-panel[open]").count()) {
+    await page.locator(".acct-panel-cloud .lbt-cloud-summary").first().click();
+  }
+  await page.locator(".acct-panel .acct-close").first().click();
+  await page.locator(".acct-panel").waitFor({ state: "hidden", timeout: 8000 });
+  if (isMobile) {
+    await page.locator(".btype-mobile-bottom-nav:visible")
+      .getByRole("button", { name: workspaceLabel, exact: true }).click();
+  } else {
+    await page.locator(".rail:visible .rail-item[title='ビルド']").click();
+  }
+  await page.waitForFunction(({ mobile, label }) => {
+    const active = mobile
+      ? document.querySelector(".btype-mobile-bottom-nav button[aria-current='page']")?.innerText?.trim()
+      : document.querySelector(".rail-item[aria-current='page']")?.getAttribute("title");
+    return active === label;
+  }, { mobile: isMobile, label: workspaceLabel }, { timeout: 8000 });
+  await openAccountManager(page);
+
+  const inactiveCard = page.locator(".acct-panel-accounts > .acct-grid--manager > .acct-card[data-account-id]:not(.is-active)").first();
+  await inactiveCard.waitFor({ state: "visible", timeout: 5000 });
+  const inactiveId = await inactiveCard.getAttribute("data-account-id");
+  if (!inactiveId) throw new Error(`${viewportName}: inactive removal card has no account id`);
+  const activeIdBeforeRemoval = await page.evaluate(() => window.LBT_accounts?.list?.()?.activeId || null);
+  const beforeInactiveRemoval = await page.evaluate(() => ({ url: location.href, timeOrigin: performance.timeOrigin }));
+  await inactiveCard.scrollIntoViewIfNeeded({ timeout: 5000 });
+  page.once("dialog", dialog => dialog.accept());
+  await inactiveCard.locator(".acct-icon-btn.is-danger").click();
+  await page.waitForFunction(({ id, activeId, mobile, label }) => {
+    const activeIdNow = window.LBT_accounts?.list?.()?.activeId || null;
+    const activeRoute = mobile
+      ? document.querySelector(".btype-mobile-bottom-nav button[aria-current='page']")?.innerText?.trim()
+      : document.querySelector(".rail-item[aria-current='page']")?.getAttribute("title");
+    return !document.querySelector(`.acct-panel-accounts > .acct-grid--manager > .acct-card[data-account-id="${id}"]`) &&
+      activeIdNow === activeId && !!document.querySelector(".acct-panel") &&
+      !document.querySelector(".acct-gate") && activeRoute === label;
+  }, { id: inactiveId, activeId: activeIdBeforeRemoval, mobile: isMobile, label: workspaceLabel }, { timeout: 8000 });
+  const afterInactiveRemoval = await page.evaluate(() => ({ url: location.href, timeOrigin: performance.timeOrigin }));
+  if (afterInactiveRemoval.url !== beforeInactiveRemoval.url ||
+      afterInactiveRemoval.timeOrigin !== beforeInactiveRemoval.timeOrigin) {
+    throw new Error(`${viewportName}: removing an inactive character reloaded the document: ${JSON.stringify({ beforeInactiveRemoval, afterInactiveRemoval })}`);
+  }
+
+  await page.locator(".acct-trash-strip")
+    .getByRole("button", { name: "元に戻す", exact: true }).click();
+  await page.waitForFunction((id) => !!document.querySelector(
+    `.acct-panel-accounts > .acct-grid--manager > .acct-card[data-account-id="${id}"]`
+  ), inactiveId, { timeout: 8000 });
+  const afterUndoId = await page.evaluate(() => window.LBT_accounts?.list?.()?.activeId || null);
+  if (afterUndoId !== activeIdBeforeRemoval) {
+    throw new Error(`${viewportName}: undoing an inactive character changed the active character`);
+  }
+
+  const activeCard = page.locator(".acct-panel-accounts > .acct-grid--manager > .acct-card.is-active[data-account-id]").first();
+  const activeIdBeforeDelete = await activeCard.getAttribute("data-account-id");
+  if (!activeIdBeforeDelete) throw new Error(`${viewportName}: active removal card has no account id`);
+  await activeCard.scrollIntoViewIfNeeded({ timeout: 5000 });
+  const beforeActiveRemoval = await page.evaluate(() => ({ url: location.href, timeOrigin: performance.timeOrigin }));
+  page.once("dialog", dialog => dialog.accept());
+  await activeCard.locator(".acct-icon-btn.is-danger").click();
+  await page.waitForFunction(({ oldId, mobile, label }) => {
+    const activeIdNow = window.LBT_accounts?.list?.()?.activeId || null;
+    const activeRoute = mobile
+      ? document.querySelector(".btype-mobile-bottom-nav button[aria-current='page']")?.innerText?.trim()
+      : document.querySelector(".rail-item[aria-current='page']")?.getAttribute("title");
+    return !!activeIdNow && activeIdNow !== oldId && !document.querySelector(".acct-panel") &&
+      !document.querySelector(".acct-gate") && activeRoute === label;
+  }, { oldId: activeIdBeforeDelete, mobile: isMobile, label: workspaceLabel }, { timeout: 8000 });
+  const afterActiveRemoval = await page.evaluate(() => ({
+    url: location.href,
+    timeOrigin: performance.timeOrigin,
+    activeId: window.LBT_accounts?.list?.()?.activeId || null
+  }));
+  if (afterActiveRemoval.url !== beforeActiveRemoval.url ||
+      afterActiveRemoval.timeOrigin !== beforeActiveRemoval.timeOrigin) {
+    throw new Error(`${viewportName}: removing the active character reloaded the document: ${JSON.stringify({ beforeActiveRemoval, afterActiveRemoval })}`);
+  }
+  return {
+    inactiveId,
+    activeIdBeforeRemoval,
+    activeIdAfterInactiveRemoval: activeIdBeforeRemoval,
+    activeIdDeleted: activeIdBeforeDelete,
+    nextActiveId: afterActiveRemoval.activeId,
+    inactiveDeletionPreservedDocument: true,
+    activeDeletionPreservedDocument: true,
+    workspaceLabel
+  };
+}
+
 async function capture(browser, name, width, height) {
   const isMobile = width <= 640;
   const isTouch = width <= 1024;
@@ -679,7 +773,8 @@ async function capture(browser, name, width, height) {
       fullPage: false,
       animations: "disabled"
     });
-    return { name, seeded, metrics, autosave, lifecycle, expanded, errors };
+    const removal = await verifyCharacterRemovalPreservesWorkspace(page, name);
+    return { name, seeded, metrics, autosave, lifecycle, expanded, removal, errors };
   } finally {
     await context.close();
   }
@@ -705,7 +800,7 @@ async function main() {
       viewports: results
     }, null, 2) + "\n", "utf8");
     for (const result of results) {
-      console.log(JSON.stringify({ name: result.name, metrics: result.metrics, autosave: result.autosave, lifecycle: result.lifecycle, expanded: result.expanded, pageErrors: result.errors.length }));
+      console.log(JSON.stringify({ name: result.name, metrics: result.metrics, autosave: result.autosave, lifecycle: result.lifecycle, expanded: result.expanded, removal: result.removal, pageErrors: result.errors.length }));
       if (result.errors.length) throw new Error("Browser reported errors: " + result.errors.join(" | "));
     }
   } finally {
